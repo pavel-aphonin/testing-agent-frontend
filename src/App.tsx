@@ -21,6 +21,7 @@ import { AdminModels } from "@/pages/AdminModels";
 import { AdminScenarios, AdminScenarioEdit } from "@/pages/AdminScenarios";
 import { RFExample } from "@/pages/RFExample";
 import { AdminScenarioShapes } from "@/pages/AdminScenarioShapes";
+import { AdminSystemPrompts } from "@/pages/AdminSystemPrompts";
 import { AdminUsers } from "@/pages/AdminUsers";
 import { Dictionaries } from "@/pages/Dictionaries";
 import { AdminApps } from "@/pages/AdminApps";
@@ -226,6 +227,14 @@ export default function App() {
             element={
               <ProtectedRoute requirePermission="scenarios.view">
                 <AdminScenarioShapes />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/system-prompts"
+            element={
+              <ProtectedRoute requirePermission="users.view">
+                <AdminSystemPrompts />
               </ProtectedRoute>
             }
           />

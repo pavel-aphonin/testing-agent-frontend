@@ -275,6 +275,12 @@ export function AppLayout() {
       icon: <TeamOutlined />,
       label: <Link to="/admin/users">{t("nav.users")}</Link>,
     });
+    // PER-111: admin-only registry of editable LLM prompts.
+    sysItems.push({
+      key: "/admin/system-prompts",
+      icon: <AntIcons.MessageOutlined />,
+      label: <Link to="/admin/system-prompts">Системные промпты</Link>,
+    });
   }
   if (hasPerm("dictionaries.view")) {
     sysItems.push({

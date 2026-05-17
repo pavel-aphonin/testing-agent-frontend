@@ -1037,6 +1037,30 @@ export interface ScenarioShapeUpdate {
   geometry?: string;
 }
 
+// ----------------------------------------------------------------- System prompts (PER-111)
+
+export interface SystemPromptRead {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  content: string;
+  default_content: string;
+  /** Names of {{placeholder}} markers the worker substitutes at render
+   *  time. PATCH /api/admin/system-prompts/{code} requires every name
+   *  in this list to still appear in ``content``. */
+  placeholders: string[];
+  is_builtin: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SystemPromptUpdate {
+  name?: string;
+  description?: string | null;
+  content?: string;
+}
+
 // ----------------------------------------------------------------- Scenarios
 
 export interface ScenarioRead {
