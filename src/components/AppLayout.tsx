@@ -314,14 +314,15 @@ export function AppLayout() {
     });
   }
 
-  // "Справка" lives in the System group (everyone has access but
-  // conceptually it belongs with system-level items). "Профиль" is not
-  // a menu item — the email/role block at the bottom links to /profile.
-  sysItems.push({
+  // PER-125: «Справка» is a top-level item below both groups, not a
+  // child of "Система". The previous design buried it as the last
+  // entry of the Система sub-menu — but it's the universal "I'm lost"
+  // affordance and shouldn't be hidden behind a collapsed group.
+  const helpItem = {
     key: "/help",
     icon: <QuestionCircleOutlined />,
     label: <Link to="/help">Справка</Link>,
-  });
+  };
 
   // Per-user hidden nav items from Profile → Навигация. We filter
   // the built-in menu lists (wsItems / sysItems) before rendering.
@@ -334,10 +335,13 @@ export function AppLayout() {
   const visibleSysItems = sysItems.filter(
     (i) => !hiddenNav.has(String(i.key)),
   );
+  const helpVisible = !hiddenNav.has(helpItem.key);
 
   // ── Build menu structure ────────────────────────────────────────────────
   // When collapsed → flat list (labels hidden anyway, groups would just
-  // waste space). When expanded → use SubMenu so groups can collapse.
+  // waste space). When expanded → use SubMenu so groups can collapse,
+  // with «Справка» sitting outside both groups so it's always one click
+  // away regardless of which group is open.
   const menuItems: MenuProps["items"] = [];
   if (visibleWsItems.length > 0) {
     menuItems.push({
@@ -355,14 +359,23 @@ export function AppLayout() {
       children: visibleSysItems,
     });
   }
+  if (helpVisible) {
+    menuItems.push(helpItem);
+  }
 
   const collapsedItems: MenuProps["items"] = [
     ...visibleWsItems,
     { type: "divider" as const },
     ...visibleSysItems,
+    ...(helpVisible ? [helpItem] : []),
   ];
 
-  const allKeys = [...visibleWsItems, ...visibleSysItems, { key: "/profile" }].map((i) => i.key);
+  const allKeys = [
+    ...visibleWsItems,
+    ...visibleSysItems,
+    ...(helpVisible ? [helpItem] : []),
+    { key: "/profile" },
+  ].map((i) => i.key);
   const selectedKey =
     allKeys
       .filter((k) => location.pathname.startsWith(k))
