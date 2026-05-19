@@ -11,7 +11,6 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MessageOutlined,
-  MobileOutlined,
   PlayCircleOutlined,
   QuestionCircleOutlined,
   SafetyCertificateOutlined,
@@ -255,13 +254,11 @@ export function AppLayout() {
       label: <Link to="/settings">{t("nav.settings")}</Link>,
     });
   }
-  if (hasPerm("devices.view")) {
-    sysItems.push({
-      key: "/admin/devices",
-      icon: <MobileOutlined />,
-      label: <Link to="/admin/devices">{t("adminDevices.title")}</Link>,
-    });
-  }
+  // PER-122: «Устройства» is no longer a top-level item — its content
+  // (platform / OS / device-type combinations) lives entirely in the
+  // unified Справочники page. The /admin/devices route stays alive
+  // for deep links and external integrations, but no menu entry
+  // promotes it any more.
   if (hasPerm("models.view")) {
     sysItems.push({
       key: "/admin/models",
@@ -275,12 +272,10 @@ export function AppLayout() {
       icon: <TeamOutlined />,
       label: <Link to="/admin/users">{t("nav.users")}</Link>,
     });
-    // PER-111: admin-only registry of editable LLM prompts.
-    sysItems.push({
-      key: "/admin/system-prompts",
-      icon: <AntIcons.MessageOutlined />,
-      label: <Link to="/admin/system-prompts">Системные промпты</Link>,
-    });
+    // PER-123: «Системные промпты» переехали внутрь Настроек как
+    // отдельная вкладка — отдельным пунктом меню они больше не
+    // выставляются. Старый URL /admin/system-prompts остаётся
+    // работоспособным для backward compat.
   }
   if (hasPerm("dictionaries.view")) {
     sysItems.push({

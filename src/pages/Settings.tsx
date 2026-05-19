@@ -1,6 +1,7 @@
 import {
   ApiOutlined,
   CloudUploadOutlined,
+  MessageOutlined,
   ReloadOutlined,
   SettingOutlined,
   TagOutlined,
@@ -41,6 +42,7 @@ import {
 } from "@/api/branding";
 import { MarkovLogo } from "@/components/MarkovLogo";
 import { ThemeTokensEditor } from "@/components/ThemeTokensEditor";
+import { AdminSystemPrompts } from "@/pages/AdminSystemPrompts";
 import { useAuthStore } from "@/store/auth";
 
 import { notify } from "@/utils/notify";
@@ -404,6 +406,18 @@ export function Settings() {
     },
   ];
   if (isAdmin) {
+    // PER-123: «Промпты» переехали сюда из отдельного пункта меню
+    // /admin/system-prompts. Тег <AdminSystemPrompts embedded /> прячет
+    // собственный Title чтобы заголовок вкладки не дублировался.
+    tabs.push({
+      key: "prompts",
+      label: (
+        <span>
+          <MessageOutlined /> Промпты
+        </span>
+      ),
+      children: <AdminSystemPrompts embedded />,
+    });
     tabs.push({
       key: "brand",
       label: (

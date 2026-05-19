@@ -57,7 +57,11 @@ function formatDate(iso: string): string {
   return `${day}.${month}.${year} ${time}`;
 }
 
-export function AdminSystemPrompts() {
+/** When ``embedded`` is true the page hides its own top title bar
+ * (the parent tab already has a heading) and tightens the layout.
+ * PER-123 uses this to mount the page as a tab inside /settings.
+ */
+export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
   const [form] = Form.useForm<EditFormValues>();
@@ -154,10 +158,12 @@ export function AdminSystemPrompts() {
       ),
     },
     {
+      // PER-123: leave width auto-fit. The tag list wraps so a slot
+      // with 8 placeholders no longer cuts off mid-tag like on the
+      // original page.
       title: "Плейсхолдеры",
       dataIndex: "placeholders",
       key: "placeholders",
-      width: 280,
       render: (placeholders: unknown) => {
         const ph = (placeholders as string[] | undefined) ?? [];
         if (ph.length === 0) {
@@ -170,7 +176,14 @@ export function AdminSystemPrompts() {
         return (
           <Space size={[4, 4]} wrap>
             {ph.map((p) => (
-              <Tag key={p} style={{ fontFamily: "monospace", fontSize: 11 }}>
+              <Tag
+                key={p}
+                style={{
+                  fontFamily: "monospace",
+                  fontSize: 11,
+                  marginInlineEnd: 0,
+                }}
+              >
                 {`{{${p}}}`}
               </Tag>
             ))}
@@ -248,9 +261,11 @@ export function AdminSystemPrompts() {
   return (
     <>
       <Space style={{ marginBottom: 16 }} size="middle" wrap>
-        <Typography.Title level={3} style={{ margin: 0 }}>
-          Системные промпты
-        </Typography.Title>
+        {!embedded && (
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            Промпты
+          </Typography.Title>
+        )}
         <Button
           icon={<ReloadOutlined />}
           onClick={() =>
