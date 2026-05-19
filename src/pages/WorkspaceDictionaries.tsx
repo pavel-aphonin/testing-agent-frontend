@@ -63,7 +63,7 @@ interface DictRow extends CustomDictionaryRead {
   children?: DictRow[];
   key: string;
 }
-interface ItemRow extends CustomDictionaryItemRead {
+export interface ItemRow extends CustomDictionaryItemRead {
   children?: ItemRow[];
   key: string;
 }
@@ -614,7 +614,9 @@ function DictListItem({
 }
 
 // ── ItemsTable ────────────────────────────────────────────────────────────
-function ItemsTable({
+// Exported so PER-124 (single-layout Dictionaries page) can reuse the
+// items table inside per-dictionary tabs without copy-pasting it.
+export function ItemsTable({
   kind,
   items,
   loading,
@@ -700,7 +702,7 @@ function ItemsTable({
 }
 
 // ── PermissionsModal ──────────────────────────────────────────────────────
-function PermissionsModal({
+export function PermissionsModal({
   dict,
   onClose,
 }: {
