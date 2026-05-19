@@ -4,8 +4,10 @@ import {
   AppstoreOutlined,
   BellOutlined,
   BookOutlined,
+  BugOutlined,
   ClusterOutlined,
   DatabaseOutlined,
+  FireOutlined,
   LockOutlined,
   MobileOutlined,
   PlusOutlined,
@@ -36,6 +38,7 @@ import {
   createCustomDictionary,
   listCustomDictionaries,
 } from "@/api/customDictionaries";
+import { DefectRefDictTab } from "@/components/DefectRefDictTab";
 import { RefDictTab } from "@/components/RefDictTab";
 import { CustomDictionaryItemsView } from "@/pages/CustomDictionaryItemsView";
 import { DictAttributesTab } from "@/pages/DictAttributesTab";
@@ -308,6 +311,32 @@ export function Dictionaries() {
                   (a.sort_order ?? 0) - (b.sort_order ?? 0),
               },
             ]}
+          />
+        ),
+      },
+      {
+        key: "defect-priorities",
+        label: "Приоритеты дефектов",
+        icon: <FireOutlined />,
+        origin: "system",
+        content: (
+          <DefectRefDictTab
+            kind="defect-priorities"
+            itemNoun="приоритет"
+            hint="Насколько срочно чинить дефект. Перетащите строки, чтобы изменить порядок (сверху — наивысший приоритет)."
+          />
+        ),
+      },
+      {
+        key: "defect-severities",
+        label: "Серьёзности дефектов",
+        icon: <BugOutlined />,
+        origin: "system",
+        content: (
+          <DefectRefDictTab
+            kind="defect-severities"
+            itemNoun="серьёзность"
+            hint="Насколько критичен сам дефект. Перетащите строки, чтобы изменить порядок (сверху — самые тяжёлые)."
           />
         ),
       },
