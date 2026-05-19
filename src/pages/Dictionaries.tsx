@@ -4,9 +4,11 @@ import {
   AppstoreOutlined,
   BellOutlined,
   BookOutlined,
+  BuildOutlined,
   BugOutlined,
   ClusterOutlined,
   DatabaseOutlined,
+  DeploymentUnitOutlined,
   FireOutlined,
   LockOutlined,
   MobileOutlined,
@@ -40,7 +42,10 @@ import {
 } from "@/api/customDictionaries";
 import { DefectRefDictTab } from "@/components/DefectRefDictTab";
 import { RefDictTab } from "@/components/RefDictTab";
+import { AdminScenarioShapes } from "@/pages/AdminScenarioShapes";
 import { CustomDictionaryItemsView } from "@/pages/CustomDictionaryItemsView";
+import { WidgetPackagesPage } from "@/pages/WidgetPackagesPage";
+import { WidgetTemplatesPage } from "@/pages/WidgetTemplatesPage";
 import { DictAttributesTab } from "@/pages/DictAttributesTab";
 import { DictNotificationTypesTab } from "@/pages/DictNotificationTypesTab";
 import { DictRolesTab } from "@/pages/DictRolesTab";
@@ -340,7 +345,49 @@ export function Dictionaries() {
           />
         ),
       },
+      {
+        key: "scenario-shapes",
+        label: "Фигуры сценариев",
+        icon: <DeploymentUnitOutlined />,
+        origin: "system",
+        content: <AdminScenarioShapes embedded />,
+      },
     ];
+
+    // PER-121: workspace-scoped tabs — widgets live in the user
+    // section because their content depends on the current workspace.
+    const widgetTabs: TabDef[] = ws
+      ? [
+          {
+            key: "widget-templates",
+            label: (
+              <Space size={6}>
+                Шаблоны виджетов
+                <Tag color="default" style={{ marginRight: 0 }}>
+                  пользовательский
+                </Tag>
+              </Space>
+            ),
+            icon: <AppstoreAddOutlined />,
+            origin: "user",
+            content: <WidgetTemplatesPage embedded />,
+          },
+          {
+            key: "widget-packages",
+            label: (
+              <Space size={6}>
+                Пакеты виджетов
+                <Tag color="default" style={{ marginRight: 0 }}>
+                  пользовательский
+                </Tag>
+              </Space>
+            ),
+            icon: <BuildOutlined />,
+            origin: "user",
+            content: <WidgetPackagesPage embedded />,
+          },
+        ]
+      : [];
 
     // PER-124: every per-workspace dictionary becomes its own sidebar
     // entry. Bookmark icon + small "пользовательский" tag so the user
@@ -368,8 +415,8 @@ export function Dictionaries() {
       ),
     }));
 
-    return [...systemTabs, ...customTabs];
-  }, [customDictsQ.data, setSearchParams]);
+    return [...systemTabs, ...widgetTabs, ...customTabs];
+  }, [customDictsQ.data, setSearchParams, ws]);
 
   const visibleTabs = useMemo(
     () => (origin === "all" ? allTabs : allTabs.filter((t) => t.origin === origin)),

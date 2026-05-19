@@ -50,7 +50,9 @@ import { notify } from "@/utils/notify";
  * list, toggle on/off, edit, delete, clone. Publishing elsewhere (as
  * a "marketplace") is out of scope for Phase 3b.
  */
-export function WidgetPackagesPage() {
+/** PER-121: ``embedded`` hides the page's own H3 because Dictionaries
+ * tab provides one. */
+export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const ws = useWorkspaceStore((s) => s.current);
   const me = useAuthStore((s) => s.user);
   const qc = useQueryClient();
@@ -107,9 +109,11 @@ export function WidgetPackagesPage() {
   return (
     <>
       <Space style={{ width: "100%", justifyContent: "space-between", marginBottom: 8 }}>
-        <Typography.Title level={3} style={{ margin: 0 }}>
-          Пакеты виджетов
-        </Typography.Title>
+        {embedded ? <div /> : (
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            Пакеты виджетов
+          </Typography.Title>
+        )}
         <Button type="primary" onClick={() => setCreating(true)}>
           Новый пакет
         </Button>

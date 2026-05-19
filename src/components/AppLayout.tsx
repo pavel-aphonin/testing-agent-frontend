@@ -169,16 +169,10 @@ export function AppLayout() {
     icon: <AntIcons.DashboardOutlined />,
     label: <Link to="/dashboard">Дашборд</Link>,
   });
-  wsItems.push({
-    key: "/widget-templates",
-    icon: <AntIcons.AppstoreAddOutlined />,
-    label: <Link to="/widget-templates">Шаблоны виджетов</Link>,
-  });
-  wsItems.push({
-    key: "/widget-packages",
-    icon: <AntIcons.BuildOutlined />,
-    label: <Link to="/widget-packages">Пакеты виджетов</Link>,
-  });
+  // PER-121: «Шаблоны виджетов» и «Пакеты виджетов» переехали внутрь
+  // Справочников как отдельные вкладки. Старые URL остаются доступны
+  // по прямой ссылке, но из меню их убрали — справочники должны быть
+  // основным местом, где живут редактируемые наборы.
   if (hasPerm("runs.view")) {
     wsItems.push({
       key: "/runs",
@@ -192,11 +186,8 @@ export function AppLayout() {
       icon: <PlayCircleOutlined />,
       label: <Link to="/admin/scenarios">{t("nav.scenarios")}</Link>,
     });
-    wsItems.push({
-      key: "/admin/scenario-shapes",
-      icon: <AntIcons.AppstoreOutlined />,
-      label: <Link to="/admin/scenario-shapes">Фигуры сценариев</Link>,
-    });
+    // PER-121: «Фигуры сценариев» — системный справочник внутри
+    // Справочников. Из меню убрали; прямой URL остаётся работать.
   }
   if (hasPerm("test_data.view")) {
     wsItems.push({

@@ -86,7 +86,9 @@ const ATTR_TYPES = [
   { value: "scenario_link", label: "Ссылка на сценарий" },
 ];
 
-export function AdminScenarioShapes() {
+/** PER-121: ``embedded`` hides the page's own H3 because Dictionaries
+ * tab provides one. */
+export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean } = {}) {
   const qc = useQueryClient();
   const { token } = theme.useToken();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -306,9 +308,11 @@ export function AdminScenarioShapes() {
         style={{ width: "100%", justifyContent: "space-between", marginBottom: 16 }}
       >
         <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            Фигуры сценариев
-          </Typography.Title>
+          {!embedded && (
+            <Typography.Title level={3} style={{ margin: 0 }}>
+              Фигуры сценариев
+            </Typography.Title>
+          )}
           <Typography.Text type="secondary">
             Палитра узлов визуального редактора. Встроенные фигуры можно
             переименовывать и менять им цвет/иконку, а пользовательские —

@@ -54,7 +54,9 @@ const WIDGET_LABELS: Record<WidgetType, string> = {
  * owner edits meta; author deletes. Creating new templates happens
  * from a dashboard's widget settings drawer via "Сохранить как шаблон".
  */
-export function WidgetTemplatesPage() {
+/** PER-121: when ``embedded`` the page hides its own Typography.Title
+ * because the parent (Dictionaries tab) already provides one. */
+export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const ws = useWorkspaceStore((s) => s.current);
   const me = useAuthStore((s) => s.user);
   const qc = useQueryClient();
@@ -103,9 +105,11 @@ export function WidgetTemplatesPage() {
 
   return (
     <>
-      <Typography.Title level={3} style={{ marginTop: 0 }}>
-        Шаблоны виджетов
-      </Typography.Title>
+      {!embedded && (
+        <Typography.Title level={3} style={{ marginTop: 0 }}>
+          Шаблоны виджетов
+        </Typography.Title>
+      )}
       <Typography.Paragraph type="secondary">
         «Пользовательские виджеты» вашего пространства. Любой сохранённый шаблон
         появляется в меню «Добавить виджет → Из шаблонов команды» на каждом
