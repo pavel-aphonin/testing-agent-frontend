@@ -1,38 +1,187 @@
-import { Card, Empty, Image, Space, Tag, Tooltip, Typography, theme } from "antd";
+import { CheckCircleFilled, CloseCircleFilled } from "@ant-design/icons";
+import {
+  Button,
+  Drawer,
+  Image,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+  theme,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { useState } from "react";
 
 import type { RunEdgeSummary } from "@/types";
 
 /**
- * Per-step timeline for /runs/{id}/results (PER-25). Each row is one
- * edge: before screenshot → action description → after screenshot.
- *
- * Both screenshots are loaded via /api/runs/{run_id}/edges/{id}/screenshot
- * with side=before|after; the AntD <Image> wrapper handles lazy load
- * and a click-to-zoom modal. When an edge has neither screenshot we
- * fall back to a compact text-only row so MC-mode runs (which don't
- * capture before/after) still get a usable view.
+ * Compact per-step timeline (PER-139). One row per step with the
+ * minimum info needed to scan — number, action, element, status,
+ * one tiny preview. Clicking a row opens a Drawer with full
+ * before/after screenshots, the LLM reasoning, and the RAG verdict
+ * detail. Long runs (80+ steps) used to flood the page with
+ * full-size screenshots; this version stays small and pushes the
+ * heavy view into an on-demand panel.
  */
 interface Props {
   runId: string;
   edges: RunEdgeSummary[];
 }
 
+interface Row {
+  key: number;
+  edge: RunEdgeSummary;
+}
+
 export function RunTimeline({ runId, edges }: Props) {
+  const [openEdge, setOpenEdge] = useState<RunEdgeSummary | null>(null);
   if (!edges.length) {
-    return <Empty description="Нет шагов" image={Empty.PRESENTED_IMAGE_SIMPLE} />;
+    return (
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        Нет шагов
+      </Typography.Text>
+    );
   }
-  // Sort by step_idx ascending so the timeline reads top-down.
-  const sorted = [...edges].sort((a, b) => a.step_idx - b.step_idx);
+  const sorted: Row[] = [...edges]
+    .sort((a, b) => a.step_idx - b.step_idx)
+    .map((e) => ({ key: e.id, edge: e }));
+
+  const columns: ColumnsType<Row> = [
+    {
+      title: "#",
+      key: "step",
+      width: 56,
+      render: (_, { edge }) => (
+        <Typography.Text strong>{edge.step_idx}</Typography.Text>
+      ),
+    },
+    {
+      title: "",
+      key: "status",
+      width: 36,
+      render: (_, { edge }) =>
+        edge.success ? (
+          <CheckCircleFilled style={{ color: "#52c41a", fontSize: 16 }} />
+        ) : (
+          <CloseCircleFilled style={{ color: "#ff4d4f", fontSize: 16 }} />
+        ),
+    },
+    {
+      title: "Действие",
+      key: "action",
+      render: (_, { edge }) => {
+        const detail = (edge.action_details_json ?? {}) as Record<string, unknown>;
+        const element = (detail.element as string | undefined) ?? "";
+        const value = (detail.value as string | undefined) ?? "";
+        return (
+          <Space size={4} wrap>
+            <Typography.Text>{humanizeAction(edge.action_type, element, value)}</Typography.Text>
+            {value && (
+              <Typography.Text code style={{ fontSize: 11 }}>
+                {value.length > 30 ? `${value.slice(0, 30)}…` : value}
+              </Typography.Text>
+            )}
+          </Space>
+        );
+      },
+    },
+    {
+      title: "Спека",
+      key: "rag",
+      width: 90,
+      render: (_, { edge }) =>
+        edge.rag_verdict_json ? (
+          <RagVerdictBadge verdict={edge.rag_verdict_json} />
+        ) : null,
+    },
+    {
+      title: "После",
+      key: "preview",
+      width: 60,
+      render: (_, { edge }) => (
+        <PreviewThumb runId={runId} edgeId={edge.id} hasAfter={!!edge.screenshot_after_path} />
+      ),
+    },
+  ];
+
   return (
-    <Space direction="vertical" size="small" style={{ width: "100%" }}>
-      {sorted.map((e) => (
-        <TimelineStep key={e.id} runId={runId} edge={e} />
-      ))}
-    </Space>
+    <>
+      <Table<Row>
+        rowKey="key"
+        columns={columns}
+        dataSource={sorted}
+        pagination={false}
+        size="small"
+        onRow={(r) => ({
+          onClick: () => setOpenEdge(r.edge),
+          style: { cursor: "pointer" },
+        })}
+      />
+
+      <EdgeDrawer
+        runId={runId}
+        edge={openEdge}
+        onClose={() => setOpenEdge(null)}
+      />
+    </>
   );
 }
 
-function TimelineStep({ runId, edge }: { runId: string; edge: RunEdgeSummary }) {
+function PreviewThumb({
+  runId,
+  edgeId,
+  hasAfter,
+}: {
+  runId: string;
+  edgeId: number;
+  hasAfter: boolean;
+}) {
+  const { token } = theme.useToken();
+  if (!hasAfter) {
+    return (
+      <div
+        style={{
+          width: 44,
+          height: 80,
+          border: `1px dashed ${token.colorBorder}`,
+          borderRadius: 3,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          color: token.colorTextTertiary,
+          fontSize: 9,
+        }}
+      >
+        —
+      </div>
+    );
+  }
+  return (
+    // Preview disabled here — full inspection happens in the Drawer.
+    // We just want a quick visual marker.
+    <Image
+      preview={false}
+      src={`/api/runs/${runId}/edges/${edgeId}/screenshot?side=after`}
+      alt={`step preview`}
+      width={44}
+      height={80}
+      style={{ objectFit: "cover", borderRadius: 3 }}
+      fallback="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg=="
+    />
+  );
+}
+
+function EdgeDrawer({
+  runId,
+  edge,
+  onClose,
+}: {
+  runId: string;
+  edge: RunEdgeSummary | null;
+  onClose: () => void;
+}) {
+  if (!edge) return null;
   const detail = (edge.action_details_json ?? {}) as Record<string, unknown>;
   const element = (detail.element as string | undefined) ?? "";
   const value = (detail.value as string | undefined) ?? "";
@@ -43,84 +192,96 @@ function TimelineStep({ runId, edge }: { runId: string; edge: RunEdgeSummary }) 
     ? `/api/runs/${runId}/edges/${edge.id}/screenshot?side=after`
     : null;
 
-  const description = humanizeAction(edge.action_type, element, value);
-
   return (
-    <Card size="small" bodyStyle={{ padding: 12 }}>
-      <Space align="start" size="middle" style={{ width: "100%" }} wrap>
-        {/* Step badge — fixed-width column so the text aligns. */}
-        <div style={{ minWidth: 56, textAlign: "center" }}>
-          <Typography.Text strong style={{ fontSize: 18 }}>
-            #{edge.step_idx}
-          </Typography.Text>
-          <div>
-            <Tag color={edge.success ? "green" : "red"} style={{ margin: 0 }}>
-              {edge.success ? "ok" : "fail"}
-            </Tag>
-          </div>
-          {/* PER-36: RAG verdict pill — only shown when this step
-              actually went through RAG verification. */}
+    <Drawer
+      title={
+        <Space>
+          <Typography.Text strong>Шаг #{edge.step_idx}</Typography.Text>
+          <Tag color={edge.success ? "green" : "red"}>
+            {edge.success ? "ok" : "fail"}
+          </Tag>
           {edge.rag_verdict_json && (
-            <div style={{ marginTop: 4 }}>
-              <RagVerdictBadge verdict={edge.rag_verdict_json} />
-            </div>
+            <RagVerdictBadge verdict={edge.rag_verdict_json} />
           )}
-        </div>
-        {/* Before screenshot */}
-        <ScreenshotCell src={before} alt={`step ${edge.step_idx} before`} label="до" />
-        {/* Description column */}
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <Typography.Text strong>{description}</Typography.Text>
-          {value && (
-            <Typography.Text type="secondary" style={{ fontSize: 12, display: "block" }}>
+        </Space>
+      }
+      placement="right"
+      width={720}
+      open={!!edge}
+      onClose={onClose}
+      extra={<Button onClick={onClose}>Закрыть</Button>}
+    >
+      <Typography.Paragraph>
+        <Typography.Text strong>
+          {humanizeAction(edge.action_type, element, value)}
+        </Typography.Text>
+        {value && (
+          <>
+            <br />
+            <Typography.Text type="secondary">
               значение: <Typography.Text code>{value}</Typography.Text>
             </Typography.Text>
-          )}
-          {edge.llm_reasoning && (
-            <Typography.Paragraph
-              type="secondary"
-              style={{ fontSize: 12, marginTop: 6, marginBottom: 0, fontStyle: "italic" }}
-            >
-              «{edge.llm_reasoning}»
-            </Typography.Paragraph>
-          )}
-        </div>
-        {/* After screenshot */}
-        <ScreenshotCell src={after} alt={`step ${edge.step_idx} after`} label="после" />
+          </>
+        )}
+      </Typography.Paragraph>
+
+      {edge.llm_reasoning && (
+        <Typography.Paragraph
+          type="secondary"
+          style={{ fontStyle: "italic", whiteSpace: "pre-wrap" }}
+        >
+          «{edge.llm_reasoning}»
+        </Typography.Paragraph>
+      )}
+
+      <Space size="middle" align="start" wrap>
+        <ScreenshotBlock src={before} label="до" />
+        <ScreenshotBlock src={after} label="после" />
       </Space>
-    </Card>
+    </Drawer>
   );
 }
 
-function ScreenshotCell({
-  src, alt, label,
-}: { src: string | null; alt: string; label: string }) {
+function ScreenshotBlock({
+  src,
+  label,
+}: {
+  src: string | null;
+  label: string;
+}) {
   const { token } = theme.useToken();
   return (
-    <div style={{ width: 120, textAlign: "center" }}>
-      <Typography.Text type="secondary" style={{ fontSize: 11, marginBottom: 2, display: "block" }}>
+    <div style={{ textAlign: "center" }}>
+      <Typography.Text
+        type="secondary"
+        style={{ fontSize: 12, display: "block", marginBottom: 4 }}
+      >
         {label}
       </Typography.Text>
       {src ? (
         <Image
           src={src}
-          alt={alt}
-          width={120}
-          height={200}
-          style={{ objectFit: "cover", borderRadius: 4 }}
+          alt={label}
+          width={300}
+          style={{ objectFit: "contain", borderRadius: 6 }}
           preview
           fallback="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg=="
         />
       ) : (
         <div
           style={{
-            width: 120, height: 200,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            border: `1px dashed ${token.colorBorder}`, borderRadius: 4,
-            color: token.colorTextTertiary, fontSize: 11,
+            width: 300,
+            height: 500,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            border: `1px dashed ${token.colorBorder}`,
+            borderRadius: 6,
+            color: token.colorTextTertiary,
+            fontSize: 12,
           }}
         >
-          нет
+          нет снимка
         </div>
       )}
     </div>
@@ -133,11 +294,16 @@ function humanizeAction(
   value: string,
 ): string {
   const normalized = actionType.toLowerCase();
-  if (normalized.includes("input") || normalized.includes("type")) {
+  if (normalized.includes("input") || normalized.includes("type") || normalized === "enter_text") {
     return element ? `Ввод в «${element}»` : "Ввод текста";
   }
   if (normalized.includes("swipe")) return "Свайп";
-  if (normalized.includes("back")) return "Назад";
+  if (normalized.includes("scroll")) return "Скролл";
+  if (normalized === "back") return "Назад";
+  if (normalized === "wait") return "Ждать";
+  if (normalized === "long_press") return element ? `Долгое нажатие «${element}»` : "Долгое нажатие";
+  if (normalized === "assert") return element ? `Проверить «${element}»` : "Проверка";
+  if (normalized === "tap_at") return "Тап по координатам";
   if (normalized.includes("tap")) {
     return element ? `Тап по «${element}»` : "Тап";
   }
@@ -188,7 +354,13 @@ function RagVerdictBadge({
         </div>
       )}
       {verdict.snippet && (
-        <div style={{ marginTop: 4, fontStyle: "italic", whiteSpace: "pre-wrap" }}>
+        <div
+          style={{
+            marginTop: 4,
+            fontStyle: "italic",
+            whiteSpace: "pre-wrap",
+          }}
+        >
           «{verdict.snippet}»
         </div>
       )}

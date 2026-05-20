@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Col,
+  Collapse,
   Descriptions,
   Row,
   Space,
@@ -371,18 +372,24 @@ export function RunResults() {
         {runId && <DefectsPanel runId={runId} />}
       </Card>
 
-      {/* Step-by-step timeline (PER-25). Hidden when there are no edges
-          to draw. Reads screenshot_before / screenshot_after from each
-          edge and falls back gracefully when those are absent (older
-          runs, MC mode). */}
+      {/* Step-by-step timeline (PER-139). Compact accordion, collapsed
+          by default — long runs (80+ steps) don't drown the rest of
+          the page. Clicking a row opens a Drawer with full
+          before/after screenshots + reasoning + RAG verdict. */}
+
+      {/* PER-139: timeline accordion at the bottom of the page,
+          collapsed by default. */}
       {runId && filteredEdges.length > 0 && (
-        <Card
-          title={`Хронология шагов (${filteredEdges.length})`}
-          size="small"
+        <Collapse
           style={{ marginBottom: 16 }}
-        >
-          <RunTimeline runId={runId} edges={filteredEdges} />
-        </Card>
+          items={[
+            {
+              key: "timeline",
+              label: `Хронология шагов (${filteredEdges.length})`,
+              children: <RunTimeline runId={runId} edges={filteredEdges} />,
+            },
+          ]}
+        />
       )}
 
       {/* Cross-run comparison (PER-27). Behind a "load on demand"
