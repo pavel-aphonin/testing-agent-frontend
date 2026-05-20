@@ -12,6 +12,20 @@ export async function changeMyPassword(
   await apiClient.post("/api/profile/change-password", payload);
 }
 
+/** PER-136: self-service email change. Requires current password
+ * (same drive-by guard as change-password). Returns the refreshed
+ * profile so the caller can update its in-memory user. */
+export async function changeMyEmail(payload: {
+  current_password: string;
+  new_email: string;
+}): Promise<CurrentUser> {
+  const r = await apiClient.post<CurrentUser>(
+    "/api/profile/change-email",
+    payload,
+  );
+  return r.data;
+}
+
 export async function uploadMyAvatar(file: File): Promise<CurrentUser> {
   const fd = new FormData();
   fd.append("file", file);

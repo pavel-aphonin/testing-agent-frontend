@@ -24,6 +24,7 @@ import { notify } from "@/utils/notify";
 
 import {
   avatarAssetUrl,
+  changeMyEmail,
   changeMyPassword,
   deleteMyAvatar,
   getMyProfile,
@@ -64,6 +65,11 @@ export function Profile() {
             key: "general",
             label: "Общая информация",
             children: <GeneralTab />,
+          },
+          {
+            key: "email",
+            label: "Сменить email",
+            children: <EmailTab />,
           },
           {
             key: "password",
@@ -123,6 +129,77 @@ function GeneralTab() {
     </Card>
   );
 }
+
+function EmailTab() {
+  const user = useAuthStore((s) => s.user)!;
+  const setUser = useAuthStore((s) => s.setUser);
+  const qc = useQueryClient();
+  const [form] = Form.useForm<{ current_password: string; new_email: string }>();
+
+  const mutation = useMutation({
+    mutationFn: changeMyEmail,
+    onSuccess: (updated) => {
+      notify.success("Email изменён");
+      // Update in-memory user so the header / settings / digest see
+      // the new address without a forced refresh.
+      setUser({ ...user, email: updated.email });
+      qc.invalidateQueries({ queryKey: ["me"] });
+      form.resetFields();
+    },
+    onError: (err: unknown) => {
+      const detail =
+        (err as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? "Не удалось сменить email";
+      notify.error(detail);
+    },
+  });
+
+  return (
+    <Card style={{ maxWidth: 480 }}>
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message={`Текущий email: ${user.email}`}
+      />
+      <Form
+        form={form}
+        layout="vertical"
+        onFinish={(values) =>
+          mutation.mutate({
+            current_password: values.current_password,
+            new_email: values.new_email.trim(),
+          })
+        }
+      >
+        <Form.Item
+          name="new_email"
+          label="Новый email"
+          rules={[
+            { required: true, message: "Обязательно" },
+            { type: "email", message: "Некорректный email" },
+          ]}
+        >
+          <Input autoComplete="email" placeholder="you@example.com" />
+        </Form.Item>
+        <Form.Item
+          name="current_password"
+          label="Текущий пароль"
+          extra="Нужен для подтверждения, что это действительно вы — даже если JWT украли, без пароля адрес не сменят."
+          rules={[{ required: true, message: "Обязательно" }]}
+        >
+          <Input.Password autoComplete="current-password" />
+        </Form.Item>
+        <Space>
+          <Button type="primary" htmlType="submit" loading={mutation.isPending}>
+            Сменить email
+          </Button>
+        </Space>
+      </Form>
+    </Card>
+  );
+}
+
 
 function PasswordTab() {
   const { t } = useTranslation();
