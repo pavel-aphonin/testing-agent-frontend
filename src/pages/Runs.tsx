@@ -51,10 +51,17 @@ export function Runs() {
   const workspace = useWorkspaceStore((s) => s.current);
   const [modalOpen, setModalOpen] = useState(false);
 
+  // PER-184: ``listRuns`` now returns a ``Paginated<Run>`` envelope.
+  // We pull ``.items`` for the table; ``total`` / ``has_more`` are
+  // available if/when this page grows real page controls. The cache
+  // key intentionally doesn't include page/per_page yet — the Runs
+  // table is still single-page so callers always read the default
+  // first 50; switching to a paged URL param is a small follow-up.
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ["runs", workspace?.id ?? "none"],
     queryFn: () => listRuns(workspace?.id),
   });
+  const runs: Run[] = data?.items ?? [];
 
   const deleteMutation = useMutation({
     mutationFn: deleteRun,
@@ -240,7 +247,7 @@ export function Runs() {
         tableKey="runs"
         rowKey="id"
         columns={columns}
-        dataSource={data}
+        dataSource={runs}
         loading={isLoading}
         pagination={{ pageSize: 20 }}
         scroll={{ x: "max-content" }}

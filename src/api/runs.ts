@@ -1,9 +1,42 @@
 import { apiClient } from "@/api/client";
-import type { AppUploadResponse, Run, RunCreate, RunCreateV2, RunResults } from "@/types";
+import type {
+  AppUploadResponse,
+  Paginated,
+  Run,
+  RunCreate,
+  RunCreateV2,
+  RunResults,
+} from "@/types";
 
-export async function listRuns(workspaceId?: string | null): Promise<Run[]> {
-  const params = workspaceId ? { workspace_id: workspaceId } : {};
-  const response = await apiClient.get<Run[]>("/api/runs", { params });
+export interface ListRunsParams {
+  workspaceId?: string | null;
+  /** 1-indexed. Defaults to backend's 1 when omitted. */
+  page?: number;
+  /** Defaults to backend's 50 when omitted; capped at 200. */
+  perPage?: number;
+}
+
+/** PER-184: ``/api/runs`` now returns a ``Paginated<Run>`` envelope.
+ *  Old callers that just want the rows can spread ``.items``; new code
+ *  should read ``total`` / ``has_more`` to drive pagination UI.
+ *
+ *  The legacy single-arg ``listRuns(workspaceId)`` call shape is
+ *  preserved by accepting either a string (treated as ``workspaceId``)
+ *  or the params object — so pages that haven't been converted to the
+ *  envelope yet keep compiling without a wave of changes.
+ */
+export async function listRuns(
+  arg?: string | null | ListRunsParams,
+): Promise<Paginated<Run>> {
+  const params: Record<string, string | number> = {};
+  if (typeof arg === "string") {
+    if (arg) params.workspace_id = arg;
+  } else if (arg) {
+    if (arg.workspaceId) params.workspace_id = arg.workspaceId;
+    if (arg.page !== undefined) params.page = arg.page;
+    if (arg.perPage !== undefined) params.per_page = arg.perPage;
+  }
+  const response = await apiClient.get<Paginated<Run>>("/api/runs", { params });
   return response.data;
 }
 

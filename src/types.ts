@@ -1,6 +1,21 @@
 // Mirror of the backend Pydantic schemas. Keep in sync with
 // testing-agent-backend/app/schemas/*.py
 
+/** PER-184: standard envelope for paginated list endpoints. Mirrors
+ *  ``app/schemas/pagination.py:Paginated[T]``. We're rolling endpoints
+ *  onto this one at a time; legacy ones still return ``T[]`` directly,
+ *  so check the consumer before assuming the envelope.
+ */
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  /** 1-indexed. */
+  page: number;
+  per_page: number;
+  /** Convenience flag = (page * per_page) < total. */
+  has_more: boolean;
+}
+
 /** Legacy role code. Kept for backward compat; new code checks permissions. */
 export type UserRole = string;
 

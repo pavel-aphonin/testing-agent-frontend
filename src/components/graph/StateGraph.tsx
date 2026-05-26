@@ -251,7 +251,7 @@ export function StateGraph({
               style={{ minWidth: 240 }}
               optionFilterProp="label"
               loading={baselineRunsQ.isLoading}
-              options={(baselineRunsQ.data ?? [])
+              options={(baselineRunsQ.data?.items ?? [])
                 .filter((r) => r.id !== runId)
                 .map((r) => ({
                   value: r.id,

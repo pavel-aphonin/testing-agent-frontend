@@ -52,7 +52,10 @@ export function RunDiff({ runId, workspaceId }: Props) {
     mutationFn: (against: string) => getRunDiff(runId, against),
   });
 
-  const options = (candidatesQ.data ?? [])
+  // PER-184: ``listRuns`` returns ``Paginated<Run>`` — pull ``.items``
+  // before filtering. We still cap at 20 candidates so the dropdown
+  // stays scrollable on workspaces with hundreds of runs.
+  const options = (candidatesQ.data?.items ?? [])
     .filter((r: Run) => r.id !== runId && r.status !== "pending" && r.status !== "running")
     .slice(0, 20)
     .map((r: Run) => ({
