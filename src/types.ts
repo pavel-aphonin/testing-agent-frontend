@@ -870,6 +870,22 @@ export interface HfDownloadStarted {
   download_id: string;
 }
 
+// PER-141: snapshot row from GET /api/admin/models/hf/downloads/active.
+// Mirrors HfActiveDownload pydantic schema. Lets the admin UI re-attach
+// to in-flight downloads whose modal was closed mid-flight.
+export interface HfActiveDownload {
+  download_id: string;
+  repo_id: string;
+  filename: string;
+  mmproj_filename?: string | null;
+  started_at: number; // Unix seconds
+  current_file?: string | null;
+  downloaded: number;
+  total?: number | null;
+  status: "running" | "done" | "error";
+  error?: string | null;
+}
+
 // Events streamed over /ws/admin/downloads/{id}
 export type HfDownloadEvent =
   | {

@@ -366,6 +366,8 @@
     "showingGguf": "Все файлы .gguf в репозитории",
     "loadFilesFailed": "Не удалось загрузить список файлов",
     "useThis": "Выбрать",
+    "activeDownloadsTitle": "Активная загрузка ({{count}})",
+    "resumeDownload": "Открыть прогресс",
     "visionProjectorTag": "vision projector",
     "mmprojNotMain": "Не основной файл",
     "mmprojBannerTitle": "В репозитории есть mmproj-файлы",

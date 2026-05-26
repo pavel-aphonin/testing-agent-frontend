@@ -19,10 +19,16 @@ import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { listHfRepoFiles, searchHfModels, startHfDownload } from "@/api/hf";
+import {
+  listActiveDownloads,
+  listHfRepoFiles,
+  searchHfModels,
+  startHfDownload,
+} from "@/api/hf";
 import { useAuthStore } from "@/store/auth";
 import { notify } from "@/utils/notify";
 import type {
+  HfActiveDownload,
   HfDownloadEvent,
   HfDownloadRequest,
   HfFile,
@@ -108,6 +114,11 @@ export function BrowseHfModal({
   const [query, setQuery] = useState("");
   const [selectedRepo, setSelectedRepo] = useState<HfRepoSummary | null>(null);
   const [selectedFile, setSelectedFile] = useState<HfFile | null>(null);
+  // PER-141: when the operator clicks «Resume» on an active download
+  // banner, we skip the POST in DownloadStep and just re-attach to the
+  // existing WS. ``resumeDownloadId`` carries the id from search →
+  // download steps.
+  const [resumeDownloadId, setResumeDownloadId] = useState<string | null>(null);
 
   // Reset everything whenever the modal opens.
   useEffect(() => {
@@ -116,8 +127,29 @@ export function BrowseHfModal({
       setQuery("");
       setSelectedRepo(null);
       setSelectedFile(null);
+      setResumeDownloadId(null);
     }
   }, [open]);
+
+  // PER-141: hand the operator an «active download» banner on step 0.
+  // Synthesises a minimal HfRepoSummary / HfFile pair from the active
+  // row so DownloadStep can render its existing UI without changes.
+  const handleResume = (row: HfActiveDownload) => {
+    setSelectedRepo({
+      repo_id: row.repo_id,
+      downloads: null,
+      likes: null,
+      last_modified: null,
+      library_name: null,
+      tags: [],
+    });
+    setSelectedFile({
+      filename: row.filename,
+      size_bytes: row.total ?? null,
+    });
+    setResumeDownloadId(row.download_id);
+    setStep(2);
+  };
 
   const title = useMemo(() => {
     if (step === 0) return t("browseHf.title");
@@ -153,6 +185,7 @@ export function BrowseHfModal({
             setSelectedRepo(repo);
             setStep(1);
           }}
+          onResume={handleResume}
         />
       )}
 
@@ -171,7 +204,8 @@ export function BrowseHfModal({
         <DownloadStep
           repo={selectedRepo}
           file={selectedFile}
-          onBack={() => setStep(1)}
+          resumeDownloadId={resumeDownloadId}
+          onBack={() => setStep(resumeDownloadId ? 0 : 1)}
           onDone={onClose}
         />
       )}
@@ -185,10 +219,12 @@ function SearchStep({
   query,
   onQueryChange,
   onPick,
+  onResume,
 }: {
   query: string;
   onQueryChange: (q: string) => void;
   onPick: (repo: HfRepoSummary) => void;
+  onResume: (row: HfActiveDownload) => void;
 }) {
   const { t } = useTranslation();
 
@@ -199,6 +235,22 @@ function SearchStep({
     enabled: query.trim().length >= 3,
     staleTime: 60_000,
   });
+
+  // PER-141: check for downloads that are still in-flight. If the
+  // operator opened this modal mid-download (or hadn't realised one
+  // was running), an Alert at the top of search step lets them
+  // re-attach instead of starting a duplicate. Polls every 5s while
+  // the modal is open so the alert disappears once the download
+  // finishes and ages out of the registry.
+  const { data: activeDownloads } = useQuery({
+    queryKey: ["hf-active-downloads"],
+    queryFn: listActiveDownloads,
+    refetchInterval: 5_000,
+    staleTime: 0,
+  });
+  const runningDownloads = (activeDownloads ?? []).filter(
+    (d) => d.status === "running",
+  );
 
   const columns: ColumnsType<HfRepoSummary> = [
     {
@@ -271,6 +323,48 @@ function SearchStep({
           {t("common.search")}
         </Button>
       </Space.Compact>
+
+      {runningDownloads.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          message={t("browseHf.activeDownloadsTitle", {
+            count: runningDownloads.length,
+          })}
+          description={
+            <Space direction="vertical" size={4} style={{ width: "100%" }}>
+              {runningDownloads.map((d) => {
+                const percent =
+                  d.total && d.total > 0
+                    ? Math.round((d.downloaded / d.total) * 100)
+                    : null;
+                return (
+                  <Space
+                    key={d.download_id}
+                    style={{ width: "100%", justifyContent: "space-between" }}
+                  >
+                    <Typography.Text>
+                      <Typography.Text code>{d.filename}</Typography.Text>
+                      {" — "}
+                      {d.repo_id}
+                      {percent != null && (
+                        <Typography.Text type="secondary">
+                          {" "}
+                          · {percent}%
+                        </Typography.Text>
+                      )}
+                    </Typography.Text>
+                    <Button size="small" type="primary" onClick={() => onResume(d)}>
+                      {t("browseHf.resumeDownload")}
+                    </Button>
+                  </Space>
+                );
+              })}
+            </Space>
+          }
+          style={{ marginBottom: 12 }}
+        />
+      )}
 
       {query.length > 0 && query.length < 3 && (
         <Alert
@@ -427,11 +521,16 @@ function FilesStep({
 function DownloadStep({
   repo,
   file,
+  resumeDownloadId = null,
   onBack,
   onDone,
 }: {
   repo: HfRepoSummary;
   file: HfFile;
+  // PER-141: when set, skip the start-download form and re-attach to
+  // the WS for this existing download_id directly. Used by the
+  // «active download» banner on step 0.
+  resumeDownloadId?: string | null;
   onBack: () => void;
   onDone: () => void;
 }) {
@@ -440,8 +539,12 @@ function DownloadStep({
   const token = useAuthStore((s) => s.token);
   const [form] = Form.useForm<HfDownloadRequest>();
 
-  // null means: we haven't started yet, still on the form
-  const [downloadId, setDownloadId] = useState<string | null>(null);
+  // null means: we haven't started yet, still on the form. When
+  // resumeDownloadId is provided, we initialise straight to that id
+  // so the WS opens immediately and the form is bypassed.
+  const [downloadId, setDownloadId] = useState<string | null>(
+    resumeDownloadId,
+  );
   const [progress, setProgress] = useState<{
     downloaded: number;
     total: number | null;

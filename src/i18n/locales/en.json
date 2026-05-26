@@ -366,6 +366,8 @@
     "showingGguf": "Showing all .gguf files in",
     "loadFilesFailed": "Failed to load repo files",
     "useThis": "Use this file",
+    "activeDownloadsTitle": "Active download ({{count}})",
+    "resumeDownload": "Open progress",
     "visionProjectorTag": "vision projector",
     "mmprojNotMain": "Not a main file",
     "mmprojBannerTitle": "This repo includes mmproj files",

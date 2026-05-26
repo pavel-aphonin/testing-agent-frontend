@@ -1,5 +1,6 @@
 import { apiClient } from "@/api/client";
 import type {
+  HfActiveDownload,
   HfDownloadRequest,
   HfDownloadStarted,
   HfFile,
@@ -38,6 +39,18 @@ export async function startHfDownload(
   const response = await apiClient.post<HfDownloadStarted>(
     "/api/admin/models/hf/download",
     payload,
+  );
+  return response.data;
+}
+
+// PER-141: snapshot of in-flight (+ recently completed) downloads.
+// Lets BrowseHfModal show a «You have an active download» banner so
+// the admin can re-attach to a download whose modal was closed
+// mid-flight (instead of starting a second copy of the same 22-GB
+// GGUF or asking a developer to dig through .cache/huggingface).
+export async function listActiveDownloads(): Promise<HfActiveDownload[]> {
+  const response = await apiClient.get<HfActiveDownload[]>(
+    "/api/admin/models/hf/downloads/active",
   );
   return response.data;
 }
