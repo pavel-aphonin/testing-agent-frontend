@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { ConfigProvider, theme as antdTheme } from "antd";
+import { ConfigProvider, Spin, theme as antdTheme } from "antd";
 import enUS from "antd/locale/en_US";
 import ruRU from "antd/locale/ru_RU";
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
+import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router-dom";
 
@@ -15,35 +16,57 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { WhatsNewProvider } from "@/components/WhatsNew";
 import { composeTokens, useBranding, useUserThemeOverrides } from "@/hooks/useBranding";
 import { useResolvedTheme } from "@/hooks/useResolvedTheme";
-import { AdminDevices } from "@/pages/AdminDevices";
-import { AdminKnowledge } from "@/pages/AdminKnowledge";
-import { AdminModels } from "@/pages/AdminModels";
-import { AdminScenarios, AdminScenarioEdit } from "@/pages/AdminScenarios";
-import { RFExample } from "@/pages/RFExample";
-import { AdminScenarioShapes } from "@/pages/AdminScenarioShapes";
-import { AdminSystemPrompts } from "@/pages/AdminSystemPrompts";
-import { AdminUsers } from "@/pages/AdminUsers";
-import { Dictionaries } from "@/pages/Dictionaries";
-import { AdminApps } from "@/pages/AdminApps";
-import { AppDetail } from "@/pages/AppDetail";
-import { AppsStore } from "@/pages/AppsStore";
-import { WorkspaceApps } from "@/pages/WorkspaceApps";
-import { WorkspaceDictionaries } from "@/pages/WorkspaceDictionaries";
-import { WorkspaceMembers } from "@/pages/WorkspaceMembers";
-import { DashboardPage } from "@/pages/DashboardPage";
-import { WidgetPackagesPage } from "@/pages/WidgetPackagesPage";
-import { WidgetTemplatesPage } from "@/pages/WidgetTemplatesPage";
-import { FeedbackInbox } from "@/pages/FeedbackInbox";
-import { HelpPage } from "@/pages/Help";
-import { WhatsNewPage } from "@/pages/WhatsNewPage";
 import { Login } from "@/pages/Login";
-import { Profile } from "@/pages/Profile";
-import { RunProgress } from "@/pages/RunProgress";
-import { RunResults } from "@/pages/RunResults";
-import { Runs } from "@/pages/Runs";
-import { Settings } from "@/pages/Settings";
-import { TestData } from "@/pages/TestData";
 import { useAuthStore } from "@/store/auth";
+
+// PER-181: route-based code splitting. Pre-splitting the bundle hit
+// ~3.6 MB (Monaco + React Flow + admin charts all in one chunk), so
+// every cold load had to wait for the entire admin surface even on
+// the login page. Lazy-loaded pages each go into their own Vite chunk;
+// only Login + AppLayout + the auth-store bootstrap stay in the main
+// bundle so /login renders instantly.
+//
+// ``lazyNamed`` wraps the named-export pattern most of our pages use
+// (we don't have default exports). React.lazy requires { default: ... }
+// so we synthesise one from the module's named export.
+function lazyNamed<M extends Record<string, unknown>, K extends keyof M>(
+  loader: () => Promise<M>,
+  name: K,
+): ComponentType<unknown> {
+  return lazy(async () => {
+    const mod = await loader();
+    return { default: mod[name] as ComponentType<unknown> };
+  });
+}
+
+const Runs = lazyNamed(() => import("@/pages/Runs"), "Runs");
+const RunProgress = lazyNamed(() => import("@/pages/RunProgress"), "RunProgress");
+const RunResults = lazyNamed(() => import("@/pages/RunResults"), "RunResults");
+const DashboardPage = lazyNamed(() => import("@/pages/DashboardPage"), "DashboardPage");
+const WidgetTemplatesPage = lazyNamed(() => import("@/pages/WidgetTemplatesPage"), "WidgetTemplatesPage");
+const WidgetPackagesPage = lazyNamed(() => import("@/pages/WidgetPackagesPage"), "WidgetPackagesPage");
+const Settings = lazyNamed(() => import("@/pages/Settings"), "Settings");
+const Profile = lazyNamed(() => import("@/pages/Profile"), "Profile");
+const HelpPage = lazyNamed(() => import("@/pages/Help"), "HelpPage");
+const WhatsNewPage = lazyNamed(() => import("@/pages/WhatsNewPage"), "WhatsNewPage");
+const FeedbackInbox = lazyNamed(() => import("@/pages/FeedbackInbox"), "FeedbackInbox");
+const TestData = lazyNamed(() => import("@/pages/TestData"), "TestData");
+const AdminUsers = lazyNamed(() => import("@/pages/AdminUsers"), "AdminUsers");
+const AdminModels = lazyNamed(() => import("@/pages/AdminModels"), "AdminModels");
+const AdminDevices = lazyNamed(() => import("@/pages/AdminDevices"), "AdminDevices");
+const AdminKnowledge = lazyNamed(() => import("@/pages/AdminKnowledge"), "AdminKnowledge");
+const AdminScenarios = lazyNamed(() => import("@/pages/AdminScenarios"), "AdminScenarios");
+const AdminScenarioEdit = lazyNamed(() => import("@/pages/AdminScenarios"), "AdminScenarioEdit");
+const AdminScenarioShapes = lazyNamed(() => import("@/pages/AdminScenarioShapes"), "AdminScenarioShapes");
+const AdminSystemPrompts = lazyNamed(() => import("@/pages/AdminSystemPrompts"), "AdminSystemPrompts");
+const Dictionaries = lazyNamed(() => import("@/pages/Dictionaries"), "Dictionaries");
+const WorkspaceApps = lazyNamed(() => import("@/pages/WorkspaceApps"), "WorkspaceApps");
+const WorkspaceDictionaries = lazyNamed(() => import("@/pages/WorkspaceDictionaries"), "WorkspaceDictionaries");
+const WorkspaceMembers = lazyNamed(() => import("@/pages/WorkspaceMembers"), "WorkspaceMembers");
+const AppsStore = lazyNamed(() => import("@/pages/AppsStore"), "AppsStore");
+const AppDetail = lazyNamed(() => import("@/pages/AppDetail"), "AppDetail");
+const AdminApps = lazyNamed(() => import("@/pages/AdminApps"), "AdminApps");
+const RFExample = lazyNamed(() => import("@/pages/RFExample"), "RFExample");
 
 const ANTD_LOCALES = { en: enUS, ru: ruRU } as const;
 
@@ -132,6 +155,20 @@ export default function App() {
           above <Routes> so the sidebar plaque, footer and any future
           callsite can call useWhatsNew().open() from anywhere. */}
       <WhatsNewProvider>
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: "60vh",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Spin size="large" />
+          </div>
+        }
+      >
       <Routes>
         <Route path="/login" element={<Login />} />
         {/* Vanilla React Flow demo. No AppLayout, no auth, no AntD
@@ -269,6 +306,7 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
+      </Suspense>
       </WhatsNewProvider>
     </ConfigProvider>
   );
