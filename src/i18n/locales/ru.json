@@ -366,6 +366,10 @@
     "showingGguf": "Все файлы .gguf в репозитории",
     "loadFilesFailed": "Не удалось загрузить список файлов",
     "useThis": "Выбрать",
+    "visionProjectorTag": "vision projector",
+    "mmprojNotMain": "Не основной файл",
+    "mmprojBannerTitle": "В репозитории есть mmproj-файлы",
+    "mmprojBannerDescr": "mmproj-* — это vision-кодировщики, идущие в пару к основной .gguf-модели. Они не могут быть выбраны как основной файл. Когда вы выберете обычный .gguf, mmproj подцепится автоматически (по умолчанию F16).",
     "columns": {
       "repository": "Репозиторий",
       "downloads": "Скачиваний",

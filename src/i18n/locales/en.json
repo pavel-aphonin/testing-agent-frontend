@@ -366,6 +366,10 @@
     "showingGguf": "Showing all .gguf files in",
     "loadFilesFailed": "Failed to load repo files",
     "useThis": "Use this file",
+    "visionProjectorTag": "vision projector",
+    "mmprojNotMain": "Not a main file",
+    "mmprojBannerTitle": "This repo includes mmproj files",
+    "mmprojBannerDescr": "mmproj-* are vision projectors that pair with the main .gguf model. They can't be picked as the main file. When you choose a regular .gguf, the mmproj is attached automatically (F16 by default).",
     "columns": {
       "repository": "Repository",
       "downloads": "Downloads",

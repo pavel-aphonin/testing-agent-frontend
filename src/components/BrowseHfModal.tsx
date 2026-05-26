@@ -324,12 +324,33 @@ function FilesStep({
     staleTime: 5 * 60_000,
   });
 
+  // PER-140: mmproj-* GGUFs are vision projectors (the second half
+  // of a multimodal model), NOT standalone chat models. Picking one
+  // as the «main» file produces a broken llm_models row and a
+  // download dialog whose title and progress diverge (title shows
+  // the mmproj the user clicked; progress shows whatever the backend
+  // downloaded first). Identify them by filename and refuse to
+  // promote them via the table action. They're still listed so the
+  // operator can see what's in the repo, just with a non-clickable
+  // «vision projector» badge in place of the «Use this» button.
+  const isMmproj = (filename: string): boolean =>
+    /(^|[\/_-])mmproj/i.test(filename);
+
+  const repoHasMmproj = (data ?? []).some((f) => isMmproj(f.filename));
+
   const columns: ColumnsType<HfFile> = [
     {
       title: t("browseHf.columns.file"),
       dataIndex: "filename",
       key: "filename",
-      render: (name: string) => <Typography.Text code>{name}</Typography.Text>,
+      render: (name: string) => (
+        <Space>
+          <Typography.Text code>{name}</Typography.Text>
+          {isMmproj(name) && (
+            <Tag color="purple">{t("browseHf.visionProjectorTag")}</Tag>
+          )}
+        </Space>
+      ),
     },
     {
       title: t("browseHf.columns.size"),
@@ -342,12 +363,25 @@ function FilesStep({
     {
       title: "",
       key: "pick",
-      width: 110,
-      render: (_, record) => (
-        <Button type="primary" size="small" onClick={() => onPick(record)}>
-          {t("browseHf.useThis")}
-        </Button>
-      ),
+      width: 160,
+      render: (_, record) => {
+        if (isMmproj(record.filename)) {
+          // Show a disabled hint instead of the action button so
+          // the operator immediately sees this can't be the main
+          // file. The mmproj is still autopicked on the download
+          // step from the same repo.
+          return (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t("browseHf.mmprojNotMain")}
+            </Typography.Text>
+          );
+        }
+        return (
+          <Button type="primary" size="small" onClick={() => onPick(record)}>
+            {t("browseHf.useThis")}
+          </Button>
+        );
+      },
     },
   ];
 
@@ -364,6 +398,16 @@ function FilesStep({
 
       {isError && (
         <Alert type="error" showIcon message={t("browseHf.loadFilesFailed")} />
+      )}
+
+      {repoHasMmproj && (
+        <Alert
+          type="info"
+          showIcon
+          message={t("browseHf.mmprojBannerTitle")}
+          description={t("browseHf.mmprojBannerDescr")}
+          style={{ marginBottom: 12 }}
+        />
       )}
 
       <Table<HfFile>
