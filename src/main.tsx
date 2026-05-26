@@ -6,6 +6,12 @@ import { BrowserRouter } from "react-router-dom";
 
 import App from "@/App";
 import "@/i18n";
+import { initSentry } from "@/observability/sentry";
+
+// PER-183: install Sentry before React mounts so the first paint /
+// pre-render errors are captured too. No-op when VITE_SENTRY_DSN is
+// empty at build time — dev / on-prem builds ship without it.
+initSentry();
 
 const queryClient = new QueryClient({
   defaultOptions: {

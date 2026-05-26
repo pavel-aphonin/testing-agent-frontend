@@ -2,6 +2,8 @@ import { ExclamationCircleOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Button, Result, Typography } from "antd";
 import React from "react";
 
+import { captureException } from "@/observability/sentry";
+
 interface State {
   hasError: boolean;
   error: Error | null;
@@ -27,8 +29,16 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    // Log to console for debugging; in production we'd ship this to a
-    // tracker like Sentry.
+    // PER-183: ship to Sentry when configured. ``captureException``
+    // no-ops when ``initSentry`` decided the DSN was empty, so this
+    // is safe to call unconditionally.
+    captureException(error, {
+      tags: { source: "react-error-boundary" },
+      contexts: { react: { componentStack: info.componentStack } },
+    });
+    // Keep the console log too — devs still want a stack trace right
+    // in the inspector without alt-tabbing to Sentry, and dev builds
+    // typically don't have a DSN configured.
     console.error("[ErrorBoundary]", error, info);
   }
 
