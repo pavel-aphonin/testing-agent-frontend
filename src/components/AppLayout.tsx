@@ -256,6 +256,14 @@ export function AppLayout() {
       icon: <ApiOutlined />,
       label: <Link to="/admin/models">{t("nav.llmModels")}</Link>,
     });
+    // PER-194: per-role assignment lives next to the catalog — same
+    // permission, same area. Russian-only label intentionally (it's
+    // operator-facing and only matters for the 12-module rollout).
+    sysItems.push({
+      key: "/admin/module-assignments",
+      icon: <ApiOutlined />,
+      label: <Link to="/admin/module-assignments">Модули агента</Link>,
+    });
   }
   if (hasPerm("users.view")) {
     sysItems.push({

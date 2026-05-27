@@ -53,6 +53,10 @@ const FeedbackInbox = lazyNamed(() => import("@/pages/FeedbackInbox"), "Feedback
 const TestData = lazyNamed(() => import("@/pages/TestData"), "TestData");
 const AdminUsers = lazyNamed(() => import("@/pages/AdminUsers"), "AdminUsers");
 const AdminModels = lazyNamed(() => import("@/pages/AdminModels"), "AdminModels");
+const AdminModuleAssignments = lazyNamed(
+  () => import("@/pages/AdminModuleAssignments"),
+  "AdminModuleAssignments",
+);
 const AdminDevices = lazyNamed(() => import("@/pages/AdminDevices"), "AdminDevices");
 const AdminKnowledge = lazyNamed(() => import("@/pages/AdminKnowledge"), "AdminKnowledge");
 const AdminScenarios = lazyNamed(() => import("@/pages/AdminScenarios"), "AdminScenarios");
@@ -224,6 +228,14 @@ export default function App() {
             element={
               <ProtectedRoute requirePermission="models.view">
                 <AdminModels />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/module-assignments"
+            element={
+              <ProtectedRoute requirePermission="models.view">
+                <AdminModuleAssignments />
               </ProtectedRoute>
             }
           />

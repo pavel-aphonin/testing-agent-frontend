@@ -818,9 +818,64 @@ export interface LLMModelAdmin extends LLMModelPublic {
   benchmark_tps: number | null;
   benchmark_ttft_ms: number | null;
   is_active: boolean;
+  /** PER-193: which agent roles this model declares as supported.
+   *  Empty array = general-purpose (assignable anywhere). */
+  supported_roles?: ModuleRole[];
   uploaded_by_user_id: string | null;
   uploaded_at: string;
   notes: string | null;
+}
+
+// ── PER-193: ModuleAssignment ────────────────────────────────────
+
+/** 11 specialised roles in the 12-module pipeline.
+ *  Mirrors backend ``app.models.module_assignment.ModuleRole``. */
+export type ModuleRole =
+  | "SCREEN_PARSER"
+  | "DYNAMIC_PERCEIVER"
+  | "CONTEXT_IDENTIFIER"
+  | "PLANNER"
+  | "GROUNDER"
+  | "GROUNDING_VERIFIER"
+  | "MEMORY"
+  | "REFLECTION"
+  | "SAFETY_GUARD"
+  | "REWARD_CRITIC"
+  | "AMBIGUITY_RESOLVER";
+
+export const ALL_MODULE_ROLES: ModuleRole[] = [
+  "SCREEN_PARSER",
+  "DYNAMIC_PERCEIVER",
+  "CONTEXT_IDENTIFIER",
+  "PLANNER",
+  "GROUNDER",
+  "GROUNDING_VERIFIER",
+  "MEMORY",
+  "REFLECTION",
+  "SAFETY_GUARD",
+  "REWARD_CRITIC",
+  "AMBIGUITY_RESOLVER",
+];
+
+export interface AssignedModelBrief {
+  id: string;
+  name: string;
+  family: string;
+  quantization: string;
+  size_bytes: number;
+  supports_vision: boolean;
+  is_active: boolean;
+  supported_roles: ModuleRole[];
+}
+
+export interface ModuleAssignment {
+  id: string;
+  role: ModuleRole;
+  llm_model_id: string | null;
+  llm_model: AssignedModelBrief | null;
+  assigned_at: string | null;
+  assigned_by_user_id: string | null;
+  updated_at: string;
 }
 
 export interface LLMModelCreate {
