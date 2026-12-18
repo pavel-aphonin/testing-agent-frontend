@@ -1,6 +1,7 @@
 import { DeleteOutlined, InboxOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Alert,
   Button,
   Checkbox,
   Col,
@@ -32,6 +33,11 @@ import { listAttributes } from "@/api/attributes";
 import { listDictionaryItems } from "@/api/customDictionaries";
 import { listActiveDevices } from "@/api/devices";
 import { listActiveModels } from "@/api/models";
+import {
+  isRunnerOnline,
+  listRunners,
+  runnerSupportsAi,
+} from "@/api/runners";
 import {
   createRunV2,
   deleteBaselineSnapshot,
@@ -111,6 +117,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
   const tagColorProps = useTagColorProps();
   const wasOpenRef = useRef(false);
   const appliedSettingsRef = useRef(false);
+  const appliedCoreDefaultRef = useRef(false);
 
   const modeOptions: { value: RunMode; label: string }[] =
     modesDict.rows.length > 0
@@ -178,6 +185,35 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     enabled: open,
   });
 
+  const runnersQuery = useQuery({
+    queryKey: ["runners", workspace?.id ?? "all"],
+    queryFn: () => listRunners(workspace?.id),
+    enabled: open,
+    staleTime: 5_000,
+  });
+
+  const onlineRunners = useMemo(
+    () => (runnersQuery.data ?? []).filter((n) => isRunnerOnline(n)),
+    [runnersQuery.data],
+  );
+
+  const onlyCoreOnlyOnline = useMemo(
+    () =>
+      onlineRunners.length > 0 &&
+      onlineRunners.every((n) => !runnerSupportsAi(n)),
+    [onlineRunners],
+  );
+
+  const preferredDeterministicMode: RunMode = useMemo(() => {
+    if (modeOptions.some((o) => o.value === "deterministic")) {
+      return "deterministic";
+    }
+    if (modeOptions.some((o) => o.value === "mc")) {
+      return "mc";
+    }
+    return "deterministic";
+  }, [modeOptions]);
+
   const filteredDevices = (devicesQuery.data ?? []).filter(
     (d: DeviceConfigRead) =>
       !uploadResult || d.platform === uploadResult.platform,
@@ -187,6 +223,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     if (!open) {
       wasOpenRef.current = false;
       appliedSettingsRef.current = false;
+      appliedCoreDefaultRef.current = false;
       return;
     }
 
@@ -203,14 +240,25 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
       setSaveBaselineEnabled(false);
       if (settingsQuery.data) {
         appliedSettingsRef.current = true;
+        const initialMode = onlyCoreOnlyOnline
+          ? preferredDeterministicMode
+          : settingsQuery.data.default_mode;
+        if (onlyCoreOnlyOnline && !modesDict.isLoading) {
+          appliedCoreDefaultRef.current = true;
+        }
         form.setFieldsValue({
-          mode: settingsQuery.data.default_mode,
+          mode: initialMode,
           max_steps: settingsQuery.data.default_max_steps,
           parallel_workers: 1,
           c_puct: settingsQuery.data.c_puct,
           rollout_depth: settingsQuery.data.rollout_depth,
           llm_model_id: settingsQuery.data.default_llm_model_id ?? undefined,
         });
+      } else if (onlyCoreOnlyOnline) {
+        if (!modesDict.isLoading) {
+          appliedCoreDefaultRef.current = true;
+        }
+        form.setFieldValue("mode", preferredDeterministicMode);
       }
       return;
     }
@@ -219,7 +267,12 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
       appliedSettingsRef.current = true;
       const patch: Partial<RunCreateV2> = {};
       if (!form.isFieldTouched("mode")) {
-        patch.mode = settingsQuery.data.default_mode;
+        patch.mode = onlyCoreOnlyOnline
+          ? preferredDeterministicMode
+          : settingsQuery.data.default_mode;
+        if (onlyCoreOnlyOnline && !modesDict.isLoading) {
+          appliedCoreDefaultRef.current = true;
+        }
       }
       if (!form.isFieldTouched("max_steps")) {
         patch.max_steps = settingsQuery.data.default_max_steps;
@@ -240,7 +293,24 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
         form.setFieldsValue(patch);
       }
     }
-  }, [open, form, settingsQuery.data]);
+
+    if (
+      onlyCoreOnlyOnline &&
+      !appliedCoreDefaultRef.current &&
+      !modesDict.isLoading &&
+      !form.isFieldTouched("mode")
+    ) {
+      appliedCoreDefaultRef.current = true;
+      form.setFieldValue("mode", preferredDeterministicMode);
+    }
+  }, [
+    open,
+    form,
+    settingsQuery.data,
+    onlyCoreOnlyOnline,
+    preferredDeterministicMode,
+    modesDict.isLoading,
+  ]);
 
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadApp(file, (p) => setUploadProgress(p)),
@@ -292,6 +362,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
   });
 
   // Watch required & secondary parameters
+  const watchedMode = Form.useWatch("mode", form);
   const watchedDeviceId = Form.useWatch("device_config_id", form);
   const watchedTitle = Form.useWatch("title", form);
   const watchedModelId = Form.useWatch("llm_model_id", form);
@@ -818,6 +889,30 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
         >
           <Select options={modeOptions} loading={modesDict.isLoading} />
         </Form.Item>
+
+        {onlyCoreOnlyOnline &&
+          (watchedMode === "llm_only" ||
+            watchedMode === "ai" ||
+            watchedMode === "hybrid") && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              title={t("newRunModal.coreOnlyNodeHint")}
+              action={
+                <Button
+                  size="small"
+                  type="link"
+                  style={{ padding: 0 }}
+                  onClick={() =>
+                    form.setFieldValue("mode", preferredDeterministicMode)
+                  }
+                >
+                  {t("newRunModal.switchToCodeOnlyBtn")}
+                </Button>
+              }
+            />
+          )}
 
         {/* ---------- 4. Scenarios ---------- */}
         <Form.Item

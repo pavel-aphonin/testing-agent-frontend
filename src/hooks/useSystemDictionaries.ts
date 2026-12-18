@@ -352,6 +352,10 @@ export const EN_SYSTEM_DICT_OVERLAY: Record<
       name: "AI Only",
       description: "AI thoughtfully chooses and verifies every step like a human QA engineer",
     },
+    llm_only: {
+      name: "AI Only",
+      description: "AI thoughtfully chooses and verifies every step like a human QA engineer",
+    },
     hybrid: {
       name: "Hybrid",
       description: "Combines smart AI guidance with fast automated coverage of app sections",
@@ -363,6 +367,10 @@ export const EN_SYSTEM_DICT_OVERLAY: Record<
     monte_carlo: {
       name: "Fast traversal",
       description: "High-speed automated clicking across available controls without AI calls",
+    },
+    deterministic: {
+      name: "Code Only",
+      description: "Fast algorithmic traversal and scenario execution without local AI models",
     },
     scenario: {
       name: "Scenario-guided",

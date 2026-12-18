@@ -53,6 +53,7 @@
     "moduleAssignments": "Module assignments",
     "systemPrompts": "System prompts",
     "knowledgeBase": "Knowledge base",
+    "runners": "Mac Nodes",
     "scenarios": "Scenarios",
     "users": "Users",
     "testData": "Test data",

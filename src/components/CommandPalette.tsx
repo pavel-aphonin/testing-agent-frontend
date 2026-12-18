@@ -7,6 +7,7 @@ import {
   EnterOutlined,
   ExperimentOutlined,
   GlobalOutlined,
+  LaptopOutlined,
   MessageOutlined,
   PlayCircleOutlined,
   PlusCircleOutlined,
@@ -307,6 +308,22 @@ export function CommandPalette({
         onSelect: () => closeAndRun(() => navigate("/runs?new=1")),
       });
     }
+
+    items.push({
+      id: "action:connect-mac",
+      group: "quickActions",
+      title: t("commandPalette.actions.connectMac", {
+        defaultValue: "Connect Mac Node",
+      }),
+      subtitle: t("commandPalette.actions.connectMacSub", {
+        defaultValue: "Pair a local Mac with Markov Agent in one click",
+      }),
+      keywords:
+        "mac node runner pair connect local macos apple silicon подключить мак узел агент",
+      badge: "/runners",
+      icon: <LaptopOutlined />,
+      onSelect: () => closeAndRun(() => navigate("/runners?connect=1")),
+    });
 
     if (onOpenAssistant && canViewNavItem(user, "assistant.use")) {
       items.push({

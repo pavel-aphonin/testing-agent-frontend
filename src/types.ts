@@ -746,7 +746,7 @@ export interface InvitationRead {
   responded_at: string | null;
 }
 
-export type RunMode = "ai" | "mc" | "hybrid";
+export type RunMode = "ai" | "mc" | "hybrid" | "deterministic" | "llm_only";
 export type RunStatus =
   | "pending"
   | "running"

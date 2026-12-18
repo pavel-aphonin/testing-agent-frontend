@@ -95,6 +95,7 @@ const WorkspaceMembers = lazyNamed(() => import("@/pages/WorkspaceMembers"), "Wo
 const AppsStore = lazyNamed(() => import("@/pages/AppsStore"), "AppsStore");
 const AppDetail = lazyNamed(() => import("@/pages/AppDetail"), "AppDetail");
 const AdminApps = lazyNamed(() => import("@/pages/AdminApps"), "AdminApps");
+const RunnersPage = lazyNamed(() => import("@/pages/RunnersPage"), "RunnersPage");
 
 type UserThemeOverridesValue = ReturnType<typeof useUserThemeOverrides>;
 
@@ -388,6 +389,7 @@ export default function App() {
                 }
               />
               <Route path="/dictionaries/*" element={<Dictionaries />} />
+              <Route path="/runners" element={<RunnersPage />} />
               <Route path="/workspace/members" element={<WorkspaceMembers />} />
               <Route
                 path="/workspace/dictionaries"

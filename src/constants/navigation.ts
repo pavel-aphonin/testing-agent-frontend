@@ -11,6 +11,7 @@ import {
   ExperimentOutlined,
   FileTextOutlined,
   InboxOutlined,
+  LaptopOutlined,
   PlayCircleOutlined,
   QuestionCircleOutlined,
   SafetyCertificateOutlined,
@@ -111,6 +112,13 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     icon: BookOutlined,
     group: "ws",
     permission: "knowledge.view",
+  },
+  {
+    key: "/runners",
+    label: "Узлы Mac",
+    i18nKey: "nav.runners",
+    icon: LaptopOutlined,
+    group: "ws",
   },
   {
     key: "/workspace/members",

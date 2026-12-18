@@ -53,6 +53,7 @@
     "moduleAssignments": "Модели по ролям",
     "systemPrompts": "Системные промпты",
     "knowledgeBase": "База знаний",
+    "runners": "Узлы Mac",
     "scenarios": "Сценарии",
     "users": "Пользователи",
     "testData": "Тестовые данные",

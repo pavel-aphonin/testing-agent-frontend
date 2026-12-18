@@ -1,9 +1,18 @@
+import { LaptopOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, Tooltip, Typography } from "antd";
+import { Badge, Tooltip, theme } from "antd";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 
+import {
+  isRunnerOnline,
+  listRunners,
+  type RunnerProfileMode,
+} from "@/api/runners";
 import { getWorkerStatus } from "@/api/worker";
 import { useAuthStore } from "@/store/auth";
+import { useWorkspaceStore } from "@/store/workspace";
 
 const COLORS = {
   connected: "#52c41a",
@@ -11,44 +20,14 @@ const COLORS = {
   unknown: "#bfbfbf",
 } as const;
 
-const COPY = {
-  ru: {
-    labels: {
-      connected: "Подключено",
-      stale: "Связь потеряна",
-      unknown: "Не подключено",
-    },
-    hints: {
-      connected: "Агент-исполнитель активен — можно запускать исследования.",
-      stale:
-        "Агент-исполнитель не отправлял сигнал дольше 15 секунд. Возможно, выполняется тяжёлый шаг.",
-      unknown:
-        "Агент-исполнитель не подключён. Проверьте запуск службы исполнителя.",
-    },
-  },
-  en: {
-    labels: {
-      connected: "Connected",
-      stale: "Stale signal",
-      unknown: "Disconnected",
-    },
-    hints: {
-      connected: "Explorer worker is active and ready to execute runs.",
-      stale:
-        "Explorer worker has not sent a heartbeat for over 15 seconds. A heavy step may be in progress.",
-      unknown:
-        "Explorer worker is not connected. Verify that the worker service is running.",
-    },
-  },
-} as const;
-
 export function WorkerStatusBadge() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { token } = theme.useToken();
   const isAuthed = useAuthStore((s) => Boolean(s.token));
-  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
-    .toLowerCase()
-    .startsWith("en");
-  const { data } = useQuery({
+  const workspace = useWorkspaceStore((s) => s.current);
+
+  const { data: workerData } = useQuery({
     queryKey: ["worker-status"],
     queryFn: getWorkerStatus,
     enabled: isAuthed,
@@ -56,35 +35,120 @@ export function WorkerStatusBadge() {
     staleTime: 0,
   });
 
-  const state = data?.status ?? "unknown";
-  const color = COLORS[state];
-  const dict = isEn ? COPY.en : COPY.ru;
-  const label = t(`workerStatus.labels.${state}`, {
-    defaultValue: dict.labels[state],
-  });
-  const hint = t(`workerStatus.hints.${state}`, {
-    defaultValue: dict.hints[state],
+  const { data: runnersData } = useQuery({
+    queryKey: ["runners", workspace?.id ?? "all"],
+    queryFn: () => listRunners(workspace?.id),
+    enabled: isAuthed,
+    refetchInterval: 10_000,
+    staleTime: 5000,
   });
 
+  const onlineNodes = useMemo(
+    () => (runnersData ?? []).filter((n) => isRunnerOnline(n)),
+    [runnersData],
+  );
+
+  const tierLabel = (mode: RunnerProfileMode): string => {
+    if (mode === "full_ai") return t("runners.tiers.fullAiBadge");
+    if (mode === "compact_ai") return t("runners.tiers.compactAiBadge");
+    return t("runners.tiers.coreOnlyShort");
+  };
+
+  const workerState = workerData?.status ?? "unknown";
+  const hasMacOnline = onlineNodes.length > 0;
+  const isAnyOnline = hasMacOnline || workerState === "connected";
+
+  let dotColor: string = COLORS[workerState];
+  let isProcessing = false;
+  let labelText: string;
+  let tooltipText: string;
+
+  if (hasMacOnline) {
+    dotColor = COLORS.connected;
+    isProcessing = true;
+    const primary = onlineNodes[0];
+    labelText =
+      onlineNodes.length === 1
+        ? primary.name
+        : t("workerStatus.macNodesOnlineCount", { count: onlineNodes.length });
+    const summaryList = onlineNodes
+      .slice(0, 3)
+      .map((n) => `${n.name} (${tierLabel(n.profile_mode)})`)
+      .join(", ");
+    tooltipText = t("workerStatus.macNodesOnlineHint", {
+      nodes: summaryList,
+    });
+  } else if (workerState === "connected") {
+    dotColor = COLORS.connected;
+    isProcessing = true;
+    labelText = t("workerStatus.labels.connected");
+    tooltipText = t("workerStatus.hints.connected");
+  } else if (workerState === "stale") {
+    dotColor = COLORS.stale;
+    labelText = t("workerStatus.labels.stale");
+    tooltipText = t("workerStatus.hints.stale");
+  } else {
+    dotColor = COLORS.unknown;
+    labelText = t("workerStatus.connectMacCta");
+    tooltipText = t("workerStatus.connectMacHint");
+  }
+
   return (
-    <Tooltip title={hint} placement="bottom">
-      <Typography.Text
-        type="secondary"
+    <Tooltip title={tooltipText} placement="bottom">
+      <button
+        type="button"
+        onClick={() => navigate("/runners")}
+        aria-label={`${labelText} — ${tooltipText}`}
         style={{
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
           fontSize: 12,
+          lineHeight: 1.2,
           whiteSpace: "nowrap",
           flexShrink: 0,
+          maxWidth: 190,
+          padding: isAnyOnline ? "3px 8px" : "4px 10px",
+          minHeight: 28,
+          borderRadius: 999,
+          border: `1px solid ${
+            isAnyOnline ? "transparent" : token.colorBorderSecondary
+          }`,
+          background: isAnyOnline ? "transparent" : token.colorFillQuaternary,
+          color: isAnyOnline ? token.colorTextSecondary : token.colorText,
+          cursor: "pointer",
+          transition: "border-color 0.15s, color 0.15s, background 0.15s",
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.borderColor = token.colorPrimary;
+          e.currentTarget.style.color = token.colorPrimary;
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.borderColor = isAnyOnline
+            ? "transparent"
+            : token.colorBorderSecondary;
+          e.currentTarget.style.color = isAnyOnline
+            ? token.colorTextSecondary
+            : token.colorText;
         }}
       >
         <Badge
-          color={color}
-          status={state === "connected" ? "processing" : "default"}
+          color={dotColor}
+          status={isProcessing ? "processing" : "default"}
         />
-        {label}
-      </Typography.Text>
+        {!isAnyOnline && workerState === "unknown" && (
+          <LaptopOutlined style={{ fontSize: 12.5 }} />
+        )}
+        <span
+          style={{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {labelText}
+        </span>
+      </button>
     </Tooltip>
   );
 }
