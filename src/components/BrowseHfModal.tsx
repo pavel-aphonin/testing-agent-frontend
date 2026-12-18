@@ -53,10 +53,12 @@ function guessDefaults(
   const lower = base.toLowerCase();
   let family = "";
   if (lower.startsWith("gemma")) family = lower.match(/gemma-?\d+/)?.[0] ?? "gemma";
-  else if (lower.startsWith("qwen")) family = lower.match(/qwen-?\d(\.\d)?/)?.[0] ?? "qwen";
+  else if (lower.startsWith("ministral")) family = "ministral";
+  else if (lower.startsWith("shieldstral") || lower.startsWith("mistral")) family = "mistral";
+  else if (lower.startsWith("granite")) family = "granite";
+  else if (lower.startsWith("nomic")) family = "nomic-embed";
   else if (lower.startsWith("llama")) family = lower.match(/llama-?\d/)?.[0] ?? "llama";
   else if (lower.startsWith("phi")) family = "phi";
-  else if (lower.startsWith("mistral")) family = "mistral";
 
   let name = base;
   if (quantization) {

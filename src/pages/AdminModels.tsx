@@ -522,8 +522,8 @@ function CreateModelModal({
         onFinish={handleFinish}
         validateTrigger="onSubmit"
         initialValues={{
-          family: "qwen-3.5",
-          quantization: "Q4_K_XL",
+          family: "gemma-4",
+          quantization: "Q4_K_M",
           context_length: 32768,
           size_value: 4.5,
           size_unit: "GB" as SizeUnit,
