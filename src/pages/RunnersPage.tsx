@@ -331,6 +331,8 @@ export function RunnersPage() {
     },
   });
 
+  const [deleteConfirmOpenId, setDeleteConfirmOpenId] = useState<string | null>(null);
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteRunner(id),
     onSuccess: () => {
@@ -578,7 +580,8 @@ export function RunnersPage() {
     {
       key: "actions",
       title: t("common.actions"),
-      width: 156,
+      width: 136,
+      fixed: "right",
       align: "right",
       toggleable: false,
       render: (_, record) => {
@@ -624,6 +627,10 @@ export function RunnersPage() {
               />
             </Tooltip>
             <Popconfirm
+              open={deleteConfirmOpenId === record.id}
+              onOpenChange={(open) =>
+                setDeleteConfirmOpenId(open ? record.id : null)
+              }
               title={t("runners.actions.deleteConfirmTitle", { name: record.name })}
               description={t("runners.actions.deleteConfirmDesc")}
               okText={t("runners.actions.revokeBtn")}
@@ -631,7 +638,10 @@ export function RunnersPage() {
               okButtonProps={{ danger: true }}
               onConfirm={() => deleteMutation.mutateAsync(record.id)}
             >
-              <Tooltip title={t("runners.actions.revoke")}>
+              <Tooltip
+                title={t("runners.actions.revoke")}
+                open={deleteConfirmOpenId === record.id ? false : undefined}
+              >
                 <Button
                   type="text"
                   danger
