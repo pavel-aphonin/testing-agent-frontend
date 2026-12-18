@@ -1,28 +1,28 @@
 /**
- * Custom React Flow node components for the scenario graph editor
- * (PER-82). Each node type renders with a distinct shape + colour so
- * the diagram reads at a glance, à la Lucidchart/Miro.
- *
- * Theming: every node pulls colours from AntD theme tokens. Brand
- * accents (#EE3424 etc.) are applied directly because they're tied to
- * Markov's identity rather than the dark/light palette.
+ * Custom React Flow node components for the scenario graph editor.
+ * Every node pulls colours from AntD theme tokens (`theme.useToken().token`)
+ * and `useTagColorProps()` so Dark and Light modes both render with crisp
+ * contrast and zero unstyled white fallback boxes.
  */
 
-import * as AntIcons from "@ant-design/icons";
 import {
   AimOutlined,
   ArrowLeftOutlined,
-  CheckOutlined,
   ClockCircleOutlined,
   EyeOutlined,
   LinkOutlined,
   PlayCircleOutlined,
   PoweroffOutlined,
   QuestionCircleOutlined,
-  ThunderboltOutlined,
 } from "@ant-design/icons";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Tag, Typography, theme } from "antd";
+import type React from "react";
+import { useTranslation } from "react-i18next";
+
+import { useActionLabel } from "@/hooks/useSystemDictionaries";
+import { resolveDynamicIcon } from "@/utils/dynamicIcons";
+import { useTagColorProps } from "@/utils/tagColor";
 
 import type {
   ActionNodeData,
@@ -35,173 +35,293 @@ import type {
   WaitNodeData,
 } from "./types";
 
-const ACTION_GLYPH: Record<ActionVerb, string> = {
+const ACTION_GLYPH: Record<string, string> = {
   tap: "👆",
+  double_tap: "👆",
+  long_press: "👇",
   input: "⌨️",
+  type: "⌨️",
   swipe: "👉",
+  scroll: "↕️",
   wait: "⏳",
   assert: "✅",
   back: "↩",
 };
 
-/** Four handles, one per side of the node, using React Flow's stock
- *  styling — no inline overrides for colour / size / shape. RF's
- *  ``connectionMode="loose"`` on the parent <ReactFlow> lets each
- *  ``type="source"`` handle act as a target too. */
-function FourSidedHandles({ kind = "source" }: { kind?: "source" | "target" }) {
+/**
+ * Four-sided handles compatible with both programmatic edges (`b` → `t`)
+ * and interactive `ConnectionMode.Loose` dragging from any side.
+ */
+function NodeHandles({
+  mode = "both",
+}: {
+  mode?: "both" | "source-only" | "target-only";
+}) {
+  if (mode === "source-only") {
+    return (
+      <>
+        <Handle id="t" type="source" position={Position.Top} />
+        <Handle id="r" type="source" position={Position.Right} />
+        <Handle id="b" type="source" position={Position.Bottom} />
+        <Handle id="l" type="source" position={Position.Left} />
+      </>
+    );
+  }
+  if (mode === "target-only") {
+    return (
+      <>
+        <Handle id="t" type="target" position={Position.Top} />
+        <Handle id="r" type="target" position={Position.Right} />
+        <Handle id="b" type="target" position={Position.Bottom} />
+        <Handle id="l" type="target" position={Position.Left} />
+      </>
+    );
+  }
   return (
     <>
-      <Handle id="t" type={kind} position={Position.Top} />
-      <Handle id="r" type={kind} position={Position.Right} />
-      <Handle id="b" type={kind} position={Position.Bottom} />
-      <Handle id="l" type={kind} position={Position.Left} />
+      <Handle id="t" type="target" position={Position.Top} />
+      <Handle id="l" type="target" position={Position.Left} />
+      <Handle id="b" type="source" position={Position.Bottom} />
+      <Handle id="r" type="source" position={Position.Right} />
     </>
   );
 }
 
-// ─────────────────────────────────────── Start / End
-
-// Start and End render as proper BPMN circles (not pills) — single
-// shape per node so React Flow positions handles consistently. Icon
-// on top, label below inside the circle in a small caption font.
 const TERMINAL_SIZE = 84;
 
-export function StartNode() {
-  return (
-    <div
-      style={{
-        width: TERMINAL_SIZE,
-        height: TERMINAL_SIZE,
-        borderRadius: "50%",
-        background: "#52c41a",
-        color: "#fff",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 2,
-        boxShadow: "inset 0 0 0 3px rgba(255,255,255,0.25)",
-      }}
-    >
-      <PlayCircleOutlined style={{ fontSize: 22 }} />
-      <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.3 }}>
-        Начало
-      </span>
-      {/* Source handles on every side — start emits, never receives. */}
-      <FourSidedHandles kind="source" />
-    </div>
-  );
+function normalizeStartBg(raw?: string): string {
+  const clean = (raw ?? "").trim().toLowerCase();
+  if (!clean || clean === "#52c41a" || clean === "green" || clean === "#73d13d") {
+    return "#237804"; // 5.48:1 WCAG AA contrast with #ffffff
+  }
+  return raw!;
 }
 
-export function EndNode() {
-  return (
-    <div
-      style={{
-        width: TERMINAL_SIZE,
-        height: TERMINAL_SIZE,
-        borderRadius: "50%",
-        background: "#ff4d4f",
-        color: "#fff",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 2,
-        // BPMN convention: end terminator has a thicker ring so
-        // it's distinguishable from start at a glance.
-        boxShadow: "inset 0 0 0 4px rgba(255,255,255,0.3)",
-      }}
-    >
-      <PoweroffOutlined style={{ fontSize: 22 }} />
-      <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: 0.3 }}>
-        Конец
-      </span>
-      {/* Target handles on every side — end receives, never emits. */}
-      <FourSidedHandles kind="target" />
-    </div>
-  );
+function normalizeEndBg(raw?: string): string {
+  const clean = (raw ?? "").trim().toLowerCase();
+  if (!clean || clean === "#ff4d4f" || clean === "red" || clean === "#ff7875") {
+    return "#cf1322"; // 5.65:1 WCAG AA contrast with #ffffff
+  }
+  return raw!;
 }
 
-// ─────────────────────────────────────── Action (rectangle, default)
-
-export function ActionNode({ data }: NodeProps) {
+export function StartNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
   const { token } = theme.useToken();
-  const d = (data ?? {}) as ActionNodeData;
-  const action = (d.action ?? "tap") as ActionVerb;
-  const glyph = ACTION_GLYPH[action] ?? "•";
+  const d = (data ?? {}) as { label?: string; _shapeColor?: string; _shapeIcon?: string };
+  const bg = normalizeStartBg(d._shapeColor);
+  const defaultStart = t("scenarios.graph.categories.start");
+  const rawLabel = (d.label ?? "").trim();
+  const isBuiltinStart =
+    !rawLabel ||
+    rawLabel === "Начало" ||
+    rawLabel === "Старт" ||
+    rawLabel === "Start";
+  const label = isBuiltinStart ? defaultStart : rawLabel;
 
   return (
     <div
       style={{
-        minWidth: 200,
-        maxWidth: 280,
+        width: TERMINAL_SIZE,
+        height: TERMINAL_SIZE,
+        borderRadius: "50%",
+        background: bg,
+        color: "#fff",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 2,
+        padding: "0 6px",
+        overflow: "hidden",
+        boxShadow: selected
+          ? `0 0 0 3px ${token.colorPrimary}, inset 0 0 0 3px rgba(255,255,255,0.28)`
+          : "inset 0 0 0 3px rgba(255,255,255,0.25)",
+      }}
+    >
+      {d._shapeIcon ? getIconNode(d._shapeIcon) : <PlayCircleOutlined style={{ fontSize: 20 }} />}
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          letterSpacing: 0.2,
+          textAlign: "center",
+          lineHeight: 1.15,
+          maxWidth: "100%",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          display: "-webkit-box",
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: "vertical",
+        }}
+      >
+        {label}
+      </span>
+      <NodeHandles mode="source-only" />
+    </div>
+  );
+}
+
+export function EndNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const d = (data ?? {}) as { label?: string; _shapeColor?: string; _shapeIcon?: string };
+  const bg = normalizeEndBg(d._shapeColor);
+  const defaultEnd = t("scenarios.graph.categories.end");
+  const rawLabel = (d.label ?? "").trim();
+  const isBuiltinEnd =
+    !rawLabel ||
+    rawLabel === "Конец" ||
+    rawLabel === "Финиш" ||
+    rawLabel === "End" ||
+    rawLabel === "Finish";
+  const label = isBuiltinEnd ? defaultEnd : rawLabel;
+
+  return (
+    <div
+      style={{
+        width: TERMINAL_SIZE,
+        height: TERMINAL_SIZE,
+        borderRadius: "50%",
+        background: bg,
+        color: "#fff",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 2,
+        padding: "0 6px",
+        overflow: "hidden",
+        boxShadow: selected
+          ? `0 0 0 3px ${token.colorPrimary}, inset 0 0 0 4px rgba(255,255,255,0.32)`
+          : "inset 0 0 0 4px rgba(255,255,255,0.3)",
+      }}
+    >
+      {d._shapeIcon ? getIconNode(d._shapeIcon) : <PoweroffOutlined style={{ fontSize: 20 }} />}
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          letterSpacing: 0.2,
+          textAlign: "center",
+          lineHeight: 1.15,
+          maxWidth: "100%",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          display: "-webkit-box",
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: "vertical",
+        }}
+      >
+        {label}
+      </span>
+      <NodeHandles mode="target-only" />
+    </div>
+  );
+}
+
+export function ActionNode({ data, selected }: NodeProps) {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
+  const { token } = theme.useToken();
+  const tagColorProps = useTagColorProps();
+  const { getActionName } = useActionLabel();
+  const d = (data ?? {}) as ActionNodeData & {
+    label?: string;
+    _shapeColor?: string;
+    _shapeIcon?: string;
+  };
+  const action = (d.action ?? "tap") as ActionVerb;
+  const glyph = ACTION_GLYPH[action] ?? "⚡";
+  const accent = d._shapeColor || "#1677ff";
+  const rawLbl = (d.label ?? "").trim();
+  const localizedLbl =
+    rawLbl === "Новый шаг" || rawLbl === "New step"
+      ? t("scenarios.graph.newStep", { defaultValue: isEn ? "New step" : "Новый шаг" })
+      : rawLbl !== "Действие" && rawLbl !== "Action"
+        ? rawLbl
+        : "";
+  const displayTitle = (d.element_label ?? "").trim() || localizedLbl;
+
+  return (
+    <div
+      style={{
+        minWidth: 210,
+        maxWidth: 290,
         background: token.colorBgContainer,
-        border: `1px solid ${token.colorBorder}`,
-        borderRadius: 8,
-        padding: "8px 12px",
+        border: `${selected ? 2 : 1.5}px solid ${selected ? token.colorPrimary : accent}`,
+        borderRadius: 10,
+        padding: "10px 14px",
         boxShadow: token.boxShadowTertiary,
         display: "flex",
         flexDirection: "column",
-        gap: 4,
+        gap: 5,
       }}
     >
-      <FourSidedHandles kind="source" />
+      <NodeHandles />
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span style={{ fontSize: 16 }}>{glyph}</span>
-        <Tag color="processing" style={{ margin: 0, fontSize: 11 }}>
-          {action}
+        <span style={{ fontSize: 15, color: accent }}>
+          {d._shapeIcon ? getIconNode(d._shapeIcon) : glyph}
+        </span>
+        <Tag {...tagColorProps(accent, { margin: 0, fontSize: 11, fontWeight: 500 })}>
+          {getActionName(action)}
         </Tag>
       </div>
-      <Typography.Text strong style={{ fontSize: 13, lineHeight: 1.3 }}>
-        {d.element_label || <em style={{ opacity: 0.6 }}>(не задан элемент)</em>}
+      <Typography.Text strong style={{ fontSize: 13, lineHeight: 1.35, wordBreak: "break-word" }}>
+        {displayTitle || <em style={{ opacity: 0.6 }}>{t("scenarios.graph.nodes.noElement")}</em>}
       </Typography.Text>
       {d.value && (
-        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          = "{d.value.length > 36 ? d.value.slice(0, 36) + "…" : d.value}"
+        <Typography.Text type="secondary" style={{ fontSize: 11, wordBreak: "break-word" }}>
+          {(() => {
+            const shortVal = d.value.length > 42 ? `${d.value.slice(0, 42)}…` : d.value;
+            return isEn ? `"${shortVal}"` : `«${shortVal}»`;
+          })()}
         </Typography.Text>
       )}
-      {d.screen_description && (
-        <Typography.Text type="secondary" style={{ fontSize: 10, fontStyle: "italic" }}>
-          📍 {d.screen_description}
+      {(d.screen_description || d.screen_name) && (
+        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+          {t("scenarios.graph.nodes.screenPrefix")} {d.screen_description || d.screen_name}
         </Typography.Text>
       )}
     </div>
   );
 }
 
-// ─────────────────────────────────────── Decision (diamond)
-
-export function DecisionNode({ data }: NodeProps) {
+export function DecisionNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
   const { token } = theme.useToken();
-  const d = (data ?? {}) as DecisionNodeData;
-  // Diamond shape via rotated square + counter-rotated content. The
-  // outer wrapper is the bounding box React Flow snaps handles to.
+  const d = (data ?? {}) as DecisionNodeData & { _shapeColor?: string };
+  const borderCol = selected ? token.colorPrimary : d._shapeColor || token.colorWarning;
+  const rawLabel = (d.label ?? "").trim();
+  const label =
+    !rawLabel || rawLabel === "Условие" || rawLabel === "Condition" || rawLabel === "Decision"
+      ? t("scenarios.graph.categories.decision")
+      : rawLabel;
+
   return (
     <div
       style={{
         position: "relative",
-        width: 160,
-        height: 96,
+        width: 168,
+        height: 104,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
       }}
     >
-      {/* Top + bottom handles for general drag-anywhere flow.
-          ``connectionMode="loose"`` lets them act as either end of
-          a connection. */}
-      <Handle id="t" type="source" position={Position.Top} />
-      <Handle id="b" type="source" position={Position.Bottom} />
+      <NodeHandles />
       <div
         style={{
-          width: 96,
-          height: 96,
+          width: 100,
+          height: 100,
           background: token.colorWarningBg,
-          border: `2px solid ${token.colorWarning}`,
+          border: `2px solid ${borderCol}`,
+          borderRadius: 8,
           transform: "rotate(45deg)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          boxShadow: token.boxShadowTertiary,
         }}
       >
         <div
@@ -212,38 +332,115 @@ export function DecisionNode({ data }: NodeProps) {
             alignItems: "center",
             gap: 2,
             textAlign: "center",
-            maxWidth: 110,
+            maxWidth: 112,
+            padding: "0 4px",
           }}
         >
-          <QuestionCircleOutlined style={{ fontSize: 18, color: token.colorWarning }} />
-          <Typography.Text strong style={{ fontSize: 11, lineHeight: 1.1 }}>
-            {d.label || "Условие"}
+          <QuestionCircleOutlined style={{ fontSize: 17, color: token.colorWarning }} />
+          <Typography.Text
+            strong
+            style={{
+              fontSize: 11,
+              lineHeight: 1.15,
+              wordBreak: "break-word",
+              overflow: "hidden",
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+            }}
+          >
+            {label}
           </Typography.Text>
         </div>
       </div>
-      {/* Two source handles — left = false / "no", right = true /
-          "yes". Edge conditions decide which branch the worker
-          takes; the visual difference is left/right position alone.
-          Stock React Flow styling — no inline colour overrides. */}
-      <Handle id="false" type="source" position={Position.Left} />
-      <Handle id="true" type="source" position={Position.Right} />
     </div>
   );
 }
 
-// ─────────────────────────────────────── Wait (oval)
-
-export function WaitNode({ data }: NodeProps) {
+export function WaitNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
   const { token } = theme.useToken();
-  const d = (data ?? {}) as WaitNodeData;
+  const d = (data ?? {}) as WaitNodeData & { _shapeColor?: string };
+  const accent = d._shapeColor || token.colorInfo;
+
   return (
     <div
       style={{
-        minWidth: 140,
-        height: 44,
-        borderRadius: 22,
+        minWidth: 150,
+        height: 46,
+        borderRadius: 23,
         background: token.colorInfoBg,
-        border: `1px solid ${token.colorInfo}`,
+        border: `${selected ? 2 : 1.5}px solid ${selected ? token.colorPrimary : accent}`,
+        padding: "0 18px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+        boxShadow: token.boxShadowTertiary,
+      }}
+    >
+      <NodeHandles />
+      <ClockCircleOutlined style={{ color: accent }} />
+      <Typography.Text strong style={{ fontSize: 13 }}>
+        {t("scenarios.graph.nodes.pauseMs", { ms: d.ms ?? 1000 })}
+      </Typography.Text>
+    </div>
+  );
+}
+
+export function ScreenCheckNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const d = (data ?? {}) as ScreenCheckNodeData & { label?: string; _shapeColor?: string };
+  const accent = d._shapeColor || "#722ed1";
+  const text =
+    (d.screen_description ?? "").trim() ||
+    (d.label && d.label !== "Проверка экрана" && d.label !== "Screen check" ? d.label : "");
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        minWidth: 210,
+        maxWidth: 280,
+        background: token.colorBgContainer,
+        border: `${selected ? 2 : 1.5}px solid ${selected ? token.colorPrimary : accent}`,
+        borderRadius: 10,
+        padding: "10px 14px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+        boxShadow: token.boxShadowTertiary,
+      }}
+    >
+      <NodeHandles />
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <EyeOutlined style={{ color: accent }} />
+        <Typography.Text strong style={{ fontSize: 12 }}>
+          {t("scenarios.graph.categories.screen_check")}
+        </Typography.Text>
+      </div>
+      <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: 1.35, wordBreak: "break-word" }}>
+        {text || <em>{t("scenarios.graph.nodes.noDescription")}</em>}
+      </Typography.Text>
+    </div>
+  );
+}
+
+export function LoopBackNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const d = (data ?? {}) as LoopBackNodeData & { _shapeColor?: string };
+  const accent = d._shapeColor || token.colorWarning;
+
+  return (
+    <div
+      style={{
+        minWidth: 150,
+        height: 48,
+        borderRadius: 8,
+        background: token.colorWarningBg,
+        border: `2px dashed ${selected ? token.colorPrimary : accent}`,
         padding: "0 16px",
         display: "flex",
         alignItems: "center",
@@ -251,202 +448,156 @@ export function WaitNode({ data }: NodeProps) {
         gap: 6,
       }}
     >
-      <FourSidedHandles kind="source" />
-      <ClockCircleOutlined style={{ color: token.colorInfo }} />
-      <Typography.Text strong style={{ fontSize: 13 }}>
-        Ждать {d.ms ?? 1000} мс
-      </Typography.Text>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────── Screen check (trapezoid)
-
-export function ScreenCheckNode({ data }: NodeProps) {
-  const { token } = theme.useToken();
-  const d = (data ?? {}) as ScreenCheckNodeData;
-  // Trapezoid via clip-path so the shape is a single element
-  // (React Flow positions handles relative to the wrapper bbox).
-  return (
-    <div
-      style={{
-        position: "relative",
-        width: 220,
-        minHeight: 60,
-        background: token.colorPrimaryBg,
-        border: `1px solid ${token.colorPrimary}`,
-        // Trapezoid: chamfer top corners
-        clipPath: "polygon(12% 0, 88% 0, 100% 100%, 0 100%)",
-        padding: "10px 24px",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 4,
-      }}
-    >
-      <FourSidedHandles kind="source" />
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <EyeOutlined style={{ color: token.colorPrimary }} />
-        <Typography.Text strong style={{ fontSize: 12 }}>
-          Проверить экран
-        </Typography.Text>
-      </div>
-      <Typography.Text type="secondary" style={{ fontSize: 11, textAlign: "center" }}>
-        {d.screen_description || <em>(описание не задано)</em>}
-      </Typography.Text>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────── Loop-back
-
-export function LoopBackNode({ data }: NodeProps) {
-  const { token } = theme.useToken();
-  const d = (data ?? {}) as LoopBackNodeData;
-  return (
-    <div
-      style={{
-        minWidth: 140,
-        height: 50,
-        borderRadius: 6,
-        background: token.colorWarningBg,
-        border: `2px dashed ${token.colorWarning}`,
-        padding: "0 14px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-      }}
-    >
-      <FourSidedHandles kind="source" />
-      <ArrowLeftOutlined style={{ color: token.colorWarning }} />
+      <NodeHandles />
+      <ArrowLeftOutlined style={{ color: accent }} />
       <Typography.Text strong style={{ fontSize: 12 }}>
-        Повтор × {d.max_iterations ?? 10}
+        {t("scenarios.graph.nodes.repeatTimes", { count: d.max_iterations ?? 10 })}
       </Typography.Text>
     </div>
   );
 }
 
-// ─────────────────────────────────────── Sub-scenario (rounded brick)
-
-export function SubScenarioNode({ data }: NodeProps) {
+export function SubScenarioNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
   const { token } = theme.useToken();
-  const d = (data ?? {}) as SubScenarioNodeData;
-  // Use the info-bg token + double border to set the sub-scenario
-  // visually apart. Brand purple-ish accent on the icon; falls back
-  // to colorInfo if the variant doesn't exist in the token set.
+  const d = (data ?? {}) as SubScenarioNodeData & { _shapeColor?: string };
+  const accent = d._shapeColor || token.colorInfo;
+
   return (
     <div
       style={{
-        minWidth: 200,
-        maxWidth: 240,
+        minWidth: 210,
+        maxWidth: 270,
         background: token.colorInfoBg,
-        border: `2px double ${token.colorInfo}`,
+        border: `2px solid ${selected ? token.colorPrimary : accent}`,
         borderRadius: 12,
         padding: "10px 14px",
         display: "flex",
         flexDirection: "column",
         gap: 4,
+        boxShadow: token.boxShadowTertiary,
       }}
     >
-      <FourSidedHandles kind="source" />
+      <NodeHandles />
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <LinkOutlined style={{ color: token.colorInfo }} />
+        <LinkOutlined style={{ color: accent }} />
         <Typography.Text strong style={{ fontSize: 12 }}>
-          Связанный сценарий
+          {t("scenarios.graph.categories.sub_scenario")}
         </Typography.Text>
       </div>
-      <Typography.Text style={{ fontSize: 13 }}>
-        {d.linked_scenario_title || (
-          <em style={{ opacity: 0.6 }}>(не выбран)</em>
-        )}
+      <Typography.Text style={{ fontSize: 13, wordBreak: "break-word" }}>
+        {d.linked_scenario_title || <em style={{ opacity: 0.6 }}>{t("scenarios.graph.nodes.notSelected")}</em>}
       </Typography.Text>
     </div>
   );
 }
 
-// ─────────────────────────────────────── Goal (NL instruction) — PER-110
-
-export function GoalNode({ data }: NodeProps) {
+export function GoalNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
   const { token } = theme.useToken();
-  const d = (data ?? {}) as GoalNodeData;
-  const desc = (d.description ?? "").trim();
+  const tagColorProps = useTagColorProps();
+  const d = (data ?? {}) as GoalNodeData & {
+    label?: string;
+    goal?: string;
+    title?: string;
+    _shapeColor?: string;
+    _shapeIcon?: string;
+  };
+  const accent = d._shapeColor || token.colorPrimary;
+  const rawTitle = ((d.title as string | undefined) ?? (d.label as string | undefined) ?? "").trim();
+  const cleanTitle = rawTitle && rawTitle !== "Цель" && rawTitle !== "Goal" ? rawTitle : "";
+  const desc = ((d.description ?? (d.goal as string | undefined)) ?? "").trim();
   const expected = (d.expected_outcome ?? "").trim();
   const maxSteps = typeof d.max_steps === "number" && d.max_steps > 0 ? d.max_steps : 15;
 
+  const showSeparateTitle = Boolean(cleanTitle && desc && cleanTitle !== desc);
+  const primaryText = showSeparateTitle ? cleanTitle : desc || cleanTitle;
+  const clippedPrimary =
+    primaryText.length > 140 ? `${primaryText.slice(0, 140)}…` : primaryText;
+  const clippedDesc = desc.length > 140 ? `${desc.slice(0, 140)}…` : desc;
+
   return (
     <div
       style={{
-        minWidth: 220,
+        minWidth: 230,
         maxWidth: 320,
-        // Brand teal-ish accent picks the goal node out from the
-        // blue action nodes at a glance; matches the migration's
-        // `#13c2c2` so palette + canvas agree.
         background: token.colorBgContainer,
-        border: `2px solid #13c2c2`,
+        border: `2px solid ${selected ? token.colorPrimary : accent}`,
         borderRadius: 12,
-        padding: "10px 14px",
-        boxShadow: token.boxShadowTertiary,
+        padding: "11px 14px",
+        boxShadow: token.boxShadowSecondary,
         display: "flex",
         flexDirection: "column",
         gap: 6,
       }}
     >
-      <FourSidedHandles kind="source" />
+      <NodeHandles />
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <AimOutlined style={{ color: "#13c2c2", fontSize: 16 }} />
-        <Tag color="cyan" style={{ margin: 0, fontSize: 11 }}>
-          цель
+        <span style={{ color: accent, fontSize: 15, display: "inline-flex" }}>
+          {d._shapeIcon ? getIconNode(d._shapeIcon) : <AimOutlined />}
+        </span>
+        <Tag {...tagColorProps(accent, { margin: 0, fontSize: 11, fontWeight: 600 })}>
+          {t("scenarios.graph.categories.goal")}
         </Tag>
-        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          до {maxSteps} шагов
+        <Typography.Text type="secondary" style={{ fontSize: 11, marginLeft: "auto" }}>
+          {t("scenarios.graph.nodes.upToSteps", { count: maxSteps })}
         </Typography.Text>
       </div>
-      <Typography.Text strong style={{ fontSize: 13, lineHeight: 1.35 }}>
-        {desc || <em style={{ opacity: 0.6 }}>(опишите задачу)</em>}
+      <Typography.Text strong style={{ fontSize: 13, lineHeight: 1.38, wordBreak: "break-word" }}>
+        {clippedPrimary || <em style={{ opacity: 0.6 }}>{t("scenarios.graph.nodes.describeGoal")}</em>}
       </Typography.Text>
+      {showSeparateTitle && (
+        <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: 1.35, wordBreak: "break-word" }}>
+          {clippedDesc}
+        </Typography.Text>
+      )}
       {expected && (
-        <Typography.Text type="secondary" style={{ fontSize: 11, fontStyle: "italic" }}>
-          ✓ {expected.length > 80 ? expected.slice(0, 80) + "…" : expected}
+        <Typography.Text type="secondary" style={{ fontSize: 11, lineHeight: 1.3, wordBreak: "break-word" }}>
+          ✓ {expected.length > 90 ? `${expected.slice(0, 90)}…` : expected}
         </Typography.Text>
       )}
     </div>
   );
 }
 
-// ─────────────────────────────────────── Group (translucent container)
-
-export function GroupNode({ data }: NodeProps) {
+export function GroupNode({ data, selected }: NodeProps) {
+  const { t } = useTranslation();
   const { token } = theme.useToken();
   const d = (data ?? {}) as { label?: string; width?: number; height?: number };
+  const rawLabel = (d.label ?? "").trim();
+  const label =
+    !rawLabel || rawLabel === "Группа" || rawLabel === "Group"
+      ? t("scenarios.graph.categories.group")
+      : rawLabel;
+
   return (
     <div
       style={{
         width: d.width ?? 320,
         height: d.height ?? 200,
-        background: token.colorFillTertiary,
-        border: `1px dashed ${token.colorBorder}`,
+        background: token.colorFillQuaternary,
+        border: `1.5px dashed ${selected ? token.colorPrimary : token.colorBorder}`,
         borderRadius: 12,
-        padding: "6px 10px",
+        padding: "8px 12px",
         position: "relative",
       }}
     >
+      <NodeHandles />
       <Typography.Text
         type="secondary"
+        strong
         style={{
           fontSize: 11,
           textTransform: "uppercase",
           letterSpacing: 0.5,
         }}
       >
-        {d.label || "Группа"}
+        {label}
       </Typography.Text>
     </div>
   );
 }
 
-// Re-exported map consumed by ReactFlow's `nodeTypes` prop. Including
-// here so any new node type only has to register in one place.
 // eslint-disable-next-line react-refresh/only-export-components
 export const SCENARIO_NODE_TYPES = {
   start: StartNode,
@@ -461,22 +612,11 @@ export const SCENARIO_NODE_TYPES = {
   goal: GoalNode,
 };
 
-// Suppress "unused" warning on the imports of icons we expose for
-// future use without rendering them yet.
-void ThunderboltOutlined;
-void CheckOutlined;
-
-/** Resolves a shape's ``icon`` field — either an @ant-design/icons
- *  component name (renders the component) or a single emoji /
- *  short string (renders verbatim). Falls back to a question mark
- *  for unknown values so the canvas never has a hole. */
 export function getIconNode(name: string | null | undefined): React.ReactNode {
   if (!name) return <QuestionCircleOutlined />;
-  // Short strings = emoji / unicode glyph.
   if (name.length <= 4 && !/^[A-Z]/.test(name)) {
-    return <span style={{ fontSize: 16 }}>{name}</span>;
+    return <span style={{ fontSize: 15 }}>{name}</span>;
   }
-  const Icon = (AntIcons as unknown as Record<string, React.ComponentType<{ style?: React.CSSProperties }>>)[name];
-  if (Icon) return <Icon />;
-  return <QuestionCircleOutlined />;
+  const Icon = resolveDynamicIcon(name, QuestionCircleOutlined);
+  return <Icon />;
 }

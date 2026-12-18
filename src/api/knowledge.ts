@@ -7,9 +7,14 @@ import type {
   KnowledgeQueryResponse,
 } from "@/types";
 
-export async function listKnowledgeDocuments(workspaceId?: string | null): Promise<
-  KnowledgeDocumentSummary[]
-> {
+export interface KnowledgeQueryFullResponse extends KnowledgeQueryResponse {
+  answer?: string | null;
+  citations?: string[];
+}
+
+export async function listKnowledgeDocuments(
+  workspaceId?: string | null,
+): Promise<KnowledgeDocumentSummary[]> {
   const params = workspaceId ? { workspace_id: workspaceId } : {};
   const response = await apiClient.get<KnowledgeDocumentSummary[]>(
     "/api/admin/knowledge/documents",
@@ -37,6 +42,23 @@ export async function createKnowledgeDocument(
   return response.data;
 }
 
+export async function uploadKnowledgeDocumentFile(
+  file: File,
+  workspaceId: string,
+): Promise<KnowledgeDocumentSummary> {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("workspace_id", workspaceId);
+  const response = await apiClient.post<KnowledgeDocumentSummary>(
+    "/api/admin/knowledge/documents/upload",
+    formData,
+    {
+      headers: { "Content-Type": "multipart/form-data" },
+    },
+  );
+  return response.data;
+}
+
 export async function deleteKnowledgeDocument(id: string): Promise<void> {
   await apiClient.delete(`/api/admin/knowledge/documents/${id}`);
 }
@@ -52,8 +74,8 @@ export async function reembedKnowledgeDocument(
 
 export async function queryKnowledgeBase(
   payload: KnowledgeQuery,
-): Promise<KnowledgeQueryResponse> {
-  const response = await apiClient.post<KnowledgeQueryResponse>(
+): Promise<KnowledgeQueryFullResponse> {
+  const response = await apiClient.post<KnowledgeQueryFullResponse>(
     "/api/admin/knowledge/query",
     payload,
   );

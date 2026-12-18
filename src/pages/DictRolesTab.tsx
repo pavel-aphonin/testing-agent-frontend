@@ -35,23 +35,34 @@ import {
   listRoles,
   updateRole,
 } from "@/api/roles";
+import { EmptyState } from "@/components/EmptyState";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
+import { EN_ROLES_OVERLAY } from "@/hooks/useSystemDictionaries";
 import { useAuthStore } from "@/store/auth";
 import type { PermissionsRegistry, RoleRead, SectionMeta } from "@/types";
-import { buildTree, flattenTree } from "@/utils/tree";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
+import { buildTree, collectSelfAndDescendantIds, flattenTree } from "@/utils/tree";
 
 interface RoleRow extends RoleRead {
   children?: RoleRow[];
   key: string;
 }
 
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+
 export function DictRolesTab() {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language;
+  const lang = i18n.resolvedLanguage || i18n.language || "ru";
+  const isEn = lang.toLowerCase().startsWith("en");
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user);
-  const myPerms = useMemo(() => new Set(me?.permissions ?? []), [me?.permissions]);
+  const hasPerm = (p: string) => Boolean(me?.is_superuser || me?.permissions?.includes(p));
+  const canCreate = hasPerm("dictionaries.create");
+  const canEdit = hasPerm("dictionaries.edit");
+  const canDelete = hasPerm("dictionaries.delete");
   const { token } = theme.useToken();
+  const tagColorProps = useTagColorProps();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleRead | null>(null);
@@ -62,9 +73,27 @@ export function DictRolesTab() {
   const rolesQ = useQuery({ queryKey: ["roles"], queryFn: listRoles });
   const registryQ = useQuery({ queryKey: ["perm-registry"], queryFn: getPermissionsRegistry });
 
+  const localizedRoles = useMemo<RoleRead[]>(() => {
+    const raw = rolesQ.data ?? [];
+    if (!isEn) return raw;
+    return raw.map((r) => {
+      const tr = EN_ROLES_OVERLAY[r.code];
+      if (!tr) return r;
+      if (!r.is_system && !CYRILLIC_RE.test(r.name)) return r;
+      return {
+        ...r,
+        name: tr.name,
+        description:
+          tr.description && (!r.description || r.is_system || CYRILLIC_RE.test(r.description))
+            ? tr.description
+            : r.description,
+      };
+    });
+  }, [isEn, rolesQ.data]);
+
   const treeData = useMemo<RoleRow[]>(() => {
-    if (!rolesQ.data) return [];
-    const tree = buildTree(rolesQ.data);
+    if (localizedRoles.length === 0) return [];
+    const tree = buildTree(localizedRoles);
     function toRow(node: { item: RoleRead; children: any[] }): RoleRow {
       return {
         ...node.item,
@@ -73,47 +102,48 @@ export function DictRolesTab() {
       };
     }
     return tree.map(toRow);
-  }, [rolesQ.data]);
+  }, [localizedRoles]);
 
   const parentOptions = useMemo(() => {
-    if (!rolesQ.data) return [];
-    const flat = flattenTree(buildTree(rolesQ.data));
+    if (localizedRoles.length === 0) return [];
+    const excluded = collectSelfAndDescendantIds(localizedRoles, editingRole?.id);
+    const flat = flattenTree(buildTree(localizedRoles));
     return flat
-      .filter((n) => n.item.is_group)
+      .filter((n) => n.item.is_group && !excluded.has(n.item.id))
       .map((n) => ({
         value: n.item.id,
         label: "—".repeat(n.depth) + " " + n.item.name,
       }));
-  }, [rolesQ.data]);
+  }, [localizedRoles, editingRole?.id]);
 
   const createM = useMutation({
     mutationFn: createRole,
     onSuccess: () => {
-      notify.success("Создано");
+      notify.success(t("dictionaries.common.createdToast"));
       qc.invalidateQueries({ queryKey: ["roles"] });
       closeDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const updateM = useMutation({
     mutationFn: ({ id, ...rest }: { id: string } & Record<string, unknown>) =>
       updateRole(id, rest),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("dictionaries.common.savedToast"));
       qc.invalidateQueries({ queryKey: ["roles"] });
       closeDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const deleteM = useMutation({
     mutationFn: deleteRole,
     onSuccess: () => {
-      notify.success("Удалено");
+      notify.success(t("dictionaries.common.deletedToast"));
       qc.invalidateQueries({ queryKey: ["roles"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   function openCreate(asGroup: boolean, parentId: string | null = null) {
@@ -126,15 +156,16 @@ export function DictRolesTab() {
   }
 
   function openEdit(role: RoleRead) {
-    setEditingRole(role);
-    setCreatingGroup(role.is_group);
+    const raw = (rolesQ.data ?? []).find((r) => r.id === role.id) ?? role;
+    setEditingRole(raw);
+    setCreatingGroup(raw.is_group);
     setParentForNew(null);
     form.setFieldsValue({
-      name: role.name,
-      code: role.code,
-      description: role.description ?? "",
-      permissions: role.permissions,
-      parent_id: role.parent_id,
+      name: raw.name,
+      code: raw.code,
+      description: raw.description ?? "",
+      permissions: raw.permissions,
+      parent_id: raw.parent_id,
     });
     setDrawerOpen(true);
   }
@@ -148,11 +179,12 @@ export function DictRolesTab() {
   }
 
   function handleSubmit(values: any) {
+    const desc = values.description?.trim() ? values.description.trim() : null;
     if (editingRole) {
       updateM.mutate({
         id: editingRole.id,
         name: values.name,
-        description: values.description || null,
+        description: desc,
         permissions: editingRole.is_group ? [] : (values.permissions ?? []),
         parent_id: values.parent_id ?? null,
       });
@@ -160,7 +192,7 @@ export function DictRolesTab() {
       createM.mutate({
         name: values.name,
         code: values.code,
-        description: values.description || undefined,
+        description: desc ?? undefined,
         permissions: creatingGroup ? [] : (values.permissions ?? []),
         parent_id: values.parent_id ?? parentForNew ?? null,
         is_group: creatingGroup,
@@ -168,168 +200,294 @@ export function DictRolesTab() {
     }
   }
 
+  const sysBadgeText = t("dictionaries.common.systemShort", {
+    defaultValue: isEn ? "Sys" : "Сист.",
+  });
+  const sysRecordTooltip = t("dictionaries.common.systemRecordTooltip", {
+    defaultValue: isEn
+      ? "System record — protected from deletion"
+      : "Системная запись — защищена от удаления",
+  });
+  const sysDeleteDisabledTooltip = t("dictionaries.common.systemDeleteDisabledTooltip", {
+    defaultValue: isEn
+      ? "System records cannot be deleted"
+      : "Системную запись нельзя удалить",
+  });
+
   const columns: ColumnsType<RoleRow> = [
     {
-      title: "Название",
+      title: t("dictionaries.common.name"),
       dataIndex: "name",
       key: "name",
+      minWidth: 210,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (name: string, rec: RoleRow) => (
-        <Space>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            flexWrap: "nowrap",
+            gap: 6,
+            verticalAlign: "middle",
+          }}
+        >
           {rec.is_group ? (
-            <FolderOutlined style={{ color: "#EE3424" }} />
+            <FolderOutlined style={{ color: token.colorPrimary, flexShrink: 0 }} />
           ) : (
-            <TagOutlined style={{ color: token.colorTextSecondary }} />
+            <TagOutlined style={{ color: token.colorTextSecondary, flexShrink: 0 }} />
           )}
-          <strong>{name}</strong>
-          {rec.is_system && <Tag color="orange">Системная</Tag>}
-        </Space>
+          <Typography.Text strong style={{ whiteSpace: "nowrap", lineHeight: 1.3 }}>
+            {name}
+          </Typography.Text>
+          {rec.is_system && (
+            <Tooltip title={sysRecordTooltip}>
+              <Tag
+                {...tagColorProps("orange", {
+                  marginRight: 0,
+                  flexShrink: 0,
+                  fontSize: 10,
+                  lineHeight: "16px",
+                  paddingInline: 4,
+                  whiteSpace: "nowrap",
+                })}
+              >
+                {sysBadgeText}
+              </Tag>
+            </Tooltip>
+          )}
+        </span>
       ),
     },
     {
-      title: "Код",
+      title: t("dictionaries.common.code"),
       dataIndex: "code",
       key: "code",
-      width: 160,
-      render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+      width: 120,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (v: string) => (
+        <Typography.Text
+          code
+          style={{
+            display: "inline-block",
+            whiteSpace: "nowrap",
+            fontSize: 12,
+          }}
+        >
+          {v}
+        </Typography.Text>
+      ),
     },
     {
-      title: "Разрешений",
+      title: t("dictionaries.rolesTab.permissionsCol"),
       dataIndex: "permissions",
       key: "perm_count",
-      width: 120,
+      width: 116,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (perms: string[], rec: RoleRow) => (rec.is_group ? "—" : perms.length),
     },
     {
-      title: "Описание",
+      title: t("dictionaries.common.description"),
       dataIndex: "description",
       key: "description",
-      ellipsis: true,
+      minWidth: 220,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (desc: string | null) =>
+        desc ? (
+          <Typography.Text
+            style={{ display: "block", whiteSpace: "normal", lineHeight: 1.35, fontSize: 12 }}
+          >
+            {desc}
+          </Typography.Text>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
     },
-    {
-      title: "Действия",
-      key: "actions",
-      width: 200,
-      render: (_: unknown, rec: RoleRow) => (
-        <Space size="small">
-          {myPerms.has("dictionaries.create") && rec.is_group && (
-            <Tooltip title="Добавить в эту группу">
-              <Button
-                size="small"
-                icon={<PlusOutlined />}
-                onClick={() => openCreate(false, rec.id)}
-              />
-            </Tooltip>
-          )}
-          {myPerms.has("dictionaries.edit") && (
-            <Tooltip title="Редактировать">
-              <Button
-                size="small"
-                icon={<EditOutlined />}
-                onClick={() => openEdit(rec)}
-              />
-            </Tooltip>
-          )}
-          {myPerms.has("dictionaries.delete") && !rec.is_system && (
-            <Popconfirm
-              title="Удалить?"
-              onConfirm={() => deleteM.mutate(rec.id)}
-              okText="Удалить"
-              cancelText="Отмена"
-              okButtonProps={{ danger: true }}
-            >
-              <Button size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
-        </Space>
-      ),
-    },
+    ...(canCreate || canEdit || canDelete
+      ? [
+          {
+            title: t("common.actions"),
+            key: "actions",
+            width: 112,
+            fixed: "right" as const,
+            onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+            render: (_: unknown, rec: RoleRow) => (
+              <Space size={4}>
+                {canCreate && rec.is_group && (
+                  <Tooltip title={t("dictionaries.common.addToGroupTooltip")}>
+                    <Button
+                      size="small"
+                      icon={<PlusOutlined />}
+                      aria-label={t("dictionaries.common.addChildAria", { name: rec.name })}
+                      onClick={() => openCreate(false, rec.id)}
+                      style={{ minWidth: 28, minHeight: 28 }}
+                    />
+                  </Tooltip>
+                )}
+                {canEdit && (
+                  <Tooltip title={t("common.edit")}>
+                    <Button
+                      size="small"
+                      icon={<EditOutlined />}
+                      aria-label={t("dictionaries.common.editAria", { name: rec.name })}
+                      onClick={() => openEdit(rec)}
+                      style={{ minWidth: 28, minHeight: 28 }}
+                    />
+                  </Tooltip>
+                )}
+                {canDelete &&
+                  (rec.is_system ? (
+                    <Tooltip title={sysDeleteDisabledTooltip}>
+                      <span style={{ display: "inline-flex" }}>
+                        <Button
+                          size="small"
+                          danger
+                          disabled
+                          icon={<DeleteOutlined />}
+                          aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                          style={{ minWidth: 28, minHeight: 28 }}
+                        />
+                      </span>
+                    </Tooltip>
+                  ) : (
+                    <Popconfirm
+                      title={t("dictionaries.common.deleteConfirm")}
+                      onConfirm={() => deleteM.mutate(rec.id)}
+                      okText={t("common.delete")}
+                      cancelText={t("common.cancel")}
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Tooltip title={t("common.delete")}>
+                        <Button
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                          loading={deleteM.isPending && deleteM.variables === rec.id}
+                          style={{ minWidth: 28, minHeight: 28 }}
+                        />
+                      </Tooltip>
+                    </Popconfirm>
+                  ))}
+              </Space>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
     <>
-      <Space style={{ width: "100%", justifyContent: "flex-end", marginBottom: 16 }}>
-        <Space>
+      <Space wrap style={{ width: "100%", justifyContent: "flex-end", marginBottom: 16 }}>
+        <Space wrap>
           <Button
             icon={<ReloadOutlined />}
+            loading={rolesQ.isFetching}
             onClick={() => qc.invalidateQueries({ queryKey: ["roles"] })}
           >
             {t("common.refresh")}
           </Button>
-          {myPerms.has("dictionaries.create") && (
+          {canCreate && (
             <>
               <Button icon={<FolderAddOutlined />} onClick={() => openCreate(true)}>
-                Создать группу
+                {t("dictionaries.rolesTab.createGroup")}
               </Button>
               <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate(false)}>
-                Создать роль
+                {t("dictionaries.rolesTab.createRole")}
               </Button>
             </>
           )}
         </Space>
       </Space>
 
+      <QueryErrorAlert error={rolesQ.error} onRetry={() => rolesQ.refetch()} />
+
       <Table<RoleRow>
         rowKey="key"
+        size="small"
+        scroll={{ x: "max-content" }}
         columns={columns}
         dataSource={treeData}
         loading={rolesQ.isLoading}
         pagination={false}
-        scroll={{ x: "max-content" }}
         expandable={{ defaultExpandAllRows: true }}
+        locale={{
+          emptyText: rolesQ.isLoading ? undefined : (
+            <EmptyState compact title={t("dictionaries.emptyList")} />
+          ),
+        }}
       />
 
       <Drawer
         title={
           editingRole
-            ? `Редактирование: ${editingRole.name}`
+            ? t("dictionaries.common.editTitle", { name: editingRole.name })
             : creatingGroup
-            ? "Новая группа ролей"
-            : "Новая роль"
+              ? t("dictionaries.rolesTab.newGroupTitle")
+              : t("dictionaries.rolesTab.newRoleTitle")
         }
         placement="right"
-        width={640}
+        size={640}
         open={drawerOpen}
         onClose={closeDrawer}
-        extra={
-          <Button
-            type="primary"
-            loading={createM.isPending || updateM.isPending}
-            onClick={() => form.submit()}
-          >
-            {editingRole ? "Сохранить" : "Создать"}
-          </Button>
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={closeDrawer}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={createM.isPending || updateM.isPending}
+              onClick={() => form.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           <Form.Item
             name="name"
-            label={creatingGroup || editingRole?.is_group ? "Название группы" : "Название роли"}
-            rules={[{ required: true, message: "Обязательно" }]}
+            label={
+              creatingGroup || editingRole?.is_group
+                ? t("dictionaries.rolesTab.groupNameLabel")
+                : t("dictionaries.rolesTab.roleNameLabel")
+            }
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
           >
-            <Input placeholder={creatingGroup ? "Системные роли" : "QA Lead"} />
+            <Input
+              autoFocus
+              placeholder={
+                creatingGroup
+                  ? t("dictionaries.rolesTab.groupNamePlaceholder")
+                  : t("dictionaries.rolesTab.roleNamePlaceholder")
+              }
+            />
           </Form.Item>
 
           {!editingRole && (
             <Form.Item
               name="code"
-              label="Код (латиница, snake_case)"
+              label={t("dictionaries.rolesTab.codeLabel")}
               rules={[
-                { required: true, message: "Обязательно" },
-                { pattern: /^[a-z][a-z0-9_]*$/, message: "Только a-z, 0-9, _" },
+                { required: true, message: t("dictionaries.common.requiredMsg") },
+                {
+                  pattern: /^[a-z][a-z0-9_]*$/,
+                  message: t("dictionaries.common.codePatternMsg"),
+                },
               ]}
             >
               <Input placeholder={creatingGroup ? "system_roles" : "qa_lead"} />
             </Form.Item>
           )}
 
-          <Form.Item name="description" label="Описание">
+          <Form.Item name="description" label={t("dictionaries.common.description")}>
             <Input.TextArea rows={2} />
           </Form.Item>
 
-          <Form.Item name="parent_id" label="Родительская группа">
+          <Form.Item name="parent_id" label={t("dictionaries.common.parentGroup")}>
             <Select
               allowClear
-              placeholder="Корневой уровень"
+              placeholder={t("dictionaries.common.rootLevel")}
               options={parentOptions}
             />
           </Form.Item>
@@ -337,7 +495,7 @@ export function DictRolesTab() {
           {!(creatingGroup || editingRole?.is_group) && (
             <>
               <Typography.Title level={5} style={{ marginTop: 16 }}>
-                Разрешения
+                {t("dictionaries.rolesTab.permissionsHeading")}
               </Typography.Title>
               {registryQ.data && (
                 <PermissionMatrixConnected
@@ -386,6 +544,7 @@ interface PermissionMatrixProps {
 }
 
 function PermissionMatrix({ registry, lang, value, onChange }: PermissionMatrixProps) {
+  const { t } = useTranslation();
   const permsSet = useMemo(() => new Set(value), [value]);
 
   function toggle(perm: string, checked: boolean) {
@@ -426,7 +585,7 @@ function PermissionMatrix({ registry, lang, value, onChange }: PermissionMatrixP
     <div>
       <div style={{ marginBottom: 12 }}>
         <Checkbox checked={allSelected} onChange={(e) => toggleAll(e.target.checked)}>
-          <strong>Выбрать все</strong>
+          <strong>{t("dictionaries.rolesTab.selectAll")}</strong>
         </Checkbox>
       </div>
 
@@ -434,7 +593,9 @@ function PermissionMatrix({ registry, lang, value, onChange }: PermissionMatrixP
         const sectionPerms = Object.keys(section.permissions);
         const sectionAllChecked = sectionPerms.every((p) => permsSet.has(p));
         const sectionSomeChecked = sectionPerms.some((p) => permsSet.has(p));
-        const sectionLabel = lang.startsWith("ru") ? section.label_ru : section.label_en;
+        const sectionLabel = lang.toLowerCase().startsWith("en")
+          ? section.label_en
+          : section.label_ru;
 
         return (
           <Card
@@ -455,7 +616,7 @@ function PermissionMatrix({ registry, lang, value, onChange }: PermissionMatrixP
 
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                 {Object.entries(section.permissions).map(([perm, meta]) => {
-                  const label = lang.startsWith("ru") ? meta.ru : meta.en;
+                  const label = lang.toLowerCase().startsWith("en") ? meta.en : meta.ru;
                   return (
                     <Checkbox
                       key={perm}

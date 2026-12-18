@@ -1,11 +1,9 @@
-import { LinkOutlined, MessageOutlined } from "@ant-design/icons";
+import { InboxOutlined, LinkOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
-  Card,
   Drawer,
-  Empty,
   Form,
   Input,
   Segmented,
@@ -14,129 +12,312 @@ import {
   Typography,
   theme,
 } from "antd";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
-import {
-  listFeedbackInbox,
-  updateFeedbackTicket,
-} from "@/api/help";
-import type { FeedbackKind, FeedbackStatus, FeedbackTicketRead } from "@/types";
+import { listFeedbackInbox, updateFeedbackTicket } from "@/api/help";
+import { DataTable, type DataTableColumn } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { useUrlParam } from "@/hooks/useUrlState";
+import type {
+  FeedbackKind,
+  FeedbackStatus,
+  FeedbackTicketRead,
+} from "@/types";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
 
-const KIND_LABEL: Record<FeedbackKind, string> = {
-  bug: "Баг",
-  question: "Вопрос",
-  proposal: "Предложение",
-  other: "Другое",
-};
 const KIND_COLOR: Record<FeedbackKind, string> = {
   bug: "red",
   question: "blue",
   proposal: "purple",
   other: "default",
 };
-const STATUS_LABEL: Record<FeedbackStatus, string> = {
-  new: "Новое",
-  in_progress: "В работе",
-  closed: "Закрыто",
-};
+
 const STATUS_COLOR: Record<FeedbackStatus, string> = {
   new: "gold",
   in_progress: "blue",
   closed: "default",
 };
 
+const VALID_FILTERS = new Set(["new", "in_progress", "closed", "all"]);
+
 export function FeedbackInbox() {
-  const [filter, setFilter] = useState<FeedbackStatus | "all">("new");
-  const [selected, setSelected] = useState<FeedbackTicketRead | null>(null);
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith(
+    "en",
+  );
+  const dateLocale = isEn ? "en-US" : "ru-RU";
   const qc = useQueryClient();
+  const tagProps = useTagColorProps();
+
+  const [rawFilter, setRawFilter] = useUrlParam("status", "new");
+  const filter: FeedbackStatus | "all" = VALID_FILTERS.has(rawFilter)
+    ? (rawFilter as FeedbackStatus | "all")
+    : "new";
+
+  const [search, setSearch] = useUrlParam("q", "", { replace: true });
+  const [ticketParam, setTicketParam] = useUrlParam("ticket", "");
+  const [cachedTicket, setCachedTicket] = useState<FeedbackTicketRead | null>(
+    null,
+  );
 
   const q = useQuery({
     queryKey: ["feedback-inbox", filter],
     queryFn: () => listFeedbackInbox(filter === "all" ? undefined : filter),
   });
 
+  // Also fetch "all" silently if a deep-linked ?ticket=<id> isn't in the filtered list
+  const fallbackAllQ = useQuery({
+    queryKey: ["feedback-inbox", "all"],
+    queryFn: () => listFeedbackInbox(undefined),
+    enabled:
+      Boolean(ticketParam) &&
+      filter !== "all" &&
+      !q.isLoading &&
+      !(q.data ?? []).some((row) => row.id === ticketParam),
+  });
+
+  const selected = useMemo<FeedbackTicketRead | null>(() => {
+    if (!ticketParam) return null;
+    const fromCurrent = (q.data ?? []).find((r) => r.id === ticketParam);
+    if (fromCurrent) return fromCurrent;
+    const fromAll = (fallbackAllQ.data ?? []).find((r) => r.id === ticketParam);
+    if (fromAll) return fromAll;
+    if (cachedTicket && cachedTicket.id === ticketParam) return cachedTicket;
+    return null;
+  }, [ticketParam, q.data, fallbackAllQ.data, cachedTicket]);
+
+  const openTicket = (record: FeedbackTicketRead) => {
+    setCachedTicket(record);
+    setTicketParam(record.id);
+  };
+
+  const closeTicket = () => {
+    setTicketParam("");
+    setCachedTicket(null);
+  };
+
+  const columns: DataTableColumn<FeedbackTicketRead>[] = [
+    {
+      key: "kind",
+      title: t("feedbackInbox.columns.kind"),
+      dataIndex: "kind",
+      width: 120,
+      toggleable: true,
+      render: (_, r) => (
+        <Tag {...tagProps(KIND_COLOR[r.kind], { marginRight: 0 })}>
+          {t(`feedbackInbox.kinds.${r.kind}`)}
+        </Tag>
+      ),
+    },
+    {
+      key: "status",
+      title: t("feedbackInbox.columns.status"),
+      dataIndex: "status",
+      width: 108,
+      toggleable: true,
+      render: (_, r) => (
+        <Tag {...tagProps(STATUS_COLOR[r.status], { marginRight: 0 })}>
+          {t(`feedbackInbox.statuses.${r.status}`)}
+        </Tag>
+      ),
+    },
+    {
+      key: "subject",
+      title: t("feedbackInbox.columns.subject"),
+      dataIndex: "subject",
+      render: (_, r) => (
+        <div style={{ minWidth: 0 }}>
+          <Typography.Text
+            strong
+            style={{
+              display: "block",
+              whiteSpace: "normal",
+              lineHeight: 1.3,
+            }}
+          >
+            {r.subject}
+          </Typography.Text>
+          <Typography.Paragraph
+            type="secondary"
+            style={{ fontSize: 12, margin: 0 }}
+            ellipsis={{ rows: 2 }}
+          >
+            {r.body}
+          </Typography.Paragraph>
+        </div>
+      ),
+    },
+    {
+      key: "user_email",
+      title: t("feedbackInbox.columns.sender"),
+      dataIndex: "user_email",
+      width: 164,
+      toggleable: true,
+      render: (_, r) => (
+        <Typography.Text
+          style={{
+            whiteSpace: "normal",
+            wordBreak: "break-word",
+            fontSize: 12,
+          }}
+        >
+          {r.user_email ?? t("feedbackInbox.anonymous")}
+        </Typography.Text>
+      ),
+    },
+    {
+      key: "external_id",
+      title: t("feedbackInbox.columns.externalId"),
+      dataIndex: "external_id",
+      width: 128,
+      toggleable: true,
+      render: (_, r) =>
+        r.external_id ? (
+          <Tag
+            icon={<LinkOutlined />}
+            {...tagProps("geekblue", { marginRight: 0 })}
+          >
+            {r.external_id}
+          </Tag>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    {
+      key: "created_at",
+      title: t("feedbackInbox.columns.createdAt"),
+      dataIndex: "created_at",
+      width: 144,
+      toggleable: true,
+      sorter: (a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+      render: (_, r) => {
+        const dt = new Date(r.created_at);
+        return (
+          <span style={{ whiteSpace: "nowrap", fontSize: 12 }}>
+            {dt.toLocaleDateString(dateLocale)}{" "}
+            {dt.toLocaleTimeString(dateLocale, {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </span>
+        );
+      },
+    },
+    {
+      key: "actions",
+      title: t("feedbackInbox.columns.actions"),
+      width: 96,
+      toggleable: false,
+      align: "right",
+      render: (_, r) => (
+        <Button
+          size="small"
+          aria-label={`${t("feedbackInbox.openAction")}: ${r.subject}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            openTicket(r);
+          }}
+        >
+          {t("feedbackInbox.openAction")}
+        </Button>
+      ),
+    },
+  ];
+
+  const filteredTickets = useMemo(() => {
+    const rows = q.data ?? [];
+    const needle = search.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter(
+      (r) =>
+        r.subject.toLowerCase().includes(needle) ||
+        r.body.toLowerCase().includes(needle) ||
+        (r.user_email ?? "").toLowerCase().includes(needle) ||
+        (r.external_id ?? "").toLowerCase().includes(needle),
+    );
+  }, [q.data, search]);
+
   return (
     <>
-      <Space
-        style={{ justifyContent: "space-between", width: "100%", marginBottom: 16 }}
-        wrap
-      >
-        <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            <MessageOutlined style={{ color: "#EE3424", marginRight: 8 }} />
-            Обращения пользователей
-          </Typography.Title>
-          <Typography.Text type="secondary">
-            Заявки со справочной страницы. Синхронизацию в Jira включит будущее приложение из магазина.
-          </Typography.Text>
-        </div>
-        <Segmented
-          value={filter}
-          onChange={(v) => setFilter(v as FeedbackStatus | "all")}
-          options={[
-            { value: "new", label: "Новые" },
-            { value: "in_progress", label: "В работе" },
-            { value: "closed", label: "Закрытые" },
-            { value: "all", label: "Все" },
-          ]}
-        />
-      </Space>
+      <PageHeader
+        title={t("feedbackInbox.title")}
+        subtitle={t("feedbackInbox.subtitle")}
+        onRefresh={() =>
+          qc.invalidateQueries({ queryKey: ["feedback-inbox"] })
+        }
+        refreshLoading={q.isFetching && !q.isLoading}
+      />
 
-      {q.isLoading ? null : (q.data?.length ?? 0) === 0 ? (
-        <Empty description="Пусто — все обращения обработаны или их пока никто не прислал" />
-      ) : (
-        <div>
-          {(q.data ?? []).map((t) => (
-            <Card
-              key={t.id}
-              size="small"
-              hoverable
-              style={{ marginBottom: 8 }}
-              onClick={() => setSelected(t)}
-            >
-              <Space
-                style={{ width: "100%", justifyContent: "space-between" }}
-                align="start"
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <Space style={{ marginBottom: 4 }} wrap>
-                    <Tag color={KIND_COLOR[t.kind]}>{KIND_LABEL[t.kind]}</Tag>
-                    <Tag color={STATUS_COLOR[t.status]}>{STATUS_LABEL[t.status]}</Tag>
-                    {t.external_id && (
-                      <Tag icon={<LinkOutlined />} color="geekblue">
-                        {t.external_id}
-                      </Tag>
-                    )}
-                  </Space>
-                  <div style={{ fontWeight: 500, marginBottom: 4 }}>{t.subject}</div>
-                  <Typography.Paragraph
-                    type="secondary"
-                    style={{ fontSize: 12, margin: 0 }}
-                    ellipsis={{ rows: 2 }}
-                  >
-                    {t.body}
-                  </Typography.Paragraph>
-                </div>
-                <Typography.Text type="secondary" style={{ textAlign: "right", fontSize: 12, display: "block" }}>
-                  <div>{t.user_email ?? "аноним"}</div>
-                  <div>
-                    {new Date(t.created_at).toLocaleDateString("ru-RU")}{" "}
-                    {new Date(t.created_at).toLocaleTimeString("ru-RU", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </div>
-                </Typography.Text>
-              </Space>
-            </Card>
-          ))}
-        </div>
-      )}
+      <DataTable<FeedbackTicketRead>
+        tableKey="admin-feedback"
+        rowKey="id"
+        fitContainer
+        size="small"
+        columns={columns}
+        dataSource={filteredTickets}
+        loading={q.isLoading}
+        error={q.error}
+        onRetry={() => q.refetch()}
+        leftToolbar={
+          <Space wrap size={8}>
+            <Input.Search
+              allowClear
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onSearch={(v) => setSearch(v)}
+              placeholder={t("feedbackInbox.searchPlaceholder", {
+                defaultValue: "Поиск по теме, тексту, отправителю…",
+              })}
+              aria-label={t("feedbackInbox.searchPlaceholder", {
+                defaultValue: "Поиск по теме, тексту, отправителю…",
+              })}
+              style={{ width: 260, maxWidth: "100%" }}
+            />
+            <Segmented
+              value={filter}
+              onChange={(v) => setRawFilter(String(v))}
+              options={[
+                { value: "new", label: t("feedbackInbox.filters.new") },
+                {
+                  value: "in_progress",
+                  label: t("feedbackInbox.filters.in_progress"),
+                },
+                { value: "closed", label: t("feedbackInbox.filters.closed") },
+                { value: "all", label: t("feedbackInbox.filters.all") },
+              ]}
+            />
+          </Space>
+        }
+        locale={{
+          emptyText: (
+            <EmptyState
+              icon={<InboxOutlined />}
+              title={t("feedbackInbox.emptyTitle")}
+              description={t("feedbackInbox.emptyFilteredDesc")}
+              primaryAction={
+                filter !== "all" ? (
+                  <Button onClick={() => setRawFilter("all")}>
+                    {t("feedbackInbox.showAllBtn")}
+                  </Button>
+                ) : undefined
+              }
+            />
+          ),
+        }}
+        onRow={(record) => ({
+          onClick: () => openTicket(record),
+          style: { cursor: "pointer" },
+        })}
+      />
 
       <FeedbackDetails
         ticket={selected}
-        onClose={() => setSelected(null)}
+        dateLocale={dateLocale}
+        onClose={closeTicket}
         onUpdated={() => {
           qc.invalidateQueries({ queryKey: ["feedback-inbox"] });
         }}
@@ -147,15 +328,34 @@ export function FeedbackInbox() {
 
 function FeedbackDetails({
   ticket,
+  dateLocale,
   onClose,
   onUpdated,
 }: {
   ticket: FeedbackTicketRead | null;
+  dateLocale: string;
   onClose: () => void;
   onUpdated: () => void;
 }) {
-  const [form] = Form.useForm();
+  const { t } = useTranslation();
+  const [form] = Form.useForm<{
+    status: FeedbackStatus;
+    external_id: string;
+    admin_notes: string;
+  }>();
   const { token } = theme.useToken();
+  const tagProps = useTagColorProps();
+
+  useEffect(() => {
+    if (ticket) {
+      form.setFieldsValue({
+        status: ticket.status,
+        external_id: ticket.external_id ?? "",
+        admin_notes: ticket.admin_notes ?? "",
+      });
+    }
+  }, [ticket, form]);
+
   const m = useMutation({
     mutationFn: (patch: {
       status?: FeedbackStatus;
@@ -164,33 +364,75 @@ function FeedbackDetails({
     }) =>
       ticket
         ? updateFeedbackTicket(ticket.id, patch)
-        : Promise.reject(new Error("no ticket")),
+        : Promise.reject(new Error(t("feedbackInbox.notSelectedError"))),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("feedbackInbox.savedToast"));
       onUpdated();
       onClose();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("common.error");
+      notify.error(detail);
+    },
   });
 
   return (
     <Drawer
-      title={ticket ? `Обращение: ${ticket.subject}` : ""}
+      title={
+        ticket
+          ? t("feedbackInbox.drawerTitle", { subject: ticket.subject })
+          : ""
+      }
       open={Boolean(ticket)}
-      onClose={onClose}
-      width={640}
+      onClose={() => {
+        if (!m.isPending) onClose();
+      }}
+      size="min(640px, 100vw)"
+      styles={{
+        wrapper: { maxWidth: "100vw" },
+        body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
+      }}
       destroyOnHidden
+      footer={
+        ticket ? (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <Button onClick={onClose} disabled={m.isPending}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="primary"
+              loading={m.isPending}
+              onClick={() => form.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </div>
+        ) : null
+      }
     >
       {ticket && (
         <>
           <Space style={{ marginBottom: 12 }} wrap>
-            <Tag color={KIND_COLOR[ticket.kind]}>{KIND_LABEL[ticket.kind]}</Tag>
-            <Tag color={STATUS_COLOR[ticket.status]}>{STATUS_LABEL[ticket.status]}</Tag>
+            <Tag {...tagProps(KIND_COLOR[ticket.kind])}>
+              {t(`feedbackInbox.kinds.${ticket.kind}`)}
+            </Tag>
+            <Tag {...tagProps(STATUS_COLOR[ticket.status])}>
+              {t(`feedbackInbox.statuses.${ticket.status}`)}
+            </Tag>
           </Space>
           <div style={{ marginBottom: 16 }}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {ticket.user_email ?? "аноним"} ·{" "}
-              {new Date(ticket.created_at).toLocaleString("ru-RU")}
+              {ticket.user_email ?? t("feedbackInbox.anonymous")} ·{" "}
+              {new Date(ticket.created_at).toLocaleString(dateLocale)}
             </Typography.Text>
           </div>
 
@@ -198,23 +440,38 @@ function FeedbackDetails({
             type="info"
             showIcon={false}
             banner
-            message={
-              <Typography.Paragraph style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+            title={
+              <Typography.Paragraph
+                style={{ margin: 0, whiteSpace: "pre-wrap" }}
+              >
                 {ticket.body}
               </Typography.Paragraph>
             }
-            style={{ marginBottom: 20 }}
+            style={{ marginBottom: 20, borderRadius: token.borderRadius }}
           />
 
           {ticket.context && Object.keys(ticket.context).length > 0 && (
             <details style={{ marginBottom: 20 }}>
-              <summary style={{ cursor: "pointer", fontSize: 12, opacity: 0.65 }}>
-                Технический контекст
+              <summary
+                style={{
+                  cursor: "pointer",
+                  fontSize: 12,
+                  color: token.colorTextSecondary,
+                }}
+              >
+                {t("feedbackInbox.techContext")}
               </summary>
-              <pre style={{
-                fontSize: 11, background: token.colorFillQuaternary, padding: 10,
-                borderRadius: 6, marginTop: 6,
-              }}>
+              <pre
+                style={{
+                  fontSize: 11,
+                  background: token.colorFillAlter,
+                  border: `1px solid ${token.colorBorderSecondary}`,
+                  padding: 10,
+                  borderRadius: 6,
+                  marginTop: 6,
+                  overflowX: "auto",
+                }}
+              >
                 {JSON.stringify(ticket.context, null, 2)}
               </pre>
             </details>
@@ -230,34 +487,37 @@ function FeedbackDetails({
             }}
             onFinish={(v) => m.mutate(v)}
           >
-            <Form.Item name="status" label="Статус">
+            <Form.Item name="status" label={t("feedbackInbox.statusLabel")}>
               <Segmented
                 options={[
-                  { value: "new", label: "Новое" },
-                  { value: "in_progress", label: "В работе" },
-                  { value: "closed", label: "Закрыто" },
+                  { value: "new", label: t("feedbackInbox.statuses.new") },
+                  {
+                    value: "in_progress",
+                    label: t("feedbackInbox.statuses.in_progress"),
+                  },
+                  {
+                    value: "closed",
+                    label: t("feedbackInbox.statuses.closed"),
+                  },
                 ]}
               />
             </Form.Item>
             <Form.Item
               name="external_id"
-              label="ID в Jira"
-              extra="Если уже завели задачу вручную — сохраните сюда номер."
+              label={t("feedbackInbox.externalIdLabel")}
+              extra={t("feedbackInbox.externalIdExtra")}
             >
-              <Input placeholder="MKOV-123" />
+              <Input placeholder={t("feedbackInbox.externalIdPlaceholder")} />
             </Form.Item>
-            <Form.Item name="admin_notes" label="Заметки администратора">
+            <Form.Item
+              name="admin_notes"
+              label={t("feedbackInbox.adminNotesLabel")}
+            >
               <Input.TextArea
                 rows={4}
-                placeholder="Видно только админам. Куда передано, что решили и т. п."
+                placeholder={t("feedbackInbox.adminNotesPlaceholder")}
               />
             </Form.Item>
-            <Space>
-              <Button type="primary" htmlType="submit" loading={m.isPending}>
-                Сохранить
-              </Button>
-              <Button onClick={onClose}>Отмена</Button>
-            </Space>
           </Form>
         </>
       )}

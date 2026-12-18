@@ -1,135 +1,329 @@
-import { ArrowRightOutlined, NodeIndexOutlined, PlayCircleOutlined } from "@ant-design/icons";
-import { useMutation } from "@tanstack/react-query";
-import { Alert, Button, Card, Checkbox, Empty, Modal, Select, Space, Tag, Typography, theme } from "antd";
+import {
+  ArrowRightOutlined,
+  NodeIndexOutlined,
+  PlayCircleOutlined,
+} from "@ant-design/icons";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Modal,
+  Select,
+  Space,
+  Tag,
+  Typography,
+  theme,
+} from "antd";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { replayPath } from "@/api/runs";
+import { EmptyState } from "@/components/EmptyState";
+import { useActionLabel } from "@/hooks/useSystemDictionaries";
+import { useAuthStore } from "@/store/auth";
 import type { RunEdgeSummary, RunScreenSummary } from "@/types";
 import { notify } from "@/utils/notify";
+
+import {
+  buildDisambiguatedScreenNames,
+  normalizeGraphActionDetail,
+} from "./GraphReactFlow";
 
 interface Props {
   screens: RunScreenSummary[];
   edges: RunEdgeSummary[];
-  /** PER-40: when provided, enables the "Replay" button that creates
-   *  a new run replaying the found path. Without runId the path
-   *  finder stays read-only. */
+  /** PER-40: when provided and user has `runs.create`, enables the "Replay" button. */
   runId?: string;
 }
 
-/**
- * Path finder for large state graphs. Garri's demo feedback: rendering the
- * full graph for a real (Альфа-Мобайл-scale) app is unreadable. Instead let
- * the user pick start + end screens and we show ONLY the shortest path
- * between them as an ordered list of steps.
- *
- * BFS over the directed graph of (screen_hash → screen_hash) edges. If
- * multiple edges connect the same pair, we keep the first found — the user
- * doesn't care about parallel transitions for navigation.
- */
+function normHash(raw: string | null | undefined): string {
+  return (raw ?? "").trim();
+}
+
+function formatTransitionsCount(n: number, isEn: boolean): string {
+  const abs = Math.abs(n);
+  if (isEn) {
+    return `${n} ${abs === 1 ? "transition" : "transitions"}:`;
+  }
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${n} переход:`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${n} перехода:`;
+  }
+  return `${n} переходов:`;
+}
+
 export function PathFinder({ screens, edges, runId }: Props) {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
+  const untitledFallback = t("runProgress.untitledScreen", {
+    defaultValue: isEn ? "Untitled" : "Без названия",
+  });
+
+  const user = useAuthStore((s) => s.user);
+  const canCreateRun = Boolean(
+    user?.is_superuser ||
+      (user?.permissions ? user.permissions.includes("runs.create") : user?.role === "admin"),
+  );
+
   const [from, setFrom] = useState<string | undefined>();
   const [to, setTo] = useState<string | undefined>();
   const [replayModalOpen, setReplayModalOpen] = useState(false);
   const [continueAfter, setContinueAfter] = useState(false);
   const nav = useNavigate();
+  const qc = useQueryClient();
   const { token } = theme.useToken();
 
+  const normBaseName = (raw: string | null | undefined): string =>
+    (raw || untitledFallback).trim() || untitledFallback;
+
   const replayM = useMutation({
-    mutationFn: ({ edgeIds, continueAfterReplay }: { edgeIds: number[]; continueAfterReplay: boolean }) =>
+    mutationFn: ({
+      edgeIds,
+      continueAfterReplay,
+    }: {
+      edgeIds: number[];
+      continueAfterReplay: boolean;
+    }) =>
       replayPath(runId!, {
         edge_ids: edgeIds,
         continue_after_replay: continueAfterReplay,
       }),
     onSuccess: (created) => {
-      notify.success("Replay run создан");
+      notify.success(t("pathFinder.replayCreated"));
+      qc.invalidateQueries({ queryKey: ["runs"] });
       setReplayModalOpen(false);
       nav(`/runs/${created.id}/progress`);
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("common.error");
+      notify.error(detail);
+    },
   });
 
-  // Map hash → screen for quick label lookup.
   const screenByHash = useMemo(() => {
     const m = new Map<string, RunScreenSummary>();
     for (const s of screens) {
-      m.set(s.screen_id_hash, s);
+      m.set(normHash(s.screen_id_hash), s);
     }
     return m;
   }, [screens]);
 
-  // Adjacency: source_hash → [{ target_hash, edge }, ...].
-  const adjacency = useMemo(() => {
-    const map = new Map<string, { target: string; edge: RunEdgeSummary }[]>();
-    for (const e of edges) {
-      if (!e.success) continue; // skip broken transitions for path finding
-      const list = map.get(e.source_screen_hash) ?? [];
-      list.push({ target: e.target_screen_hash, edge: e });
-      map.set(e.source_screen_hash, list);
+  const hashesByBaseName = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const s of screens) {
+      const key = (s.name || untitledFallback).trim() || untitledFallback;
+      const h = normHash(s.screen_id_hash);
+      if (!h) continue;
+      const arr = m.get(key) ?? [];
+      arr.push(h);
+      m.set(key, arr);
     }
-    return map;
+    return m;
+  }, [screens, untitledFallback]);
+
+  const adjacency = useMemo(() => {
+    const tier1 = new Map<string, { target: string; edge: RunEdgeSummary }[]>();
+    const tier2 = new Map<string, { target: string; edge: RunEdgeSummary }[]>();
+    const tier3 = new Map<string, { target: string; edge: RunEdgeSummary }[]>();
+
+    const push = (
+      bucket: Map<string, { target: string; edge: RunEdgeSummary }[]>,
+      src: string,
+      tgt: string,
+      edge: RunEdgeSummary,
+    ) => {
+      if (!src || !tgt || src === tgt) return;
+      const list = bucket.get(src) ?? [];
+      if (!list.some((item) => item.target === tgt)) {
+        list.push({ target: tgt, edge });
+        bucket.set(src, list);
+      }
+    };
+
+    const sortedEdges = [...edges].sort(
+      (a, b) => a.step_idx - b.step_idx || a.id - b.id,
+    );
+
+    for (const e of sortedEdges) {
+      const src = normHash(
+        e.source_screen_hash ??
+          (e as unknown as { from_fingerprint?: string }).from_fingerprint,
+      );
+      const tgt = normHash(
+        e.target_screen_hash ??
+          (e as unknown as { to_fingerprint?: string }).to_fingerprint,
+      );
+      if (!src || !tgt || src === tgt) continue;
+      if (e.success) {
+        push(tier1, src, tgt, e);
+      } else {
+        push(tier2, src, tgt, e);
+      }
+    }
+
+    for (let i = 0; i < sortedEdges.length - 1; i++) {
+      const cur = sortedEdges[i]!;
+      const next = sortedEdges[i + 1]!;
+      const curSrc = normHash(cur.source_screen_hash);
+      const curTgt = normHash(cur.target_screen_hash) || curSrc;
+      const nextSrc = normHash(next.source_screen_hash);
+      if (nextSrc && curTgt && nextSrc !== curTgt) {
+        push(tier3, curTgt, nextSrc, cur);
+      }
+      if (nextSrc && curSrc && nextSrc !== curSrc) {
+        push(tier3, curSrc, nextSrc, cur);
+      }
+    }
+
+    const combined = new Map<string, { target: string; edge: RunEdgeSummary }[]>();
+    for (const bucket of [tier1, tier2, tier3]) {
+      for (const [src, items] of bucket) {
+        const list = combined.get(src) ?? [];
+        for (const it of items) {
+          if (!list.some((existing) => existing.target === it.target)) {
+            list.push(it);
+          }
+        }
+        combined.set(src, list);
+      }
+    }
+    return combined;
   }, [edges]);
 
   const path = useMemo(() => {
     if (!from || !to || from === to) return null;
-    return bfs(from, to, adjacency);
-  }, [from, to, adjacency]);
+    const exact = bfs([from], new Set([to]), adjacency);
+    if (exact !== null) return exact;
+
+    const fromScreen = screenByHash.get(from);
+    const toScreen = screenByHash.get(to);
+    const fromKey = fromScreen
+      ? (fromScreen.name || untitledFallback).trim() || untitledFallback
+      : "";
+    const toKey = toScreen
+      ? (toScreen.name || untitledFallback).trim() || untitledFallback
+      : "";
+    const startCandidates = fromScreen
+      ? [
+          from,
+          ...(hashesByBaseName.get(fromKey) ?? []).filter((h) => h !== from),
+        ]
+      : [from];
+    const endCandidates = new Set<string>(
+      toScreen ? [to, ...(hashesByBaseName.get(toKey) ?? [])] : [to],
+    );
+    return bfs(startCandidates, endCandidates, adjacency);
+  }, [from, to, adjacency, screenByHash, hashesByBaseName, untitledFallback]);
+
+  const displayNames = useMemo(
+    () =>
+      buildDisambiguatedScreenNames(screens, {
+        untitledFallback,
+        variantPrefix: t("runProgress.variantPrefix", { defaultValue: "#" }),
+      }),
+    [screens, untitledFallback, t],
+  );
 
   const screenOptions = useMemo(
     () =>
       [...screens]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((s) => ({ value: s.screen_id_hash, label: s.name })),
-    [screens],
+        .map((s) => {
+          const h = normHash(s.screen_id_hash);
+          const base = normBaseName(s.name);
+          const hasDups = (hashesByBaseName.get(base)?.length ?? 0) > 1;
+          const disambig = displayNames.get(h) ?? base;
+          return {
+            value: h,
+            label: hasDups ? `${disambig} [${h.slice(0, 6)}]` : disambig,
+          };
+        })
+        .sort((a, b) => a.label.localeCompare(b.label, isEn ? "en" : "ru")),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [screens, displayNames, hashesByBaseName, isEn, untitledFallback],
   );
 
+  const fromDisplayName = from
+    ? displayNames.get(from) ?? screenByHash.get(from)?.name ?? from.slice(0, 8)
+    : "";
+  const toDisplayName = to
+    ? displayNames.get(to) ?? screenByHash.get(to)?.name ?? to.slice(0, 8)
+    : "";
+
   return (
-    <Card size="small" title={<><NodeIndexOutlined /> Поиск пути между экранами</>}>
+    <Card
+      size="small"
+      title={
+        <Space size={6}>
+          <NodeIndexOutlined />
+          <span>{t("pathFinder.title")}</span>
+        </Space>
+      }
+    >
       <Space style={{ marginBottom: 12, width: "100%" }} wrap>
         <Select
-          showSearch
-          placeholder="Откуда"
+          placeholder={t("pathFinder.fromPlaceholder")}
+          aria-label={t("pathFinder.fromAria")}
           value={from}
           onChange={setFrom}
           options={screenOptions}
           style={{ minWidth: 220 }}
-          optionFilterProp="label"
+          showSearch={{ optionFilterProp: "label" }}
           allowClear
         />
         <ArrowRightOutlined style={{ color: token.colorTextTertiary }} />
         <Select
-          showSearch
-          placeholder="Куда"
+          placeholder={t("pathFinder.toPlaceholder")}
+          aria-label={t("pathFinder.toAria")}
           value={to}
           onChange={setTo}
           options={screenOptions}
           style={{ minWidth: 220 }}
-          optionFilterProp="label"
+          showSearch={{ optionFilterProp: "label" }}
           allowClear
         />
         {(from || to) && (
           <Button
-            size="small"
-            type="link"
-            onClick={() => { setFrom(undefined); setTo(undefined); }}
+            onClick={() => {
+              setFrom(undefined);
+              setTo(undefined);
+            }}
           >
-            Сбросить
+            {t("pathFinder.resetBtn")}
           </Button>
         )}
       </Space>
 
       {!from || !to ? (
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          Выберите начальный и конечный экраны, чтобы увидеть путь между ними.
+          {t("pathFinder.selectHint")}
         </Typography.Text>
       ) : from === to ? (
-        <Alert type="info" message="Начальный и конечный экраны совпадают." />
-      ) : path === null ? (
-        <Empty description={`Прямой путь от «${screenByHash.get(from)?.name}» к «${screenByHash.get(to)?.name}» не найден`} />
+        <Alert type="info" showIcon title={t("pathFinder.sameScreenAlert")} />
+      ) : path === null || path.length === 0 ? (
+        <EmptyState
+          compact
+          title={t("pathFinder.noPathTitle")}
+          description={t("pathFinder.noPathDesc", {
+            from: fromDisplayName,
+            to: toDisplayName,
+          })}
+        />
       ) : (
         <>
-          <PathView path={path} screenByHash={screenByHash} />
-          {runId && path.length > 0 && (
+          <PathView
+            path={path}
+            isEn={isEn}
+            screenByHash={screenByHash}
+            displayNames={displayNames}
+          />
+          {runId && canCreateRun && path.length > 0 && (
             <div style={{ marginTop: 12, textAlign: "right" }}>
               <Button
                 type="primary"
@@ -137,20 +331,17 @@ export function PathFinder({ screens, edges, runId }: Props) {
                 onClick={() => setReplayModalOpen(true)}
                 loading={replayM.isPending}
               >
-                Replay этот путь
+                {t("pathFinder.replayBtn")}
               </Button>
             </div>
           )}
         </>
       )}
 
-      {/* PER-40: replay confirmation modal — explicit "stop after
-          replay" / "continue with exploration" choice so the user
-          knows whether the new run will be a 4-step regression
-          check or a full exploration anchored on the path's end. */}
       <Modal
         open={replayModalOpen}
-        title="Запустить replay"
+        title={t("pathFinder.modalTitle")}
+        width="min(520px, calc(100vw - 24px))"
         onCancel={() => setReplayModalOpen(false)}
         onOk={() => {
           if (!path) return;
@@ -159,25 +350,25 @@ export function PathFinder({ screens, edges, runId }: Props) {
             continueAfterReplay: continueAfter,
           });
         }}
-        okText="Запустить"
-        cancelText="Отмена"
+        okText={t("pathFinder.modalStartBtn")}
+        cancelText={t("common.cancel")}
         confirmLoading={replayM.isPending}
         destroyOnHidden
       >
         <Typography.Paragraph>
-          Создаётся новый run, который проиграет {path?.length ?? 0}{" "}
-          сохранённых действий из этого графа. Приложение, устройство и
-          режим — те же, что были у исходного run-а.
+          {t("pathFinder.modalBody", { count: path?.length ?? 0 })}
         </Typography.Paragraph>
         <Checkbox
           checked={continueAfter}
           onChange={(e) => setContinueAfter(e.target.checked)}
         >
-          Продолжить свободное исследование после replay
+          {t("pathFinder.continueAfterCheckbox")}
         </Checkbox>
-        <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 8 }}>
-          Если выключено — run остановится сразу после проигрывания пути
-          (полезно для проверки «исправлен ли баг в новой сборке»).
+        <Typography.Paragraph
+          type="secondary"
+          style={{ fontSize: 12, marginTop: 8 }}
+        >
+          {t("pathFinder.continueAfterHint")}
         </Typography.Paragraph>
       </Modal>
     </Card>
@@ -192,38 +383,44 @@ interface PathStep {
 
 function PathView({
   path,
+  isEn,
   screenByHash,
+  displayNames,
 }: {
   path: PathStep[];
+  isEn: boolean;
   screenByHash: Map<string, RunScreenSummary>;
+  displayNames: Map<string, string>;
 }) {
+  const { formatAction } = useActionLabel();
   return (
     <div>
-      <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 8 }}>
-        {path.length} переход{path.length === 1 ? "" : path.length < 5 ? "а" : "ов"}:
+      <Typography.Text
+        type="secondary"
+        style={{ fontSize: 12, display: "block", marginBottom: 8 }}
+      >
+        {formatTransitionsCount(path.length, isEn)}
       </Typography.Text>
       <ol style={{ paddingLeft: 24, margin: 0 }}>
         {path.map((step, i) => {
-          const src = screenByHash.get(step.source_hash);
-          const tgt = screenByHash.get(step.target_hash);
-          const action = (step.edge.action_details_json as { element?: string; value?: string } | null) ?? null;
+          const srcName =
+            displayNames.get(step.source_hash) ??
+            screenByHash.get(step.source_hash)?.name ??
+            step.source_hash.slice(0, 8);
+          const tgtName =
+            displayNames.get(step.target_hash) ??
+            screenByHash.get(step.target_hash)?.name ??
+            step.target_hash.slice(0, 8);
+          const formattedAction = formatAction(
+            step.edge.action_type,
+            normalizeGraphActionDetail(step.edge),
+          );
           return (
             <li key={i} style={{ marginBottom: 6, fontSize: 13 }}>
-              <Typography.Text strong>{src?.name ?? step.source_hash.slice(0, 8)}</Typography.Text>
-              {" "}
-              <Tag style={{ margin: "0 4px" }}>{step.edge.action_type}</Tag>
-              {action?.element && (
-                <Typography.Text code style={{ fontSize: 11 }}>
-                  {action.element}
-                </Typography.Text>
-              )}
-              {action?.value && (
-                <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                  {" "}= "{action.value}"
-                </Typography.Text>
-              )}
+              <Typography.Text strong>{srcName}</Typography.Text>{" "}
+              <Tag style={{ margin: "0 4px" }}>{formattedAction}</Tag>
               {" → "}
-              <Typography.Text>{tgt?.name ?? step.target_hash.slice(0, 8)}</Typography.Text>
+              <Typography.Text>{tgtName}</Typography.Text>
             </li>
           );
         })}
@@ -232,27 +429,30 @@ function PathView({
   );
 }
 
-/** BFS shortest-path through the directed graph. Returns null if unreachable. */
 function bfs(
-  start: string,
-  end: string,
+  starts: string[],
+  ends: ReadonlySet<string>,
   adjacency: Map<string, { target: string; edge: RunEdgeSummary }[]>,
 ): PathStep[] | null {
-  if (start === end) return [];
+  const visited = new Set<string>();
+  const queue: { node: string; path: PathStep[] }[] = [];
 
-  const visited = new Set<string>([start]);
-  const queue: { node: string; path: PathStep[] }[] = [{ node: start, path: [] }];
+  for (const s of starts) {
+    if (!s || visited.has(s)) continue;
+    visited.add(s);
+    queue.push({ node: s, path: [] });
+  }
 
   while (queue.length > 0) {
     const { node, path } = queue.shift()!;
-    const edges = adjacency.get(node) ?? [];
-    for (const { target, edge } of edges) {
+    const outEdges = adjacency.get(node) ?? [];
+    for (const { target, edge } of outEdges) {
       if (visited.has(target)) continue;
       const nextPath = [
         ...path,
         { source_hash: node, target_hash: target, edge },
       ];
-      if (target === end) return nextPath;
+      if (ends.has(target)) return nextPath;
       visited.add(target);
       queue.push({ node: target, path: nextPath });
     }

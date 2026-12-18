@@ -1,30 +1,68 @@
-import { AppstoreOutlined, SwapOutlined } from "@ant-design/icons";
+import { AppstoreOutlined, ReloadOutlined, SwapOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Avatar, Button, Dropdown, Space, Tag, theme as antdTheme, Typography } from "antd";
+import {
+  Avatar,
+  Button,
+  Dropdown,
+  Popover,
+  Skeleton,
+  Space,
+  Tag,
+  theme as antdTheme,
+  Typography,
+} from "antd";
 import type { MenuProps } from "antd";
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { myWorkspaces, workspaceLogoUrl } from "@/api/workspaces";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
+import { useTagColorProps } from "@/utils/tagColor";
+
+/**
+ * Maps workspace-specific detail routes to their clean list root so switching
+ * workspaces never strands the user on a stale cross-workspace detail URL.
+ */
+export function resolveWorkspaceSwitchRedirect(pathname: string): string | null {
+  if (pathname.startsWith("/dashboard/")) return "/dashboard";
+  if (pathname.startsWith("/runs/")) return "/runs";
+  if (pathname.startsWith("/scenarios/") || pathname.startsWith("/admin/scenarios/")) {
+    return pathname.startsWith("/admin/scenarios/") ? "/scenarios" : "/scenarios";
+  }
+  return null;
+}
 
 /**
  * Workspace switcher in the top-left of the header bar.
  *
  * Shows current workspace name + a dropdown of all workspaces the user
  * belongs to. Clicking one switches the context — all scoped queries
- * (runs, scenarios, etc.) will filter by this workspace_id.
+ * (runs, scenarios, etc.) filter by this `workspace_id`, and workspace-specific
+ * detail pages redirect cleanly to their list root.
  */
 export function WorkspaceSwitcher() {
-  const token = useAuthStore((s) => s.token);
+  const { t } = useTranslation();
+  const authToken = useAuthStore((s) => s.token);
   const current = useWorkspaceStore((s) => s.current);
   const setCurrent = useWorkspaceStore((s) => s.setCurrent);
-  const { token: t } = antdTheme.useToken();
+  const { token } = antdTheme.useToken();
+  const tagProps = useTagColorProps();
+  const location = useLocation();
+  const navigate = useNavigate();
 
-  const { data: workspaces } = useQuery({
+  const {
+    data: workspaces,
+    isPending,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["my-workspaces"],
     queryFn: myWorkspaces,
-    enabled: Boolean(token),
+    enabled: Boolean(authToken),
     staleTime: 30_000,
   });
 
@@ -35,12 +73,49 @@ export function WorkspaceSwitcher() {
     }
   }, [current, workspaces, setCurrent]);
 
-  // If current workspace was removed from the list, deselect
+  // If current workspace was removed from the list, deselect and exit stale detail routes
   useEffect(() => {
     if (current && workspaces && !workspaces.find((w) => w.id === current.id)) {
       setCurrent(workspaces.length > 0 ? workspaces[0] : null);
+      const target = resolveWorkspaceSwitchRedirect(location.pathname);
+      if (target) {
+        navigate(target, { replace: true });
+      }
     }
-  }, [current, workspaces, setCurrent]);
+  }, [current, workspaces, setCurrent, location.pathname, navigate]);
+
+  if (isError && !workspaces) {
+    return (
+      <Popover
+        trigger={["hover", "click"]}
+        placement="bottomLeft"
+        content={
+          <div style={{ maxWidth: 340 }}>
+            <QueryErrorAlert
+              error={error}
+              onRetry={() => refetch()}
+              title={t("workspaceSwitcher.loadFailedTitle", {
+                defaultValue: "Не удалось загрузить рабочие пространства",
+              })}
+            />
+          </div>
+        }
+      >
+        <Button
+          size="small"
+          danger
+          icon={<ReloadOutlined />}
+          onClick={() => refetch()}
+          aria-label={t("workspaceSwitcher.loadFailedTitle", {
+            defaultValue: "Не удалось загрузить рабочие пространства",
+          })}
+          style={{ minHeight: 32, minWidth: 32 }}
+        >
+          {t("workspaceSwitcher.loadFailed", { defaultValue: "Ошибка пространств" })}
+        </Button>
+      </Popover>
+    );
+  }
 
   const items: MenuProps["items"] = [
     ...(workspaces ?? []).map((ws) => {
@@ -55,38 +130,69 @@ export function WorkspaceSwitcher() {
               <AppstoreOutlined />
             )}
             <span>{ws.name}</span>
-            {ws.id === current?.id && <Tag color="green">текущее</Tag>}
+            {ws.id === current?.id && (
+              <Tag {...tagProps("green")}>
+                {t("workspaceSwitcher.currentTag", { defaultValue: "текущее" })}
+              </Tag>
+            )}
           </Space>
         ),
-        onClick: () => setCurrent(ws),
+        onClick: () => {
+          const isSwitching = current?.id !== ws.id;
+          setCurrent(ws);
+          if (isSwitching) {
+            const target = resolveWorkspaceSwitchRedirect(location.pathname);
+            if (target) {
+              navigate(target, { replace: true });
+            }
+          }
+        },
       };
     }),
   ];
 
+  if (isPending && !current) {
+    return (
+      <Skeleton.Button
+        active
+        size="small"
+        style={{ width: 136, height: 24, minWidth: 96 }}
+      />
+    );
+  }
+
   if (!workspaces || workspaces.length === 0) {
     return (
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        <AppstoreOutlined /> Нет пространств
+      <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+        <AppstoreOutlined />{" "}
+        {t("workspaceSwitcher.noWorkspaces", { defaultValue: "Нет пространств" })}
       </Typography.Text>
     );
   }
+
+  const currentLabel =
+    current?.name ??
+    t("workspaceSwitcher.selectWorkspace", { defaultValue: "Выберите пространство" });
 
   return (
     <Dropdown menu={{ items }} trigger={["click"]} placement="bottomLeft">
       <Button
         type="text"
         size="small"
+        aria-label={t("workspaceSwitcher.switchAria", {
+          name: currentLabel,
+          defaultValue: `Рабочее пространство: ${currentLabel}`,
+        })}
         style={{
           display: "flex",
           alignItems: "center",
           gap: 6,
           fontWeight: 600,
           fontSize: 13,
-          // Use the theme's primary text color so we stay readable in
-          // both light and dark mode. Previously hardcoded #333 which
-          // disappeared on dark backgrounds.
-          color: t.colorText,
-          maxWidth: 240,
+          color: token.colorText,
+          maxWidth: "min(260px, 100%)",
+          minWidth: 32,
+          minHeight: 32,
         }}
       >
         {current && workspaceLogoUrl(current.id, current.logo_path) ? (
@@ -94,14 +200,22 @@ export function WorkspaceSwitcher() {
             size={20}
             src={workspaceLogoUrl(current.id, current.logo_path)!}
             shape="square"
+            style={{ flexShrink: 0 }}
           />
         ) : (
-          <AppstoreOutlined style={{ color: "#EE3424" }} />
+          <AppstoreOutlined style={{ color: token.colorPrimary, flexShrink: 0 }} />
         )}
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {current?.name ?? "Выберите пространство"}
+        <span
+          style={{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            minWidth: 0,
+          }}
+        >
+          {currentLabel}
         </span>
-        <SwapOutlined style={{ fontSize: 10, color: t.colorTextTertiary }} />
+        <SwapOutlined style={{ fontSize: 10, color: token.colorTextTertiary, flexShrink: 0 }} />
       </Button>
     </Dropdown>
   );

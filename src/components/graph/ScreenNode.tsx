@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { Image, theme } from "antd";
+import { Image, Spin, theme } from "antd";
+import { useTranslation } from "react-i18next";
 
 import { apiClient } from "@/api/client";
 import type { NodeOverlayStyle } from "@/types";
+
+import { getAccessibleBadgeTextColor } from "./overlay";
 
 /** Data payload carried by each screen node. */
 export interface ScreenNodeData {
@@ -19,41 +22,61 @@ export interface ScreenNodeData {
   [key: string]: unknown;
 }
 
-/** Shared cache so re-renders / layout recalcs don't re-fetch blobs. */
+/** Shared cache keyed by `${runId}:${screenIdHash}` so cross-run screenshots never collide. */
+const MAX_CACHE_ENTRIES = 400;
 const screenshotCache = new Map<string, string>();
+
+function setCachedScreenshot(key: string, blobUrl: string): void {
+  if (screenshotCache.size >= MAX_CACHE_ENTRIES && !screenshotCache.has(key)) {
+    const oldestKey = screenshotCache.keys().next().value;
+    if (oldestKey) {
+      const oldUrl = screenshotCache.get(oldestKey);
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      screenshotCache.delete(oldestKey);
+    }
+  }
+  screenshotCache.set(key, blobUrl);
+}
 
 export function ScreenNode({ data }: NodeProps) {
   const { label, visitCount, screenIdHash, hasScreenshot, runId, overlay } =
     data as unknown as ScreenNodeData;
+  const { t } = useTranslation();
   const { token } = theme.useToken();
+  const cacheKey = runId ? `${runId}:${screenIdHash}` : "";
 
   const [src, setSrc] = useState<string | null>(
-    screenshotCache.get(screenIdHash) ?? null,
+    cacheKey ? screenshotCache.get(cacheKey) ?? null : null,
   );
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!hasScreenshot || !runId) return;
-    if (screenshotCache.has(screenIdHash)) {
-      setSrc(screenshotCache.get(screenIdHash)!);
+    if (!hasScreenshot || !runId || !cacheKey) {
+      setSrc(null);
+      return;
+    }
+    if (screenshotCache.has(cacheKey)) {
+      setSrc(screenshotCache.get(cacheKey)!);
       return;
     }
 
+    const controller = new AbortController();
     let cancelled = false;
     setLoading(true);
 
     apiClient
       .get(`/api/runs/${runId}/screens/${screenIdHash}/screenshot`, {
         responseType: "blob",
+        signal: controller.signal,
       })
       .then((res) => {
         if (cancelled) return;
         const url = URL.createObjectURL(res.data as Blob);
-        screenshotCache.set(screenIdHash, url);
+        setCachedScreenshot(cacheKey, url);
         setSrc(url);
       })
       .catch(() => {
-        /* screenshot unavailable — keep placeholder */
+        /* screenshot unavailable or aborted — keep placeholder */
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -61,8 +84,9 @@ export function ScreenNode({ data }: NodeProps) {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [hasScreenshot, runId, screenIdHash]);
+  }, [hasScreenshot, runId, screenIdHash, cacheKey]);
 
   return (
     <div
@@ -97,7 +121,7 @@ export function ScreenNode({ data }: NodeProps) {
             padding: "0 5px",
             borderRadius: 9,
             background: overlay.badgeColor ?? "#cf1322",
-            color: "#fff",
+            color: getAccessibleBadgeTextColor(overlay.badgeColor ?? "#cf1322"),
             fontSize: 10,
             fontWeight: 700,
             display: "flex",
@@ -126,7 +150,7 @@ export function ScreenNode({ data }: NodeProps) {
         }}
       >
         {loading ? (
-          <span style={{ color: token.colorTextQuaternary, fontSize: 11 }}>...</span>
+          <Spin size="small" />
         ) : src ? (
           <Image
             src={src}
@@ -134,10 +158,12 @@ export function ScreenNode({ data }: NodeProps) {
             width={120}
             height={200}
             style={{ objectFit: "cover", cursor: "pointer" }}
-            preview={{ mask: null }}
+            preview={false}
           />
         ) : (
-          <span style={{ color: token.colorTextQuaternary, fontSize: 11 }}>No screenshot</span>
+          <span style={{ color: token.colorTextSecondary, fontSize: 11 }}>
+            {t("runResults.noScreenshot", { defaultValue: "Нет снимка" })}
+          </span>
         )}
       </div>
 
@@ -168,7 +194,7 @@ export function ScreenNode({ data }: NodeProps) {
             marginTop: 1,
           }}
         >
-          {visitCount}x
+          ×{visitCount}
         </div>
       </div>
 

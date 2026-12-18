@@ -1,30 +1,56 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <!-- Default Markov favicon. The runtime ``<BrandingSync>`` component
-         swaps this to the admin-uploaded icon when system branding is
-         customized, and restores it on reset.
-         Query string busts Safari's favicon cache, which otherwise
-         sticks to whatever it cached the first time the domain was
-         visited (Cmd+Shift+R alone doesn't invalidate it). -->
     <link rel="icon" type="image/svg+xml" href="/markov.svg?v=2" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Марков</title>
-
-    <!-- Boot splash. The 5+ MB main bundle takes a beat to evaluate
-         on first visit, and AntD v5 injects most of its component
-         styles at runtime — so without this, the user sees a few
-         hundred ms of "DOM rendered but invisible" between React
-         mount and style injection. The splash is removed by main.tsx
-         once createRoot().render() returns. -->
+    <script>
+      (function () {
+        var dark = false;
+        try {
+          var raw = localStorage.getItem("ta-theme");
+          var mode = raw ? (JSON.parse(raw).state || {}).mode : "system";
+          dark =
+            mode === "dark" ||
+            (mode !== "light" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.setAttribute("data-boot-theme", dark ? "dark" : "light");
+        } catch (e) {
+          document.documentElement.setAttribute("data-boot-theme", "light");
+        }
+        try {
+          var savedPrimary = (localStorage.getItem("ta-brand-primary") || "").trim();
+          var fallbackPrimary = dark ? "#E03021" : "#D42416";
+          var validColor =
+            /^#[0-9a-fA-F]{3,8}$/.test(savedPrimary) ||
+            /^(rgb|hsl)a?\([^)]+\)$/.test(savedPrimary);
+          var primary = validColor ? savedPrimary : fallbackPrimary;
+          document.documentElement.style.setProperty("--ta-color-primary", primary);
+        } catch (e) {
+          /* ignore storage errors */
+        }
+      })();
+    </script>
     <style>
+      :root {
+        --ta-boot-bg: #f5f5f5;
+        --ta-boot-fg: #141414;
+        --ta-boot-ring: rgba(0, 0, 0, 0.12);
+        --ta-color-primary: #d42416;
+      }
+      html[data-boot-theme="dark"] {
+        --ta-boot-bg: #111113;
+        --ta-boot-fg: #f5f5f5;
+        --ta-boot-ring: rgba(255, 255, 255, 0.15);
+      }
       html,
       body {
         margin: 0;
         padding: 0;
-        background: #0b0b0b;
-        color: #f5f5f5;
+        background: var(--ta-boot-bg);
+        color: var(--ta-boot-fg);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
           "Helvetica Neue", Arial, sans-serif;
       }
@@ -36,20 +62,22 @@
         align-items: center;
         justify-content: center;
         gap: 16px;
-        background: #0b0b0b;
-        color: #f5f5f5;
+        background: var(--ta-boot-bg);
+        color: var(--ta-boot-fg);
         z-index: 9999;
-        transition: opacity 200ms ease-out;
+        pointer-events: none;
+        transition: opacity 90ms ease-out;
       }
       #ta-boot-splash.fade {
         opacity: 0;
+        visibility: hidden;
         pointer-events: none;
       }
       #ta-boot-splash .logo {
         width: 64px;
         height: 64px;
         border-radius: 12px;
-        background: #ee3424;
+        background: var(--ta-color-primary, #d42416);
         color: #fff;
         font-weight: 700;
         font-size: 32px;
@@ -60,24 +88,61 @@
       #ta-boot-splash .ring {
         width: 28px;
         height: 28px;
-        border: 3px solid rgba(255, 255, 255, 0.15);
-        border-top-color: #ee3424;
+        border: 3px solid var(--ta-boot-ring);
+        border-top-color: var(--ta-color-primary, #d42416);
         border-radius: 50%;
-        animation: ta-boot-spin 0.9s linear infinite;
+        animation: ta-boot-spin 0.8s linear infinite;
       }
       @keyframes ta-boot-spin {
         to {
           transform: rotate(360deg);
         }
       }
+      @media (prefers-reduced-motion: reduce) {
+        #ta-boot-splash {
+          transition: none;
+        }
+        #ta-boot-splash .ring {
+          animation: none;
+        }
+      }
     </style>
   </head>
   <body>
-    <div id="ta-boot-splash">
+    <div id="ta-boot-splash" aria-hidden="true">
       <div class="logo">М</div>
       <div class="ring"></div>
     </div>
     <div id="root"></div>
+    <script>
+      (function () {
+        var splash = document.getElementById("ta-boot-splash");
+        var root = document.getElementById("root");
+        if (!splash || !root) return;
+        var dismissed = false;
+        function hideSplash() {
+          if (dismissed) return;
+          dismissed = true;
+          splash.classList.add("fade");
+          setTimeout(function () {
+            if (splash.parentNode) splash.parentNode.removeChild(splash);
+          }, 100);
+        }
+        if (root.childElementCount > 0) {
+          requestAnimationFrame(hideSplash);
+          return;
+        }
+        if (typeof MutationObserver !== "undefined") {
+          var obs = new MutationObserver(function () {
+            if (root.childElementCount > 0) {
+              obs.disconnect();
+              requestAnimationFrame(hideSplash);
+            }
+          });
+          obs.observe(root, { childList: true });
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

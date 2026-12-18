@@ -1,11 +1,18 @@
 import {
+  ApiOutlined,
   AppstoreAddOutlined,
+  AppstoreOutlined,
+  BarChartOutlined,
   CheckCircleOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
   LockOutlined,
+  RobotOutlined,
+  SettingOutlined,
   StarOutlined,
+  ThunderboltOutlined,
+  ToolOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,26 +24,29 @@ import {
   Collapse,
   Descriptions,
   Divider,
-  Empty,
   Image,
   Input,
-  List,
+  Popconfirm,
   Rate,
+  Result,
   Row,
+  Skeleton,
   Space,
   Tag,
   theme as antdTheme,
   Tooltip,
   Typography,
 } from "antd";
+import type React from "react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 
-import { bundleAssetUrl, bundleFileUrl } from "@/api/apps";
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-
 import {
+  bundleAssetUrl,
+  bundleFileUrl,
   deleteReview,
   getPackage,
   installApp,
@@ -45,18 +55,67 @@ import {
   listVersions,
   upsertReview,
 } from "@/api/apps";
-import { listRef } from "@/api/reference";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
+import { useSystemDict } from "@/hooks/useSystemDictionaries";
 import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
+
+function renderCategoryIcon(
+  code?: string | null,
+  rawIcon?: string | null,
+): React.ReactNode {
+  const cleanCode = (code ?? "").trim().toLowerCase();
+  switch (cleanCode) {
+    case "integration":
+    case "integrations":
+      return <ApiOutlined />;
+    case "automation":
+    case "automations":
+      return <ThunderboltOutlined />;
+    case "visualization":
+    case "visualizations":
+    case "analytics":
+      return <BarChartOutlined />;
+    case "utility":
+    case "utilities":
+    case "tools":
+      return <ToolOutlined />;
+    case "ai":
+    case "llm":
+      return <RobotOutlined />;
+    default:
+      break;
+  }
+  const icon = (rawIcon ?? "").trim();
+  if (icon.includes("🔌")) return <ApiOutlined />;
+  if (icon.includes("⚡")) return <ThunderboltOutlined />;
+  if (icon.includes("📊")) return <BarChartOutlined />;
+  if (icon.includes("🛠")) return <ToolOutlined />;
+  if (icon.includes("🤖")) return <RobotOutlined />;
+  if (icon.includes("⚙")) return <SettingOutlined />;
+  if (icon.includes("🧩")) return <AppstoreAddOutlined />;
+  return <AppstoreOutlined />;
+}
 
 export function AppDetail() {
   const { id } = useParams<{ id: string }>();
+  const { t: tr, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith(
+    "en",
+  );
+  const dateLocale = isEn ? "en-US" : "ru-RU";
   const ws = useWorkspaceStore((s) => s.current);
   const me = useAuthStore((s) => s.user);
   const qc = useQueryClient();
   const nav = useNavigate();
+  const location = useLocation();
   const { token: t } = antdTheme.useToken();
+
+  const backToStoreUrl = `/apps/store${location.search}`;
 
   const pkgQ = useQuery({
     queryKey: ["app-pkg", id],
@@ -67,6 +126,7 @@ export function AppDetail() {
     queryKey: ["app-versions", id],
     queryFn: () => (id ? listVersions(id) : Promise.resolve([])),
     enabled: Boolean(id),
+    staleTime: 5 * 60_000,
   });
   const reviewsQ = useQuery({
     queryKey: ["app-reviews", id],
@@ -83,14 +143,8 @@ export function AppDetail() {
   const myReview = reviewsQ.data?.find((r) => r.user_id === me?.id);
   const [draftRating, setDraftRating] = useState(0);
   const [draftText, setDraftText] = useState("");
-  // Whether the review form is visible. Hidden by default when the
-  // user already has a review (we show the rendered review + "edit"
-  // button instead). Shown when there's no review, or when the user
-  // explicitly clicked "Edit".
   const [editing, setEditing] = useState(false);
 
-  // When the user clicks "Edit", seed the form with their existing
-  // review. When they click "Cancel" or submit, reset back to clean.
   const startEdit = () => {
     if (myReview) {
       setDraftRating(myReview.rating);
@@ -110,92 +164,143 @@ export function AppDetail() {
       return installApp(ws.id, { app_package_id: id });
     },
     onSuccess: () => {
-      notify.success("Приложение установлено");
+      notify.success(tr("appsStore.installedToast"));
       qc.invalidateQueries({ queryKey: ["ws-apps"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? tr("appsStore.installFailed");
+      notify.error(detail);
+    },
   });
 
   const reviewM = useMutation({
     mutationFn: () => {
       if (!id) return Promise.reject();
-      return upsertReview(id, { rating: draftRating, text: draftText || undefined });
+      return upsertReview(id, {
+        rating: draftRating,
+        text: draftText || undefined,
+      });
     },
     onSuccess: () => {
-      notify.success("Отзыв сохранён");
+      notify.success(tr("appDetail.reviewSaved"));
       setDraftRating(0);
       setDraftText("");
       setEditing(false);
       qc.invalidateQueries({ queryKey: ["app-reviews", id] });
       qc.invalidateQueries({ queryKey: ["app-pkg", id] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? tr("appDetail.reviewSaveFailed");
+      notify.error(detail);
+    },
   });
 
   const delReviewM = useMutation({
     mutationFn: () => (id ? deleteReview(id) : Promise.reject()),
     onSuccess: () => {
-      // After deletion the user can post a new one → surface the
-      // form again so they don't have to hunt for it.
+      notify.success(tr("appDetail.reviewDeleted"));
       setEditing(true);
       setDraftRating(0);
       setDraftText("");
       qc.invalidateQueries({ queryKey: ["app-reviews", id] });
       qc.invalidateQueries({ queryKey: ["app-pkg", id] });
     },
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? tr("appDetail.reviewDeleteFailed");
+      notify.error(detail);
+    },
   });
 
-  // Category labels from the admin-editable reference dictionary.
-  // NOTE: this hook *must* sit above the early-return below — React's
-  // rules of hooks require the same hook order on every render. We
-  // previously put it after the ``if (!pkgQ.data) return null`` guard,
-  // which caused React error #310 on the first pass (the first render
-  // returned null before this hook got a chance to register).
-  const categoriesQ = useQuery({
-    queryKey: ["ref", "app-categories", "active"],
-    queryFn: () => listRef("app-categories", { active_only: "true" }),
-    staleTime: 5 * 60 * 1000,
-  });
+  const categoriesDict = useSystemDict("app-categories");
+  const appStatusesDict = useSystemDict("app-statuses");
+  const tagColorProps = useTagColorProps();
+  const [coverFailed, setCoverFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
 
-  if (!pkgQ.data) return null;
+  if (pkgQ.isLoading) {
+    return (
+      <Card>
+        <Skeleton
+          active
+          avatar={{ shape: "square", size: 80 }}
+          paragraph={{ rows: 6 }}
+        />
+      </Card>
+    );
+  }
+  if (pkgQ.isError || !pkgQ.data) {
+    const status = (pkgQ.error as { response?: { status?: number } })?.response
+      ?.status;
+    if (status && status >= 500) {
+      return (
+        <>
+          <PageHeader
+            backTo={backToStoreUrl}
+            backLabel={tr("appDetail.backToStore")}
+            title={tr("appsStore.title")}
+          />
+          <QueryErrorAlert
+            error={pkgQ.error}
+            onRetry={() => pkgQ.refetch()}
+          />
+        </>
+      );
+    }
+    return (
+      <Result
+        status="404"
+        title={tr("appDetail.notFoundTitle")}
+        subTitle={tr("appDetail.notFoundSub")}
+        extra={
+          <Button type="primary" onClick={() => nav(backToStoreUrl)}>
+            {tr("appDetail.toStoreBtn")}
+          </Button>
+        }
+      />
+    );
+  }
+
   const pkg = pkgQ.data;
   const coverUrl = bundleAssetUrl(pkg.cover_path);
+  const logoUrl = bundleAssetUrl(pkg.logo_path);
 
-  // Russian labels for statuses — keep them in one place so we don't
-  // accidentally leak English tokens like "approved" into the UI.
-  const STATUS_RU: Record<string, string> = {
-    draft: "Черновик",
-    pending: "На модерации",
-    approved: "Опубликовано",
-    rejected: "Отклонено",
+  const STATUS_COLOR: Record<string, string> = {
+    draft: "default",
+    pending: "blue",
+    approved: "green",
+    rejected: "red",
   };
-  const CATEGORY_RU: Record<string, string> = Object.fromEntries(
-    (categoriesQ.data ?? []).map((c) => [c.code, c.name]),
-  );
-  const ruDate = (iso: string) =>
-    new Date(iso).toLocaleDateString("ru-RU"); // → ДД.ММ.ГГГГ
 
-  // Russian noun declension for counts (5, 6, …, 20 → plural-genitive;
-  // 2-4 → plural-nominative; 1 (except 11) → singular). Skipping a
-  // proper Intl.PluralRules dance because we only need a couple of
-  // nouns on this page.
-  const plural = (n: number, forms: [string, string, string]) => {
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    if (mod100 >= 11 && mod100 <= 14) return forms[2];
-    if (mod10 === 1) return forms[0];
-    if (mod10 >= 2 && mod10 <= 4) return forms[1];
-    return forms[2];
-  };
-  const reviewsWord = (n: number) => plural(n, ["отзыв", "отзыва", "отзывов"]);
-  const installsWord = (n: number) => plural(n, ["установка", "установки", "установок"]);
+  const statusRef = appStatusesDict.byCode.get(pkg.approval_status);
+  const categoryRef = categoriesDict.byCode.get(pkg.category);
+  const formatShortDate = (iso: string) =>
+    new Date(iso).toLocaleDateString(dateLocale);
+
+  const categoryName =
+    isEn && i18n.exists(`appsStore.categories.${pkg.category}`)
+      ? tr(`appsStore.categories.${pkg.category}`)
+      : categoryRef?.name ??
+        tr(`appsStore.categories.${pkg.category}`, {
+          defaultValue: pkg.category,
+        });
+
+  const statusLabel = isEn
+    ? tr(`appDetail.statuses.${pkg.approval_status}`, {
+        defaultValue: statusRef?.name ?? pkg.approval_status,
+      })
+    : statusRef?.name ??
+      tr(`appDetail.statuses.${pkg.approval_status}`, {
+        defaultValue: pkg.approval_status,
+      });
 
   return (
     <>
-      {/* Local markdown typography — compact, matches Ant Design's rhythm.
-          Only affects .markdown-body so it doesn't leak into forms/tables. */}
-      {/* Markdown typography — всё, что касается цветов, идёт из
-          активной темы AntD, чтобы читалось и в светлой, и в тёмной. */}
       <style>{`
         .markdown-body { color: ${t.colorText}; }
         .markdown-body h1, .markdown-body h2, .markdown-body h3 {
@@ -220,334 +325,533 @@ export function AppDetail() {
           color: ${t.colorTextSecondary}; margin: 6px 0;
         }
       `}</style>
-      <Button onClick={() => nav("/apps/store")} style={{ marginBottom: 16 }}>
-        ← К магазину
-      </Button>
 
-      <Row gutter={24}>
+      <PageHeader
+        backTo={backToStoreUrl}
+        backLabel={tr("appDetail.backToStore")}
+        title={pkg.name}
+      />
+
+      <Row gutter={[24, 16]}>
         <Col xs={24} lg={16}>
           <Card styles={{ body: { padding: 0 } }}>
-            {/* Wide hero banner (optional). Bundled as cover.{png,jpg,jpeg,webp}. */}
             {coverUrl && (
               <div
                 style={{
                   width: "100%",
                   height: 180,
-                  background: `url(${coverUrl}) center / cover no-repeat`,
-                  borderRadius: "8px 8px 0 0",
-                }}
-              />
-            )}
-            <div style={{ padding: 24 }}>
-            <Space align="start" size={24} style={{ width: "100%" }}>
-              <Avatar
-                shape="square"
-                size={96}
-                src={bundleAssetUrl(pkg.logo_path) ?? undefined}
-                icon={<AppstoreAddOutlined />}
-                style={{
-                  background: t.colorFillQuaternary,
-                  color: t.colorTextTertiary,
-                  marginTop: coverUrl ? -48 : 0,
-                  // Theme-aware border so the "notch" around the logo
-                  // works on both light and dark cards.
-                  border: coverUrl ? `4px solid ${t.colorBgContainer}` : undefined,
-                  boxShadow: coverUrl ? t.boxShadowTertiary : undefined,
-                }}
-              />
-              <div style={{ flex: 1 }}>
-                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
-                  {pkg.name}
-                </Typography.Title>
-                <Typography.Text type="secondary">
-                  {pkg.author || "—"} · v{pkg.latest_version} · {pkg.install_count}{" "}
-                  {installsWord(pkg.install_count)}
-                </Typography.Text>
-                {/* Average rating — visible right under the title with stars,
-                    not just as a tag. Shows "—" when there are no reviews so
-                    the slot doesn't jump when the first review comes in. */}
-                <div style={{ marginTop: 6 }}>
-                  <Space size={8}>
-                    <Rate
-                      disabled
-                      allowHalf
-                      value={pkg.avg_rating ?? 0}
-                      style={{ fontSize: 14 }}
-                    />
-                    {pkg.review_count > 0 ? (
-                      <Typography.Text strong>
-                        {pkg.avg_rating?.toFixed(1)}
-                      </Typography.Text>
-                    ) : (
-                      <Typography.Text type="secondary">—</Typography.Text>
-                    )}
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {pkg.review_count > 0
-                        ? `(${pkg.review_count} ${reviewsWord(pkg.review_count)})`
-                        : "нет отзывов"}
-                    </Typography.Text>
-                  </Space>
-                </div>
-                <div style={{ marginTop: 8 }}>
-                  {!pkg.is_public && (
-                    <Tag color="gold" icon={<LockOutlined />}>
-                      Приватное
-                    </Tag>
-                  )}
-                  <Tag>{CATEGORY_RU[pkg.category] ?? pkg.category}</Tag>
-                </div>
-                <div style={{ marginTop: 16 }}>
-                  {installed ? (
-                    <Tag icon={<CheckCircleOutlined />} color="green">
-                      Установлено в этом пространстве
-                    </Tag>
-                  ) : (
-                    <Button
-                      type="primary"
-                      icon={<DownloadOutlined />}
-                      loading={installM.isPending}
-                      onClick={() => installM.mutate()}
-                      disabled={!ws}
-                    >
-                      Установить в «{ws?.name ?? "?"}»
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </Space>
-
-            <Divider />
-
-            {/* Screenshots gallery — uses the latest version's manifest */}
-            {pkg.latest_version && (versionsQ.data?.[0]?.manifest?.screenshots ?? []).length > 0 && (
-              <>
-                <Typography.Title level={5}>Скриншоты</Typography.Title>
-                <Image.PreviewGroup>
-                  <Space wrap>
-                    {(versionsQ.data![0].manifest.screenshots ?? []).map((s) => (
-                      <Image
-                        key={s.path}
-                        width={160}
-                        height={120}
-                        style={{ objectFit: "cover", borderRadius: 6 }}
-                        src={bundleFileUrl(pkg.code, versionsQ.data![0].version, s.path)}
-                        alt={s.caption ?? s.path}
-                      />
-                    ))}
-                  </Space>
-                </Image.PreviewGroup>
-                <Divider />
-              </>
-            )}
-
-            <Typography.Title level={5}>Описание</Typography.Title>
-            <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>
-              {pkg.description || "Описание отсутствует"}
-            </Typography.Paragraph>
-
-            <Divider />
-
-            <Typography.Title level={5}>Отзывы</Typography.Title>
-
-            {/* Three states for the user's own review:
-                1) Have a review, not editing → render it with Edit/Delete
-                2) Editing an existing review → form pre-filled, Save + Cancel
-                3) No review (or just deleted one) → blank form to publish */}
-            {myReview && !editing ? (
-              <div
-                style={{
-                  marginBottom: 16,
-                  padding: "12px 14px",
-                  background: t.colorFillQuaternary,
-                  borderRadius: 8,
-                  border: `1px solid ${t.colorBorderSecondary}`,
+                  borderRadius: `${t.borderRadiusLG}px ${t.borderRadiusLG}px 0 0`,
+                  overflow: "hidden",
+                  background: `linear-gradient(135deg, color-mix(in srgb, ${t.colorPrimary} 15%, transparent) 0%, rgba(114, 46, 209, 0.18) 55%, rgba(19, 194, 194, 0.15) 100%)`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
-                <Space align="center" style={{ justifyContent: "space-between", width: "100%" }}>
-                  <div>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      Ваш отзыв
-                    </Typography.Text>
-                    <div style={{ margin: "2px 0 4px" }}>
-                      <Rate disabled value={myReview.rating} style={{ fontSize: 14 }} />
-                    </div>
-                    {myReview.text && (
-                      <Typography.Paragraph style={{ margin: 0, whiteSpace: "pre-wrap" }}>
-                        {myReview.text}
-                      </Typography.Paragraph>
-                    )}
-                  </div>
-                  <Space size={0}>
-                    <Tooltip title="Редактировать">
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<EditOutlined />}
-                        onClick={startEdit}
-                      />
-                    </Tooltip>
-                    <Tooltip title="Удалить отзыв">
-                      <Button
-                        size="small"
-                        type="text"
-                        danger
-                        icon={<DeleteOutlined />}
-                        loading={delReviewM.isPending}
-                        onClick={() => delReviewM.mutate()}
-                      />
-                    </Tooltip>
-                  </Space>
-                </Space>
-              </div>
-            ) : (
-              <div style={{ marginBottom: 16 }}>
-                <Space direction="vertical" style={{ width: "100%" }}>
-                  <Space>
-                    <span>Ваша оценка:</span>
-                    <Rate value={draftRating} onChange={setDraftRating} />
-                  </Space>
-                  <Input.TextArea
-                    rows={3}
-                    placeholder="Напишите пару слов об опыте использования…"
-                    value={draftText}
-                    onChange={(e) => setDraftText(e.target.value)}
+                {!coverFailed ? (
+                  <img
+                    src={coverUrl}
+                    alt={pkg.name}
+                    onError={() => setCoverFailed(true)}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      display: "block",
+                    }}
                   />
-                  <Space>
-                    <Button
-                      type="primary"
-                      size="small"
-                      disabled={!draftRating}
-                      loading={reviewM.isPending}
-                      onClick={() => reviewM.mutate()}
-                    >
-                      {myReview ? "Сохранить изменения" : "Опубликовать отзыв"}
-                    </Button>
-                    {editing && (
-                      <Button size="small" onClick={cancelEdit}>
-                        Отмена
-                      </Button>
-                    )}
-                  </Space>
-                </Space>
+                ) : (
+                  <AppstoreAddOutlined
+                    style={{
+                      fontSize: 44,
+                      color: t.colorPrimary,
+                      opacity: 0.8,
+                    }}
+                  />
+                )}
               </div>
             )}
-
-            {(() => {
-              // Hide the current user's own review from the public list
-              // — we already show it (editable) in the box above.
-              const others = (reviewsQ.data ?? []).filter((r) => r.user_id !== me?.id);
-              if (others.length === 0) {
-                return <Empty description="Отзывов от других пока нет" image={Empty.PRESENTED_IMAGE_SIMPLE} />;
-              }
-              return (
-                <List
-                  dataSource={others}
-                  renderItem={(r) => (
-                  <List.Item>
-                    <List.Item.Meta
-                      avatar={<StarOutlined />}
-                      title={
-                        <Space>
-                          <span>{r.user_email}</span>
-                          <Rate disabled value={r.rating} style={{ fontSize: 12 }} />
-                        </Space>
-                      }
-                      description={
-                        <>
-                          {r.text && <div>{r.text}</div>}
-                          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                            {new Date(r.created_at).toLocaleString("ru-RU")}
-                          </Typography.Text>
-                        </>
-                      }
-                    />
-                  </List.Item>
+            <div style={{ padding: 24 }}>
+              <Space align="start" size={24} style={{ width: "100%" }} wrap>
+                {logoUrl && !logoFailed ? (
+                  <Avatar
+                    shape="square"
+                    size={96}
+                    src={logoUrl}
+                    onError={() => {
+                      setLogoFailed(true);
+                      return false;
+                    }}
+                    icon={<AppstoreAddOutlined />}
+                    style={{
+                      background: t.colorFillQuaternary,
+                      color: t.colorTextSecondary,
+                      marginTop: coverUrl ? -48 : 0,
+                      border: coverUrl
+                        ? `4px solid ${t.colorBgContainer}`
+                        : undefined,
+                      boxShadow: coverUrl ? t.boxShadowTertiary : undefined,
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : (
+                  <Avatar
+                    shape="square"
+                    size={96}
+                    style={{
+                      background: `linear-gradient(135deg, ${t.colorPrimary} 0%, #722ed1 100%)`,
+                      color: "#fff",
+                      fontWeight: 700,
+                      fontSize: 38,
+                      marginTop: coverUrl ? -48 : 0,
+                      border: coverUrl
+                        ? `4px solid ${t.colorBgContainer}`
+                        : undefined,
+                      boxShadow: coverUrl ? t.boxShadowTertiary : undefined,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {(pkg.name || "A").trim().charAt(0).toUpperCase()}
+                  </Avatar>
                 )}
-                />
-              );
-            })()}
+                <div style={{ flex: 1, minWidth: 220 }}>
+                  <Typography.Title
+                    level={4}
+                    style={{ marginTop: 0, marginBottom: 4 }}
+                  >
+                    {pkg.name}
+                  </Typography.Title>
+                  <Typography.Text type="secondary">
+                    {pkg.author || "—"} · v{pkg.latest_version ?? "—"} ·{" "}
+                    {tr("appDetail.installsCount", { count: pkg.install_count })}
+                  </Typography.Text>
+                  <div style={{ marginTop: 6 }}>
+                    <Space size={8}>
+                      <Rate
+                        disabled
+                        allowHalf
+                        value={pkg.avg_rating ?? 0}
+                        style={{ fontSize: 14 }}
+                      />
+                      {pkg.review_count > 0 ? (
+                        <Typography.Text strong>
+                          {pkg.avg_rating?.toFixed(1)}
+                        </Typography.Text>
+                      ) : (
+                        <Typography.Text type="secondary">—</Typography.Text>
+                      )}
+                      <Typography.Text
+                        type="secondary"
+                        style={{ fontSize: 12 }}
+                      >
+                        {pkg.review_count > 0
+                          ? `(${tr("appDetail.reviewsCount", { count: pkg.review_count })})`
+                          : tr("appDetail.noReviews")}
+                      </Typography.Text>
+                    </Space>
+                  </div>
+                  <div style={{ marginTop: 8 }}>
+                    <Space size={6} wrap>
+                      {!pkg.is_public && (
+                        <Tag
+                          {...tagColorProps("gold", { marginRight: 0 })}
+                          icon={<LockOutlined />}
+                        >
+                          {tr("appDetail.privateTag")}
+                        </Tag>
+                      )}
+                      <Tag
+                        icon={renderCategoryIcon(
+                          pkg.category,
+                          categoryRef?.icon,
+                        )}
+                        {...tagColorProps(categoryRef?.color, {
+                          marginRight: 0,
+                        })}
+                      >
+                        {categoryName}
+                      </Tag>
+                    </Space>
+                  </div>
+                  <div style={{ marginTop: 16 }}>
+                    {installed ? (
+                      <Tag
+                        icon={<CheckCircleOutlined />}
+                        {...tagColorProps("green", { marginRight: 0 })}
+                      >
+                        {tr("appDetail.installedInWorkspace")}
+                      </Tag>
+                    ) : (
+                      <Button
+                        type="primary"
+                        icon={<DownloadOutlined />}
+                        loading={installM.isPending}
+                        onClick={() => installM.mutate()}
+                        disabled={!ws}
+                      >
+                        {ws
+                          ? tr("appDetail.installInWorkspace", {
+                              name: ws.name,
+                            })
+                          : tr("appDetail.installNoWorkspace")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </Space>
+
+              <Divider />
+
+              {/* Screenshots gallery */}
+              {pkg.latest_version &&
+                (versionsQ.data?.[0]?.manifest?.screenshots ?? []).length >
+                  0 && (
+                  <>
+                    <Typography.Title level={5}>
+                      {tr("appDetail.screenshotsTitle")}
+                    </Typography.Title>
+                    <Image.PreviewGroup>
+                      <Space wrap>
+                        {(versionsQ.data![0].manifest.screenshots ?? []).map(
+                          (s) => (
+                            <Image
+                              key={s.path}
+                              width={160}
+                              height={120}
+                              style={{ objectFit: "cover", borderRadius: 6 }}
+                              src={bundleFileUrl(
+                                pkg.code,
+                                versionsQ.data![0].version,
+                                s.path,
+                              )}
+                              alt={s.caption ?? s.path}
+                            />
+                          ),
+                        )}
+                      </Space>
+                    </Image.PreviewGroup>
+                    <Divider />
+                  </>
+                )}
+
+              <Typography.Title level={5}>
+                {tr("appDetail.descriptionTitle")}
+              </Typography.Title>
+              <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>
+                {pkg.description || tr("appDetail.noDescription")}
+              </Typography.Paragraph>
+
+              <Divider />
+
+              <Typography.Title level={5}>
+                {tr("appDetail.reviewsTitle")}
+              </Typography.Title>
+
+              <QueryErrorAlert
+                error={reviewsQ.error}
+                onRetry={() => reviewsQ.refetch()}
+              />
+
+              {myReview && !editing ? (
+                <div
+                  style={{
+                    marginBottom: 16,
+                    padding: "12px 14px",
+                    background: t.colorFillQuaternary,
+                    borderRadius: t.borderRadiusLG,
+                    border: `1px solid ${t.colorBorderSecondary}`,
+                  }}
+                >
+                  <Space
+                    align="start"
+                    style={{ justifyContent: "space-between", width: "100%" }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <Typography.Text
+                        type="secondary"
+                        style={{ fontSize: 12 }}
+                      >
+                        {tr("appDetail.yourReview")}
+                      </Typography.Text>
+                      <div style={{ margin: "2px 0 4px" }}>
+                        <Rate
+                          disabled
+                          value={myReview.rating}
+                          style={{ fontSize: 14 }}
+                        />
+                      </div>
+                      {myReview.text && (
+                        <Typography.Paragraph
+                          style={{ margin: 0, whiteSpace: "pre-wrap" }}
+                        >
+                          {myReview.text}
+                        </Typography.Paragraph>
+                      )}
+                    </div>
+                    <Space size={2}>
+                      <Tooltip title={tr("appDetail.editReview")}>
+                        <Button
+                          size="small"
+                          type="text"
+                          icon={<EditOutlined />}
+                          aria-label={tr("appDetail.editReview")}
+                          style={{ minWidth: 28, minHeight: 28 }}
+                          onClick={startEdit}
+                        />
+                      </Tooltip>
+                      <Popconfirm
+                        title={tr("appDetail.deleteReviewConfirm")}
+                        okText={tr("common.delete")}
+                        cancelText={tr("common.cancel")}
+                        okButtonProps={{ danger: true }}
+                        onConfirm={() => delReviewM.mutateAsync()}
+                      >
+                        <Tooltip title={tr("appDetail.deleteReview")}>
+                          <Button
+                            size="small"
+                            type="text"
+                            danger
+                            icon={<DeleteOutlined />}
+                            loading={delReviewM.isPending}
+                            aria-label={tr("appDetail.deleteReview")}
+                            style={{ minWidth: 28, minHeight: 28 }}
+                          />
+                        </Tooltip>
+                      </Popconfirm>
+                    </Space>
+                  </Space>
+                </div>
+              ) : (
+                <div style={{ marginBottom: 16 }}>
+                  <Space orientation="vertical" style={{ width: "100%" }}>
+                    <Space>
+                      <span>{tr("appDetail.yourRating")}</span>
+                      <Rate value={draftRating} onChange={setDraftRating} />
+                    </Space>
+                    <Input.TextArea
+                      rows={3}
+                      placeholder={tr("appDetail.reviewPlaceholder")}
+                      aria-label={tr("appDetail.reviewsTitle")}
+                      value={draftText}
+                      onChange={(e) => setDraftText(e.target.value)}
+                    />
+                    <Space>
+                      <Button
+                        type="primary"
+                        size="small"
+                        disabled={!draftRating}
+                        loading={reviewM.isPending}
+                        onClick={() => reviewM.mutate()}
+                      >
+                        {myReview
+                          ? tr("appDetail.saveReviewChanges")
+                          : tr("appDetail.publishReview")}
+                      </Button>
+                      {editing && (
+                        <Button size="small" onClick={cancelEdit}>
+                          {tr("common.cancel")}
+                        </Button>
+                      )}
+                    </Space>
+                  </Space>
+                </div>
+              )}
+
+              {(() => {
+                if (reviewsQ.isLoading) {
+                  return <Skeleton active paragraph={{ rows: 2 }} />;
+                }
+                const others = (reviewsQ.data ?? []).filter(
+                  (r) => r.user_id !== me?.id,
+                );
+                if (others.length === 0) {
+                  return (
+                    <EmptyState
+                      compact
+                      icon={<StarOutlined />}
+                      title={tr("appDetail.noOtherReviews")}
+                    />
+                  );
+                }
+                return (
+                  <div role="list" aria-label={tr("appDetail.reviewsTitle")}>
+                    {others.map((r, idx) => (
+                      <div
+                        key={r.id}
+                        role="listitem"
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: 12,
+                          padding: "12px 0",
+                          borderTop:
+                            idx === 0
+                              ? `1px solid ${t.colorBorderSecondary}`
+                              : undefined,
+                          borderBottom: `1px solid ${t.colorBorderSecondary}`,
+                        }}
+                      >
+                        <Avatar
+                          size={32}
+                          icon={<StarOutlined />}
+                          style={{
+                            background: t.colorFillTertiary,
+                            color: t.colorTextSecondary,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <Space size={8} wrap>
+                            <Typography.Text strong>
+                              {r.user_email}
+                            </Typography.Text>
+                            <Rate
+                              disabled
+                              value={r.rating}
+                              style={{ fontSize: 12 }}
+                            />
+                          </Space>
+                          {r.text && (
+                            <div
+                              style={{
+                                marginTop: 4,
+                                fontSize: 13,
+                                color: t.colorText,
+                                whiteSpace: "pre-wrap",
+                              }}
+                            >
+                              {r.text}
+                            </div>
+                          )}
+                          <Typography.Text
+                            type="secondary"
+                            style={{
+                              fontSize: 11,
+                              display: "block",
+                              marginTop: 4,
+                            }}
+                          >
+                            {new Date(r.created_at).toLocaleString(dateLocale)}
+                          </Typography.Text>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </Card>
         </Col>
 
         <Col xs={24} lg={8}>
-          <Card title="Информация" size="small">
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="Код">
-                <Typography.Text code>{pkg.code}</Typography.Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="Статус">
-                <Tag
-                  color={
-                    pkg.approval_status === "approved"
-                      ? "green"
-                      : pkg.approval_status === "pending"
-                      ? "blue"
-                      : pkg.approval_status === "rejected"
-                      ? "red"
-                      : "default"
-                  }
-                >
-                  {STATUS_RU[pkg.approval_status] ?? pkg.approval_status}
-                </Tag>
-              </Descriptions.Item>
-              <Descriptions.Item label="Создано">
-                {ruDate(pkg.created_at)}
-              </Descriptions.Item>
-            </Descriptions>
+          <Card title={tr("appDetail.infoCardTitle")} size="small">
+            <Descriptions
+              column={1}
+              size="small"
+              items={[
+                {
+                  key: "code",
+                  label: tr("appDetail.codeLabel"),
+                  children: <Typography.Text code>{pkg.code}</Typography.Text>,
+                },
+                {
+                  key: "status",
+                  label: tr("appDetail.statusLabel"),
+                  children: (
+                    <Tag
+                      {...tagColorProps(
+                        statusRef?.color ??
+                          STATUS_COLOR[pkg.approval_status] ??
+                          "default",
+                        { marginRight: 0 },
+                      )}
+                    >
+                      {statusLabel}
+                    </Tag>
+                  ),
+                },
+                {
+                  key: "created_at",
+                  label: tr("appDetail.createdLabel"),
+                  children: formatShortDate(pkg.created_at),
+                },
+              ]}
+            />
           </Card>
 
-          <Card title={`Что нового (${versionsQ.data?.length ?? 0})`} size="small" style={{ marginTop: 16 }}>
-            {(versionsQ.data?.length ?? 0) === 0 ? (
-              <Empty description="Нет версий" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          <Card
+            title={tr("appDetail.whatsNewTitle", {
+              count: versionsQ.data?.length ?? 0,
+            })}
+            size="small"
+            style={{ marginTop: 16 }}
+          >
+            {versionsQ.isLoading ? (
+              <Skeleton active paragraph={{ rows: 2 }} />
+            ) : versionsQ.isError ? (
+              <QueryErrorAlert
+                error={versionsQ.error}
+                onRetry={() => versionsQ.refetch()}
+              />
+            ) : (versionsQ.data?.length ?? 0) === 0 ? (
+              <EmptyState
+                compact
+                icon={<AppstoreOutlined />}
+                title={tr("appDetail.noVersions")}
+              />
             ) : (
-              // Versions are returned newest-first; we open the first (latest)
-              // panel by default — most users only care about the new stuff.
-              // Prior releases fold up but stay accessible one click away.
               <Collapse
                 size="small"
                 accordion={false}
                 defaultActiveKey={[versionsQ.data![0]!.id]}
                 items={versionsQ.data!.map((v, idx) => {
-                  // Colour coding:
-                  //   • latest published (index 0) → green (green)
-                  //   • deprecated → red (deprecated / "не поддерживается")
-                  //   • everything else → default (passive history)
                   const isLatest = idx === 0 && !v.is_deprecated;
                   const tagColor: string = v.is_deprecated
                     ? "red"
                     : isLatest
-                    ? "green"
-                    : "default";
+                      ? "green"
+                      : "default";
                   return {
                     key: v.id,
                     label: (
-                      <Space>
-                        <Tag color={tagColor}>v{v.version}</Tag>
+                      <Space wrap size={4}>
+                        <Tag {...tagColorProps(tagColor, { marginRight: 0 })}>
+                          v{v.version}
+                        </Tag>
                         {isLatest && (
-                          <Tag color="green" style={{ fontSize: 10 }}>
-                            актуальная
+                          <Tag
+                            {...tagColorProps("green", {
+                              fontSize: 10,
+                              marginRight: 0,
+                            })}
+                          >
+                            {tr("appDetail.latestVersionTag")}
                           </Tag>
                         )}
-                        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                          {ruDate(v.created_at)}
+                        <Typography.Text
+                          type="secondary"
+                          style={{ fontSize: 11 }}
+                        >
+                          {formatShortDate(v.created_at)}
                         </Typography.Text>
-                        {v.is_deprecated && <Tag color="red">не поддерживается</Tag>}
+                        {v.is_deprecated && (
+                          <Tag {...tagColorProps("red", { marginRight: 0 })}>
+                            {tr("appDetail.deprecatedTag")}
+                          </Tag>
+                        )}
                       </Space>
                     ),
                     children: v.changelog ? (
-                    // Color now comes from the ``.markdown-body`` CSS
-                    // above (which is themed), no inline override.
-                    <div className="markdown-body" style={{ fontSize: 13 }}>
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {v.changelog}
-                      </ReactMarkdown>
-                    </div>
-                  ) : (
-                    <Typography.Text type="secondary" italic>
-                      без описания
-                    </Typography.Text>
-                  ),
+                      <div className="markdown-body" style={{ fontSize: 13 }}>
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {v.changelog}
+                        </ReactMarkdown>
+                      </div>
+                    ) : (
+                      <Typography.Text type="secondary" italic>
+                        {tr("appDetail.noChangelog")}
+                      </Typography.Text>
+                    ),
                   };
                 })}
               />
@@ -557,7 +861,7 @@ export function AppDetail() {
           {pkg.approval_status === "rejected" && pkg.rejection_reason && (
             <Alert
               type="error"
-              message="Приложение отклонено"
+              title={tr("appDetail.rejectedTitle")}
               description={pkg.rejection_reason}
               showIcon
               style={{ marginTop: 16 }}

@@ -1,27 +1,29 @@
 // PER-194: per-role LLM model assignment page.
-//
-// One row per ModuleRole; the picker lists either:
-//   * models that declare ``supported_roles`` including this row's role, OR
-//   * models with empty ``supported_roles`` (legacy / general-purpose).
-// Disabled models are excluded — the backend would reject them anyway,
-// but filtering client-side keeps the dropdown clean.
-//
-// Russian human-readable labels live in ``ROLE_LABELS`` rather than
-// going through i18n: 11 strings, only used here, and reading the
-// canonical English enum next to its localised description is
-// actually useful to operators who'll see the same name in worker
-// logs and Sentry tags.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Select, Space, Table, Tag, Typography } from "antd";
+import {
+  Alert,
+  Card,
+  Select,
+  Skeleton,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
 import type { ColumnsType } from "antd/es/table";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { listAllModels } from "@/api/models";
 import {
   listModuleAssignments,
   setModuleAssignment,
 } from "@/api/moduleAssignments";
-import { listAllModels } from "@/api/models";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { useAuthStore } from "@/store/auth";
 import type {
   LLMModelAdmin,
@@ -29,54 +31,9 @@ import type {
   ModuleRole,
 } from "@/types";
 import { ALL_MODULE_ROLES } from "@/types";
+import { formatBytes } from "@/utils/dictFormat";
 import { notify } from "@/utils/notify";
-
-const ROLE_LABELS: Record<ModuleRole, { ru: string; hint: string }> = {
-  SCREEN_PARSER: {
-    ru: "Парсер экрана",
-    hint: "Превращает скриншот в список элементов (OmniParser-v2).",
-  },
-  DYNAMIC_PERCEIVER: {
-    ru: "Дельта-детектор",
-    hint: "Сравнивает экран до/после действия (SigLIP2 cosine).",
-  },
-  CONTEXT_IDENTIFIER: {
-    ru: "Классификатор контекста",
-    hint: "Zero-shot ярлык для текущего экрана (DeBERTa-v3).",
-  },
-  PLANNER: {
-    ru: "Планировщик",
-    hint: "Главный мозг — решает что делать дальше (GUI-Owl).",
-  },
-  GROUNDER: {
-    ru: "Граундер",
-    hint: "Находит координаты по описанию («кнопка Вперёд»). UI-TARS.",
-  },
-  GROUNDING_VERIFIER: {
-    ru: "Верификатор",
-    hint: "Logprobs-калибровка уверенности планировщика (модель опциональна).",
-  },
-  MEMORY: {
-    ru: "Эпизодическая память",
-    hint: "Embeddings для retrieval похожих экранов (Qwen3-Embedding).",
-  },
-  REFLECTION: {
-    ru: "Рефлексия",
-    hint: "Анализ истории — мультиплексируется с Планировщиком.",
-  },
-  SAFETY_GUARD: {
-    ru: "Safety-фильтр",
-    hint: "Проверка действия перед dispatch'ем (Llama-Guard).",
-  },
-  REWARD_CRITIC: {
-    ru: "Critic",
-    hint: "Оценка trajectory — мультиплексируется с Планировщиком.",
-  },
-  AMBIGUITY_RESOLVER: {
-    ru: "Разрешитель неоднозначностей",
-    hint: "Раз на сценарий — выбирает canonical путь (Qwen3-4B-Instruct).",
-  },
-};
+import { useTagColorProps } from "@/utils/tagColor";
 
 /** True if ``model`` is eligible for ``role`` per backend rules:
  *  empty supported_roles = legacy/general-purpose (allowed
@@ -87,17 +44,15 @@ function isEligible(model: LLMModelAdmin, role: ModuleRole): boolean {
   return declared.includes(role);
 }
 
-function formatSize(bytes: number): string {
-  if (!bytes) return "—";
-  const gb = bytes / 1_000_000_000;
-  return `${gb.toFixed(1)} GB`;
-}
-
 export function AdminModuleAssignments() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
-  const perms = useAuthStore((s) => s.user?.permissions ?? []);
-  const canEdit = perms.includes("models.edit");
+  const tagColorProps = useTagColorProps();
+  const me = useAuthStore((s) => s.user);
+  const perms = me?.permissions ?? [];
+  const canEdit = Boolean(
+    me?.is_superuser || (me?.permissions ? perms.includes("models.edit") : me?.role === "admin"),
+  );
 
   const assignmentsQ = useQuery({
     queryKey: ["module-assignments"],
@@ -109,76 +64,118 @@ export function AdminModuleAssignments() {
     staleTime: 60_000,
   });
 
+  const getRoleLabel = (role: string) =>
+    t(`moduleAssignments.roles.${role}.label`, { defaultValue: role });
+
+  const getRoleHint = (role: string) =>
+    t(`moduleAssignments.roles.${role}.hint`, { defaultValue: "" });
+
   const setAssignmentM = useMutation({
     mutationFn: (vars: { role: ModuleRole; llmModelId: string | null }) =>
       setModuleAssignment(vars.role, vars.llmModelId),
     onSuccess: (_data, vars) => {
+      const roleLabel = getRoleLabel(vars.role);
       notify.success(
         vars.llmModelId
-          ? `Назначено: ${ROLE_LABELS[vars.role].ru}`
-          : `Снято: ${ROLE_LABELS[vars.role].ru}`,
+          ? t("moduleAssignments.assignedToast", { role: roleLabel })
+          : t("moduleAssignments.unassignedToast", { role: roleLabel }),
       );
       queryClient.invalidateQueries({ queryKey: ["module-assignments"] });
     },
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? "Не удалось сохранить назначение";
+          ?.detail ?? t("moduleAssignments.saveFailedToast");
       notify.error(detail);
     },
   });
 
-  // Index assignments by role for the merge step below.
-  const byRole = new Map<ModuleRole, ModuleAssignment>();
-  for (const a of assignmentsQ.data ?? []) byRole.set(a.role, a);
+  const rows = useMemo(() => {
+    const incoming = assignmentsQ.data ?? [];
+    const byRole = new Map<string, ModuleAssignment>();
+    for (const a of incoming) byRole.set(a.role, a);
 
-  // Render rows in the canonical role order from types.ts, falling
-  // back to a placeholder row if the backend somehow skipped one
-  // (shouldn't happen — the migration seeds 11).
-  const rows = ALL_MODULE_ROLES.map((role) => byRole.get(role) ?? null).filter(
-    (a): a is ModuleAssignment => a !== null,
+    const ordered: ModuleAssignment[] = [];
+    const seen = new Set<string>();
+    for (const role of ALL_MODULE_ROLES) {
+      const found = byRole.get(role);
+      if (found) {
+        ordered.push(found);
+        seen.add(role);
+      }
+    }
+    for (const a of incoming) {
+      if (!seen.has(a.role)) {
+        ordered.push(a);
+        seen.add(a.role);
+      }
+    }
+    return ordered;
+  }, [assignmentsQ.data]);
+
+  const allModels = useMemo(
+    () => (modelsQ.data ?? []).filter((m) => m.is_active),
+    [modelsQ.data],
   );
 
-  const allModels = (modelsQ.data ?? []).filter((m) => m.is_active);
+  const handleRefresh = () => {
+    assignmentsQ.refetch();
+    modelsQ.refetch();
+  };
 
   const columns: ColumnsType<ModuleAssignment> = [
     {
-      title: "Роль",
+      title: t("moduleAssignments.columns.role"),
       key: "role",
-      width: 280,
-      render: (_, row) => (
-        <Space direction="vertical" size={0}>
-          <Typography.Text strong>
-            {ROLE_LABELS[row.role]?.ru ?? row.role}
-          </Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {row.role}
-          </Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {ROLE_LABELS[row.role]?.hint}
-          </Typography.Text>
-        </Space>
-      ),
+      width: 210,
+      render: (_, row) => {
+        const label = getRoleLabel(row.role);
+        const hint = getRoleHint(row.role);
+        return (
+          <Space orientation="vertical" size={2} style={{ maxWidth: "100%" }}>
+            <Tooltip title={t("moduleAssignments.roleSystemCode", { role: row.role })}>
+              <Typography.Text
+                strong
+                style={{ cursor: "help", wordBreak: "break-word" }}
+              >
+                {label}
+              </Typography.Text>
+            </Tooltip>
+            {hint && (
+              <Typography.Text
+                type="secondary"
+                style={{ fontSize: 12, lineHeight: 1.35, wordBreak: "break-word" }}
+              >
+                {hint}
+              </Typography.Text>
+            )}
+          </Space>
+        );
+      },
     },
     {
-      title: "Назначенная модель",
+      title: t("moduleAssignments.columns.assignment"),
       key: "assignment",
       render: (_, row) => {
         const eligible = allModels.filter((m) => isEligible(m, row.role));
         const options = eligible.map((m) => ({
           value: m.id,
-          label: `${m.name} · ${formatSize(m.size_bytes)} · ${m.quantization}`,
+          label: `${m.name} · ${formatBytes(m.size_bytes, i18n.language)} · ${m.quantization}`,
         }));
+        const roleLabel = getRoleLabel(row.role);
         return (
           <Select
-            style={{ width: "100%", maxWidth: 480 }}
-            placeholder="— Не назначено —"
+            style={{ width: "100%", maxWidth: 440 }}
+            placeholder={t("moduleAssignments.unassignedPlaceholder")}
+            aria-label={t("moduleAssignments.selectModelAria", { role: roleLabel })}
             allowClear
             disabled={!canEdit || setAssignmentM.isPending}
+            loading={
+              setAssignmentM.isPending && setAssignmentM.variables?.role === row.role
+            }
             value={row.llm_model_id ?? undefined}
             options={options}
-            showSearch
-            optionFilterProp="label"
+            showSearch={{ optionFilterProp: "label" }}
             onChange={(value: string | undefined) =>
               setAssignmentM.mutate({
                 role: row.role,
@@ -187,7 +184,7 @@ export function AdminModuleAssignments() {
             }
             notFoundContent={
               eligible.length === 0
-                ? "Нет подходящих моделей. Загрузите модель с supported_roles включающим эту роль."
+                ? t("moduleAssignments.noEligibleModels")
                 : undefined
             }
           />
@@ -195,57 +192,81 @@ export function AdminModuleAssignments() {
       },
     },
     {
-      title: "Поддержка",
+      title: t("moduleAssignments.columns.traits"),
       key: "support",
-      width: 220,
+      width: 170,
       render: (_, row) => {
         const m = row.llm_model;
         if (!m) return <Typography.Text type="secondary">—</Typography.Text>;
         return (
-          <Space size={4} wrap>
-            {m.supports_vision && <Tag color="purple">vision</Tag>}
-            <Tag>{m.family}</Tag>
-            {(m.supported_roles ?? []).length === 0 && (
-              <Tag color="default">general-purpose</Tag>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, maxWidth: "100%" }}>
+            {m.supports_vision && (
+              <Tag {...tagColorProps("purple", { margin: 0 })}>
+                {t("moduleAssignments.tagVision")}
+              </Tag>
             )}
-          </Space>
+            <Tag style={{ margin: 0 }}>{m.family}</Tag>
+            {(m.supported_roles ?? []).length === 0 && (
+              <Tag style={{ margin: 0 }}>
+                {t("moduleAssignments.tagUniversal")}
+              </Tag>
+            )}
+          </div>
         );
       },
     },
   ];
 
+  const isLoading = assignmentsQ.isLoading || modelsQ.isLoading;
+
   return (
-    <>
-      <Typography.Title level={3} style={{ marginBottom: 8 }}>
-        Модули агента
-      </Typography.Title>
-      <Typography.Paragraph type="secondary">
-        Назначьте локальную модель на каждую из 11 ролей агентного
-        пайплайна. Сменить назначение можно в любой момент — следующий
-        запуск воркера подхватит без перезагрузки (TTL кэша
-        ~5&nbsp;минут).
-      </Typography.Paragraph>
+    <div style={{ width: "100%", maxWidth: "100%", minWidth: 0 }}>
+      <PageHeader
+        title={t("moduleAssignments.title")}
+        subtitle={t("moduleAssignments.subtitle")}
+        onRefresh={handleRefresh}
+        refreshLoading={assignmentsQ.isFetching || modelsQ.isFetching}
+      />
+
+      <QueryErrorAlert
+        error={assignmentsQ.error || modelsQ.error}
+        onRetry={handleRefresh}
+      />
 
       {!canEdit && (
         <Alert
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="У вас нет права models.edit — назначения только просмотр."
+          title={t("moduleAssignments.readOnlyNotice")}
         />
       )}
 
-      <Table<ModuleAssignment>
-        rowKey="role"
-        columns={columns}
-        dataSource={rows}
-        loading={assignmentsQ.isLoading || modelsQ.isLoading}
-        pagination={false}
-      />
-
-      {/* Keep ``t`` referenced so the i18n hook plays nice with the
-          page header in future locales. */}
-      <span style={{ display: "none" }}>{t("nav.dashboard")}</span>
-    </>
+      {isLoading && rows.length === 0 ? (
+        <Card>
+          <Skeleton active paragraph={{ rows: 6 }} />
+        </Card>
+      ) : (
+        <div style={{ width: "100%", maxWidth: "100%", minWidth: 0, overflowX: "auto" }}>
+          <Table<ModuleAssignment>
+            size="small"
+            rowKey="role"
+            columns={columns}
+            dataSource={rows}
+            loading={isLoading}
+            pagination={false}
+            scroll={{ x: 680 }}
+            locale={{
+              emptyText: isLoading ? undefined : (
+                <EmptyState
+                  title={t("moduleAssignments.emptyTitle")}
+                  description={t("moduleAssignments.emptyDescription")}
+                />
+              ),
+            }}
+          />
+        </div>
+      )}
+    </div>
   );
 }

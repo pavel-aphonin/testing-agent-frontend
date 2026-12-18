@@ -6,16 +6,18 @@ import {
   Drawer,
   Form,
   Input,
-  List,
   Popconfirm,
   Segmented,
   Select,
+  Skeleton,
   Space,
   Tabs,
   Tag,
   Typography,
+  theme,
 } from "antd";
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   grantDashboardPermission,
@@ -24,15 +26,18 @@ import {
   updateDashboard,
 } from "@/api/dashboards";
 import { listMembers } from "@/api/workspaces";
+import { EmptyState } from "@/components/EmptyState";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { useAuthStore } from "@/store/auth";
 import type { DashboardSummary } from "@/types";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
 
 /**
  * Dashboard-level settings drawer. Two tabs:
- *   - «Основное» — name / icon / description. System dashboards keep
+ *   - General — name / icon / description. System dashboards keep
  *     a read-only name (it mirrors the workspace's).
- *   - «Доступ» — grant view/edit to specific workspace members. Only
+ *   - Access — grant view/edit to specific workspace members. Only
  *     exposed for user dashboards; the system one is governed by
  *     workspace roles and has no user-level ACL.
  */
@@ -42,15 +47,29 @@ interface Props {
 }
 
 export function DashboardSettingsDrawer({ dashboard, onClose }: Props) {
+  const { t } = useTranslation();
+
   return (
     <Drawer
       open={!!dashboard}
       onClose={onClose}
-      title={dashboard ? `Настройки: ${dashboard.name}` : ""}
-      width={560}
+      title={
+        dashboard
+          ? t("dashboard.dashSettings.drawerTitle", { name: dashboard.name })
+          : ""
+      }
+      size="min(480px, 100vw)"
+      styles={{
+        wrapper: { maxWidth: "100vw" },
+        body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
+      }}
       destroyOnHidden
     >
-      {dashboard && <DashboardSettingsTabs dashboard={dashboard} onClose={onClose} />}
+      {dashboard && (
+        <div style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }}>
+          <DashboardSettingsTabs dashboard={dashboard} onClose={onClose} />
+        </div>
+      )}
     </Drawer>
   );
 }
@@ -62,15 +81,18 @@ function DashboardSettingsTabs({
   dashboard: DashboardSummary;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
+
   return (
     <Tabs
       defaultActiveKey="meta"
+      style={{ maxWidth: "100%", minWidth: 0 }}
       items={[
         {
           key: "meta",
           label: (
             <span>
-              <EditOutlined /> Основное
+              <EditOutlined /> {t("dashboard.dashSettings.tabMain")}
             </span>
           ),
           children: <MetaTab dashboard={dashboard} onClose={onClose} />,
@@ -82,7 +104,7 @@ function DashboardSettingsTabs({
                 key: "access",
                 label: (
                   <span>
-                    <UserAddOutlined /> Доступ
+                    <UserAddOutlined /> {t("dashboard.dashSettings.tabAccess")}
                   </span>
                 ),
                 children: <AccessTab dashboard={dashboard} />,
@@ -100,6 +122,7 @@ function MetaTab({
   dashboard: DashboardSummary;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [form] = Form.useForm<{ name: string; description?: string; icon?: string }>();
   useEffect(() => {
@@ -111,107 +134,142 @@ function MetaTab({
   }, [dashboard, form]);
 
   const m = useMutation({
-    mutationFn: (patch: { name?: string; description?: string; icon?: string }) =>
-      updateDashboard(dashboard.id, patch),
+    mutationFn: (patch: { name?: string; description?: string | null; icon?: string | null }) =>
+      updateDashboard(dashboard.id, patch as any),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("dashboard.dashSettings.savedToast"));
       qc.invalidateQueries({ queryKey: ["dashboards"] });
       qc.invalidateQueries({ queryKey: ["dashboard", dashboard.id] });
       onClose();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const isSystem = dashboard.is_system;
 
   return (
-    <>
+    <div style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }}>
       {isSystem && (
         <Alert
           type="info"
           showIcon
-          style={{ marginBottom: 16 }}
-          message="Системный дашборд"
-          description={
-            <>
-              Название повторяет имя пространства и меняется вместе с ним. Здесь
-              можно поправить иконку и описание. Удалить системный дашборд нельзя.
-            </>
-          }
+          style={{
+            marginBottom: 16,
+            maxWidth: "100%",
+            minWidth: 0,
+            boxSizing: "border-box",
+            wordBreak: "break-word",
+          }}
+          title={t("dashboard.dashSettings.systemAlertTitle")}
+          description={t("dashboard.dashSettings.systemAlertDesc")}
         />
       )}
       <Form
         form={form}
         layout="vertical"
+        style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }}
         onFinish={(v) =>
           m.mutate({
-            // isSystem → не отсылаем name (сервер всё равно откажет),
-            // экономим запрос.
             ...(isSystem ? {} : { name: v.name }),
-            description: v.description || undefined,
-            icon: v.icon || undefined,
+            description: v.description?.trim() ? v.description.trim() : null,
+            icon: v.icon?.trim() ? v.icon.trim() : null,
           })
         }
       >
         <Form.Item
           name="name"
-          label="Название"
+          label={t("dashboard.createModal.nameLabel")}
           rules={isSystem ? [] : [{ required: true, min: 1, max: 200 }]}
+          style={{ maxWidth: "100%", minWidth: 0 }}
         >
-          <Input disabled={isSystem} />
-        </Form.Item>
-        <Form.Item name="icon" label="Иконка">
-          <Input placeholder="📊" maxLength={4} />
-        </Form.Item>
-        <Form.Item name="description" label="Описание">
-          <Input.TextArea
-            autoSize={{ minRows: 2, maxRows: 6 }}
-            placeholder="Для чего этот дашборд и кого интересует"
+          <Input
+            disabled={isSystem}
+            style={{ width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
           />
         </Form.Item>
-        <Space>
+        <Form.Item
+          name="icon"
+          label={t("dashboard.createModal.iconLabel")}
+          style={{ maxWidth: "100%", minWidth: 0 }}
+        >
+          <Input
+            placeholder="KPI"
+            maxLength={4}
+            style={{ width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
+          />
+        </Form.Item>
+        <Form.Item
+          name="description"
+          label={t("dashboard.createModal.descriptionLabel")}
+          style={{ maxWidth: "100%", minWidth: 0 }}
+        >
+          <Input.TextArea
+            autoSize={{ minRows: 2, maxRows: 6 }}
+            placeholder={t("dashboard.createModal.descriptionPlaceholder")}
+            style={{ width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
+          />
+        </Form.Item>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            maxWidth: "100%",
+            minWidth: 0,
+            boxSizing: "border-box",
+          }}
+        >
           <Button type="primary" htmlType="submit" loading={m.isPending}>
-            Сохранить
+            {t("common.save")}
           </Button>
-          <Button onClick={onClose}>Отмена</Button>
-        </Space>
+          <Button onClick={onClose} disabled={m.isPending}>
+            {t("common.cancel")}
+          </Button>
+        </div>
       </Form>
-    </>
+    </div>
   );
 }
 
 function AccessTab({ dashboard }: { dashboard: DashboardSummary }) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user);
+  const tagColorProps = useTagColorProps();
   const isOwner = dashboard.owner_user_id === me?.id;
 
   const membersQ = useQuery({
     queryKey: ["ws-members", dashboard.workspace_id],
     queryFn: () => listMembers(dashboard.workspace_id),
+    enabled: isOwner,
   });
 
   const permsQ = useQuery({
     queryKey: ["dashboard-perms", dashboard.id],
     queryFn: () => listDashboardPermissions(dashboard.id),
+    enabled: isOwner,
   });
 
   const grantM = useMutation({
     mutationFn: (args: { userId: string; level: "view" | "edit" }) =>
       grantDashboardPermission(dashboard.id, args.userId, args.level),
     onSuccess: () => {
-      notify.success("Доступ выдан");
+      notify.success(t("dashboard.dashSettings.grantedToast"));
       qc.invalidateQueries({ queryKey: ["dashboard-perms", dashboard.id] });
       qc.invalidateQueries({ queryKey: ["dashboards"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
+
   const revokeM = useMutation({
     mutationFn: (userId: string) => revokeDashboardPermission(dashboard.id, userId),
     onSuccess: () => {
-      notify.success("Доступ отозван");
+      notify.success(t("dashboard.dashSettings.revokedToast"));
       qc.invalidateQueries({ queryKey: ["dashboard-perms", dashboard.id] });
       qc.invalidateQueries({ queryKey: ["dashboards"] });
     },
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const [form] = Form.useForm<{ userId: string; level: "view" | "edit" }>();
@@ -221,151 +279,260 @@ function AccessTab({ dashboard }: { dashboard: DashboardSummary }) {
       <Alert
         type="warning"
         showIcon
-        message="Нет прав"
-        description="Управлять доступом к дашборду может только его автор."
+        style={{ maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }}
+        title={t("dashboard.dashSettings.noPermTitle")}
+        description={t("dashboard.dashSettings.noPermDesc")}
       />
     );
   }
 
   const members = membersQ.data ?? [];
+  const ownerMembers = members.filter((mem) => mem.user_id === dashboard.owner_user_id);
   const candidates = members.filter((mem) => mem.user_id !== dashboard.owner_user_id);
+  const perms = permsQ.data ?? [];
+  const isMutating = grantM.isPending || revokeM.isPending;
 
   return (
-    <>
+    <div style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box" }}>
       <Alert
         type="info"
         showIcon
-        style={{ marginBottom: 16 }}
-        message="Кому доступен этот дашборд"
-        description={
-          <>
-            Автор дашборда видит и редактирует его всегда. Остальным выдавайте доступ
-            явно. «Просмотр» — только читать, «Редактирование» — добавлять и менять
-            виджеты. Права действуют только внутри этого пространства.
-          </>
-        }
+        style={{
+          marginBottom: 16,
+          maxWidth: "100%",
+          minWidth: 0,
+          boxSizing: "border-box",
+          wordBreak: "break-word",
+        }}
+        title={t("dashboard.dashSettings.accessInfoTitle")}
+        description={t("dashboard.dashSettings.accessInfoDesc")}
       />
 
       <Typography.Title level={5} style={{ marginTop: 0 }}>
-        Автор
+        {t("dashboard.dashSettings.authorHeading")}
       </Typography.Title>
-      <List
-        size="small"
-        dataSource={
-          members.filter((mem) => mem.user_id === dashboard.owner_user_id)
-        }
-        locale={{ emptyText: "—" }}
-        renderItem={(mem) => (
-          <List.Item>
-            <List.Item.Meta
-              title={mem.user_email}
-              description={<Tag color="red">автор</Tag>}
-            />
-          </List.Item>
-        )}
-        style={{ marginBottom: 20 }}
-      />
+      {membersQ.isLoading ? (
+        <Skeleton active paragraph={{ rows: 1 }} style={{ marginBottom: 20 }} />
+      ) : ownerMembers.length === 0 ? (
+        <Typography.Text type="secondary" style={{ display: "block", marginBottom: 20 }}>
+          —
+        </Typography.Text>
+      ) : (
+        <ul
+          role="list"
+          style={{
+            listStyle: "none",
+            margin: "0 0 20px 0",
+            padding: 0,
+            border: `1px solid ${token.colorBorderSecondary}`,
+            borderRadius: token.borderRadiusLG,
+            overflow: "hidden",
+            maxWidth: "100%",
+            boxSizing: "border-box",
+          }}
+        >
+          {ownerMembers.map((mem) => (
+            <li
+              key={mem.user_id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 8,
+                padding: "10px 12px",
+                background: token.colorFillQuaternary,
+                maxWidth: "100%",
+                boxSizing: "border-box",
+              }}
+            >
+              <Typography.Text strong style={{ minWidth: 0, wordBreak: "break-word" }}>
+                {mem.user_email}
+              </Typography.Text>
+              <Tag {...tagColorProps("red", { marginRight: 0 })}>
+                {t("dashboard.dashSettings.authorTag")}
+              </Tag>
+            </li>
+          ))}
+        </ul>
+      )}
 
-      <Typography.Title level={5}>Выдать доступ</Typography.Title>
+      <Typography.Title level={5}>{t("dashboard.dashSettings.grantHeading")}</Typography.Title>
       <Form
         form={form}
-        layout="inline"
+        layout="vertical"
         initialValues={{ level: "view" }}
         onFinish={(v) => {
           grantM.mutate(v);
           form.resetFields(["userId"]);
         }}
-        style={{ marginBottom: 20 }}
+        style={{
+          marginBottom: 20,
+          width: "100%",
+          maxWidth: "100%",
+          minWidth: 0,
+          boxSizing: "border-box",
+        }}
       >
-        <Form.Item name="userId" rules={[{ required: true, message: "Выберите" }]}>
-          <Select
-            showSearch
-            style={{ width: 240 }}
-            placeholder="Кому"
-            loading={membersQ.isLoading}
-            options={candidates.map((mem) => ({
-              value: mem.user_id,
-              label: mem.user_email,
-            }))}
-            filterOption={(input, option) =>
-              String(option?.label ?? "")
-                .toLowerCase()
-                .includes(input.toLowerCase())
-            }
-          />
-        </Form.Item>
-        <Form.Item name="level">
-          <Segmented
-            options={[
-              { value: "view", label: "Просмотр" },
-              { value: "edit", label: "Редактирование" },
-            ]}
-          />
-        </Form.Item>
-        <Form.Item>
-          <Button
-            type="primary"
-            htmlType="submit"
-            loading={grantM.isPending}
-            icon={<UserAddOutlined />}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            alignItems: "flex-start",
+            width: "100%",
+            maxWidth: "100%",
+            minWidth: 0,
+            boxSizing: "border-box",
+          }}
+        >
+          <Form.Item
+            name="userId"
+            rules={[{ required: true, message: t("dashboard.dashSettings.selectUserRequired") }]}
+            style={{ flex: "1 1 180px", minWidth: 0, maxWidth: "100%", marginBottom: 0 }}
           >
-            Выдать
-          </Button>
-        </Form.Item>
+            <Select
+              style={{ width: "100%", maxWidth: "100%" }}
+              placeholder={t("dashboard.dashSettings.selectUserPlaceholder")}
+              aria-label={t("dashboard.dashSettings.selectUserPlaceholder")}
+              loading={membersQ.isLoading}
+              disabled={isMutating}
+              options={candidates.map((mem) => ({
+                value: mem.user_id,
+                label: mem.user_email,
+              }))}
+              showSearch={{
+                filterOption: (input, option) =>
+                  String(option?.label ?? "")
+                    .toLowerCase()
+                    .includes(input.toLowerCase()),
+              }}
+            />
+          </Form.Item>
+          <Form.Item name="level" style={{ marginBottom: 0, flexShrink: 0, maxWidth: "100%" }}>
+            <Segmented
+              disabled={isMutating}
+              options={[
+                { value: "view", label: t("dashboard.dashSettings.levelView") },
+                { value: "edit", label: t("dashboard.dashSettings.levelEdit") },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 0, flexShrink: 0, maxWidth: "100%" }}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={grantM.isPending}
+              disabled={revokeM.isPending}
+              icon={<UserAddOutlined />}
+            >
+              {t("dashboard.dashSettings.grantBtn")}
+            </Button>
+          </Form.Item>
+        </div>
       </Form>
 
-      <Typography.Title level={5}>Выданные права</Typography.Title>
-      <List
-        size="small"
-        loading={permsQ.isLoading}
-        dataSource={permsQ.data ?? []}
-        locale={{ emptyText: "Никому пока не выдано" }}
-        renderItem={(perm) => (
-          <List.Item
-            actions={[
-              <Segmented
-                key="level"
-                value={perm.level}
-                size="small"
-                options={[
-                  { value: "view", label: "Просмотр" },
-                  { value: "edit", label: "Редактирование" },
-                ]}
-                onChange={(v) =>
-                  grantM.mutate({
-                    userId: perm.user_id,
-                    level: v as "view" | "edit",
-                  })
-                }
-              />,
-              <Popconfirm
-                key="revoke"
-                title="Отозвать доступ?"
-                onConfirm={() => revokeM.mutate(perm.user_id)}
-                okText="Отозвать"
-                cancelText="Отмена"
-                okButtonProps={{ danger: true }}
+      <Typography.Title level={5}>{t("dashboard.dashSettings.grantedHeading")}</Typography.Title>
+      <QueryErrorAlert error={permsQ.error} onRetry={() => permsQ.refetch()} />
+      {permsQ.isLoading ? (
+        <Skeleton active paragraph={{ rows: 2 }} />
+      ) : perms.length === 0 ? (
+        <EmptyState compact title={t("dashboard.dashSettings.nobodyGranted")} />
+      ) : (
+        <ul
+          role="list"
+          style={{
+            listStyle: "none",
+            margin: 0,
+            padding: 0,
+            border: `1px solid ${token.colorBorderSecondary}`,
+            borderRadius: token.borderRadiusLG,
+            overflow: "hidden",
+            maxWidth: "100%",
+            boxSizing: "border-box",
+          }}
+        >
+          {perms.map((perm, idx) => {
+            const userLabel = perm.user_email ?? perm.user_id;
+            const isRevokingThis =
+              revokeM.isPending && revokeM.variables === perm.user_id;
+            const isUpdatingThis =
+              grantM.isPending && grantM.variables?.userId === perm.user_id;
+            return (
+              <li
+                key={perm.user_id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "10px 12px",
+                  borderTop:
+                    idx === 0 ? "none" : `1px solid ${token.colorBorderSecondary}`,
+                  flexWrap: "wrap",
+                  maxWidth: "100%",
+                  boxSizing: "border-box",
+                }}
               >
-                <Button
-                  type="text"
-                  danger
-                  size="small"
-                  icon={<DeleteOutlined />}
-                />
-              </Popconfirm>,
-            ]}
-          >
-            <List.Item.Meta
-              title={perm.user_email ?? perm.user_id}
-              description={
-                <Tag color={perm.level === "edit" ? "blue" : "default"}>
-                  {perm.level === "edit" ? "Редактирование" : "Просмотр"}
-                </Tag>
-              }
-            />
-          </List.Item>
-        )}
-      />
-    </>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+                  <Typography.Text strong style={{ wordBreak: "break-word" }}>
+                    {userLabel}
+                  </Typography.Text>
+                  <div>
+                    <Tag
+                      {...tagColorProps(perm.level === "edit" ? "blue" : "default", {
+                        marginRight: 0,
+                      })}
+                    >
+                      {perm.level === "edit"
+                        ? t("dashboard.dashSettings.levelEdit")
+                        : t("dashboard.dashSettings.levelView")}
+                    </Tag>
+                  </div>
+                </div>
+                <Space size={8} wrap>
+                  <Segmented
+                    value={perm.level}
+                    size="small"
+                    disabled={isMutating}
+                    options={[
+                      { value: "view", label: t("dashboard.dashSettings.levelView") },
+                      { value: "edit", label: t("dashboard.dashSettings.levelEdit") },
+                    ]}
+                    onChange={(v) =>
+                      grantM.mutate({
+                        userId: perm.user_id,
+                        level: v as "view" | "edit",
+                      })
+                    }
+                  />
+                  <Popconfirm
+                    title={t("dashboard.dashSettings.revokeConfirm")}
+                    onConfirm={() => revokeM.mutate(perm.user_id)}
+                    okText={t("dashboard.dashSettings.revokeOk")}
+                    cancelText={t("common.cancel")}
+                    okButtonProps={{ danger: true }}
+                    disabled={isMutating}
+                  >
+                    <Button
+                      type="text"
+                      danger
+                      size="small"
+                      icon={<DeleteOutlined />}
+                      loading={isRevokingThis || isUpdatingThis}
+                      disabled={isMutating && !isRevokingThis}
+                      aria-label={t("dashboard.dashSettings.revokeAria", {
+                        user: userLabel,
+                      })}
+                      style={{ minWidth: 28, minHeight: 28 }}
+                    />
+                  </Popconfirm>
+                </Space>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

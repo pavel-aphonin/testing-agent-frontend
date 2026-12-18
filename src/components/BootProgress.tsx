@@ -37,10 +37,27 @@ const STAGE_ORDER: StageKey[] = ["creating", "booting", "installing", "launching
 // Lowercased before matching so worker can vary capitalisation safely.
 const STAGE_MATCHERS: { needle: string; stage: StageKey }[] = [
   { needle: "creating simulator", stage: "creating" },
+  { needle: "подготовка симулятор", stage: "creating" },
+  { needle: "клонирование базового симулятор", stage: "creating" },
   { needle: "booting", stage: "booting" },
+  { needle: "подключён готовый прогретый симулятор", stage: "booting" },
+  { needle: "запуск симулятор", stage: "booting" },
+  { needle: "запуск клона симулятор", stage: "booting" },
   { needle: "installing app", stage: "installing" },
+  { needle: "установка приложени", stage: "installing" },
   { needle: "launching app", stage: "launching" },
+  { needle: "запуск приложени", stage: "launching" },
+  { needle: "клон симулятора готов", stage: "launching" },
 ];
+
+const ACTIVE_BOOT_STATUSES = new Set<string>([
+  "pending",
+  "queued",
+  "starting",
+  "booting",
+  "installing",
+  "running",
+]);
 
 export function BootProgress({ events, status }: Props) {
   const { t } = useTranslation();
@@ -72,10 +89,10 @@ export function BootProgress({ events, status }: Props) {
   }, [events]);
 
   // Stepper is only useful before the first exploration step + while the
-  // run is in pending/running. After completion / failure / cancel we
-  // hide it so the page doesn't show a frozen "in progress" stepper.
+  // run is active. After completion / failure / cancel we hide it so the
+  // page doesn't show a frozen "in progress" stepper.
   if (explorationStarted) return null;
-  if (status !== "pending" && status !== "running") return null;
+  if (!ACTIVE_BOOT_STATUSES.has(String(status))) return null;
   // Don't render an empty stepper before the first log arrives — the
   // page is already showing other "waiting" indicators.
   if (seenStages.size === 0) return null;
@@ -103,7 +120,7 @@ export function BootProgress({ events, status }: Props) {
       title={t("bootProgress.title")}
       style={{ marginBottom: 16 }}
     >
-      <Steps size="small" items={items} />
+      <Steps size="small" responsive items={items} />
     </Card>
   );
 }

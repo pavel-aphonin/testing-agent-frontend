@@ -1,4 +1,4 @@
-import { CloudUploadOutlined, UserOutlined } from "@ant-design/icons";
+import { CloudUploadOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -10,17 +10,15 @@ import {
   Form,
   Input,
   Popconfirm,
+  Select,
   Space,
-  Spin,
   Tabs,
   Tag,
   Typography,
   Upload,
+  theme,
 } from "antd";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
-
-import { notify } from "@/utils/notify";
 
 import {
   avatarAssetUrl,
@@ -30,100 +28,212 @@ import {
   getMyProfile,
   uploadMyAvatar,
 } from "@/api/profile";
+import { listRoles } from "@/api/roles";
 import { getMySettings, updateMySettings } from "@/api/settings";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { ThemeTokensEditor } from "@/components/ThemeTokensEditor";
+import { canViewNavItem, NAV_GROUPS, NAV_ITEMS } from "@/constants/navigation";
+import { useBranding } from "@/hooks/useBranding";
+import { useUrlParam } from "@/hooks/useUrlState";
 import { ProfileMyApps } from "@/pages/ProfileMyApps";
 import { useAuthStore } from "@/store/auth";
-import type { ChangePasswordRequest, CurrentUser, ThemeTokens } from "@/types";
+import type {
+  ChangePasswordRequest,
+  CurrentUser,
+  Language,
+  ThemeTokens,
+} from "@/types";
+import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
 
 const ROLE_COLOR: Record<string, string> = {
   viewer: "default",
   tester: "blue",
+  qa_engineer: "blue",
+  developer: "cyan",
   moderator: "purple",
   admin: "red",
+};
+
+const VALID_TABS = new Set([
+  "general",
+  "email",
+  "password",
+  "avatar",
+  "nav",
+  "theme",
+  "my-apps",
+]);
+
+const TAB_ALIASES: Record<string, string> = {
+  security: "password",
 };
 
 export function Profile() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = searchParams.get("tab") ?? "general";
+  const [rawTab, setActiveTab] = useUrlParam("tab", "general");
+  const normalizedTab = TAB_ALIASES[rawTab] ?? rawTab;
+  const activeTab = VALID_TABS.has(normalizedTab) ? normalizedTab : "general";
 
   if (!user) return null;
 
   return (
-    <>
-      <Typography.Title level={3} style={{ marginTop: 0 }}>
-        {t("profile.title")}
-      </Typography.Title>
+    <div style={{ minWidth: 0 }}>
+      <PageHeader
+        title={t("profile.title")}
+        subtitle={t("profile.subtitle")}
+      />
 
       <Tabs
         activeKey={activeTab}
-        onChange={(key) => setSearchParams({ tab: key })}
+        onChange={(key) => setActiveTab(key)}
         items={[
           {
             key: "general",
-            label: "Общая информация",
+            label: t("profile.tabs.general"),
             children: <GeneralTab />,
           },
           {
             key: "email",
-            label: "Сменить email",
+            label: t("profile.tabs.email"),
             children: <EmailTab />,
           },
           {
             key: "password",
-            label: "Сменить пароль",
+            label: t("profile.tabs.password"),
             children: <PasswordTab />,
           },
           {
             key: "avatar",
-            label: "Аватар",
+            label: t("profile.tabs.avatar"),
             children: <AvatarTab />,
           },
           {
             key: "nav",
-            label: "Навигация",
+            label: t("profile.tabs.nav"),
             children: <NavigationTab />,
           },
           {
             key: "theme",
-            label: "Моя тема",
+            label: t("profile.tabs.theme"),
             children: <MyThemeTab />,
           },
           {
             key: "my-apps",
-            label: "Мои приложения",
+            label: t("profile.tabs.myApps"),
             children: <ProfileMyApps />,
           },
         ]}
       />
-    </>
+    </div>
   );
 }
 
 function GeneralTab() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const resolvedLang: Language = (
+    i18n.resolvedLanguage ||
+    i18n.language ||
+    "ru"
+  ).startsWith("en")
+    ? "en"
+    : "ru";
+  const isEn = resolvedLang === "en";
   const user = useAuthStore((s) => s.user)!;
+  const tagProps = useTagColorProps();
+  const roleCode = user.role_code || user.role;
+  const canViewRolesDict = Boolean(
+    user.is_superuser || user.permissions?.includes("dictionaries.view"),
+  );
+  const rolesQ = useQuery({
+    queryKey: ["roles"],
+    queryFn: listRoles,
+    staleTime: 60_000,
+    enabled: canViewRolesDict,
+  });
+  const dictRole = (rolesQ.data ?? []).find(
+    (r) => !r.is_group && (r.id === user.role_id || r.code === roleCode),
+  );
+  const roleLabel = isEn
+    ? t(`roles.${roleCode}`, {
+        defaultValue: dictRole?.name || user.role_name || roleCode,
+      })
+    : dictRole?.name ||
+      user.role_name ||
+      t(`roles.${roleCode}`, { defaultValue: roleCode });
+
+  const handleLanguageChange = (next: Language) => {
+    try {
+      localStorage.setItem("ta-language-explicit", "1");
+      localStorage.setItem("ta-language", next);
+    } catch {
+      // ignore storage errors
+    }
+    void i18n.changeLanguage(next);
+    updateMySettings({ language: next })
+      .then(() => {
+        void qc.invalidateQueries({ queryKey: ["my-settings"] });
+      })
+      .catch(() => {
+        // silent best-effort persistence for restricted roles
+      });
+  };
+
   return (
-    <Card>
-      <Descriptions column={1} bordered>
-        <Descriptions.Item label={t("profile.email")}>{user.email}</Descriptions.Item>
-        <Descriptions.Item label={t("profile.role")}>
-          <Tag color={ROLE_COLOR[user.role_code || user.role] ?? "default"}>
-            {user.role_name || t(`roles.${user.role}`)}
-          </Tag>
-        </Descriptions.Item>
-        <Descriptions.Item label="Permissions">
-          {user.permissions?.length ?? 0}
-        </Descriptions.Item>
-      </Descriptions>
+    <Card style={{ minWidth: 0 }}>
+      <Descriptions
+        column={1}
+        bordered
+        size="small"
+        items={[
+          {
+            key: "email",
+            label: t("profile.email"),
+            children: (
+              <span style={{ overflowWrap: "anywhere" }}>{user.email}</span>
+            ),
+          },
+          {
+            key: "role",
+            label: t("profile.role"),
+            children: (
+              <Tag {...tagProps(ROLE_COLOR[roleCode] ?? "default")}>
+                {roleLabel}
+              </Tag>
+            ),
+          },
+          {
+            key: "permissions",
+            label: t("profile.permissionsCount"),
+            children: user.permissions?.length ?? 0,
+          },
+          {
+            key: "language",
+            label: t("profile.interfaceLanguage"),
+            children: (
+              <Select
+                aria-label={t("profile.interfaceLanguage")}
+                value={resolvedLang}
+                onChange={(val) => handleLanguageChange(val as Language)}
+                style={{ minWidth: 180 }}
+                options={[
+                  { value: "ru", label: t("profile.languages.ru", { defaultValue: "Русский" }) },
+                  { value: "en", label: t("profile.languages.en", { defaultValue: "English" }) },
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
       {user.must_change_password && (
         <Alert
           type="warning"
           showIcon
           style={{ marginTop: 16 }}
-          message="Требуется сменить пароль на вкладке «Сменить пароль»"
+          title={t("profile.mustChangePasswordAlert")}
         />
       )}
     </Card>
@@ -131,6 +241,7 @@ function GeneralTab() {
 }
 
 function EmailTab() {
+  const { t } = useTranslation();
   const user = useAuthStore((s) => s.user)!;
   const setUser = useAuthStore((s) => s.setUser);
   const qc = useQueryClient();
@@ -139,9 +250,7 @@ function EmailTab() {
   const mutation = useMutation({
     mutationFn: changeMyEmail,
     onSuccess: (updated) => {
-      notify.success("Email изменён");
-      // Update in-memory user so the header / settings / digest see
-      // the new address without a forced refresh.
+      notify.success(t("profile.emailChanged"));
       setUser({ ...user, email: updated.email });
       qc.invalidateQueries({ queryKey: ["me"] });
       form.resetFields();
@@ -149,7 +258,7 @@ function EmailTab() {
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? "Не удалось сменить email";
+          ?.detail ?? t("profile.emailChangeFailed");
       notify.error(detail);
     },
   });
@@ -160,7 +269,7 @@ function EmailTab() {
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
-        message={`Текущий email: ${user.email}`}
+        title={t("profile.currentEmailAlert", { email: user.email })}
       />
       <Form
         form={form}
@@ -174,25 +283,28 @@ function EmailTab() {
       >
         <Form.Item
           name="new_email"
-          label="Новый email"
+          label={t("profile.newEmailLabel")}
           rules={[
-            { required: true, message: "Обязательно" },
-            { type: "email", message: "Некорректный email" },
+            { required: true, message: t("profile.fieldRequired") },
+            { type: "email", message: t("profile.emailInvalid") },
           ]}
         >
-          <Input autoComplete="email" placeholder="you@example.com" />
+          <Input
+            autoComplete="email"
+            placeholder={t("profile.newEmailPlaceholder")}
+          />
         </Form.Item>
         <Form.Item
           name="current_password"
-          label="Текущий пароль"
-          extra="Нужен для подтверждения, что это действительно вы — даже если JWT украли, без пароля адрес не сменят."
-          rules={[{ required: true, message: "Обязательно" }]}
+          label={t("profile.currentPassword")}
+          extra={t("profile.currentPasswordExtra")}
+          rules={[{ required: true, message: t("profile.fieldRequired") }]}
         >
           <Input.Password autoComplete="current-password" />
         </Form.Item>
         <Space>
           <Button type="primary" htmlType="submit" loading={mutation.isPending}>
-            Сменить email
+            {t("profile.saveEmailBtn")}
           </Button>
         </Space>
       </Form>
@@ -200,10 +312,11 @@ function EmailTab() {
   );
 }
 
-
 function PasswordTab() {
   const { t } = useTranslation();
-  const [form] = Form.useForm<ChangePasswordRequest & { confirm_password: string }>();
+  const [form] = Form.useForm<
+    ChangePasswordRequest & { confirm_password: string }
+  >();
 
   const mutation = useMutation({
     mutationFn: changeMyPassword,
@@ -234,14 +347,19 @@ function PasswordTab() {
         <Form.Item
           name="current_password"
           label={t("profile.currentPassword")}
-          rules={[{ required: true, message: t("profile.currentPasswordRequired") }]}
+          rules={[
+            { required: true, message: t("profile.currentPasswordRequired") },
+          ]}
         >
           <Input.Password autoComplete="current-password" />
         </Form.Item>
         <Form.Item
           name="new_password"
           label={t("profile.newPassword")}
-          rules={[{ required: true, message: t("profile.newPasswordRequired") }, { min: 8 }]}
+          rules={[
+            { required: true, message: t("profile.newPasswordRequired") },
+            { min: 8, message: t("profile.passwordMin") },
+          ]}
         >
           <Input.Password autoComplete="new-password" />
         </Form.Item>
@@ -256,7 +374,9 @@ function PasswordTab() {
                 if (!value || getFieldValue("new_password") === value) {
                   return Promise.resolve();
                 }
-                return Promise.reject(new Error(t("profile.passwordsDontMatch")));
+                return Promise.reject(
+                  new Error(t("profile.passwordsDontMatch")),
+                );
               },
             }),
           ]}
@@ -273,15 +393,10 @@ function PasswordTab() {
   );
 }
 
-
-/**
- * Per-user theme overrides. Everything configured here is applied on
- * top of the admin's system-level branding — so if the admin set a
- * hot pink for "success" that looks awful on this user's monitor, they
- * can pick their own shade without affecting anyone else.
- */
 function MyThemeTab() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
+  const branding = useBranding();
   const q = useQuery({
     queryKey: ["my-settings"],
     queryFn: getMySettings,
@@ -290,56 +405,48 @@ function MyThemeTab() {
     mutationFn: (tokens: ThemeTokens | null) =>
       updateMySettings({ theme_overrides: tokens }),
     onSuccess: () => {
-      notify.success("Ваша тема сохранена");
-      // Invalidate both my-settings (source of truth) and
-      // system-branding (unrelated but tokens are composed together).
+      notify.success(t("profile.themeSaved"));
       qc.invalidateQueries({ queryKey: ["my-settings"] });
     },
-    onError: (e: any) =>
-      notify.error(e?.response?.data?.detail ?? "Не удалось сохранить"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("profile.themeSaveFailed");
+      notify.error(detail);
+    },
   });
   return (
     <Card loading={q.isLoading}>
+      <QueryErrorAlert error={q.error} onRetry={() => q.refetch()} />
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="Эти настройки видны только вам"
-        description={
-          <>
-            Меняют оформление именно у вас в браузере. Накладываются поверх
-            палитры, заданной администратором: если какой-то из стандартных
-            оттенков напрягает на вашем мониторе — подберите свой. Остальные
-            пользователи продолжат видеть общую корпоративную палитру.
-          </>
-        }
+        title={t("profile.themeInfoTitle")}
+        description={t("profile.themeInfoDesc")}
       />
       <ThemeTokensEditor
         value={q.data?.theme_overrides ?? null}
+        baseTokens={branding.systemTokens}
         saving={m.isPending}
-        onSave={(t) => m.mutate(t)}
+        onSave={(tokens) => m.mutate(tokens)}
         allowFontSize
         labels={{
           intro: undefined,
-          saveLabel: "Сохранить мою тему",
-          resetAllLabel: "Вернуть корпоративную",
+          saveLabel: t("profile.themeSaveLabel"),
+          resetAllLabel: t("profile.themeResetLabel"),
         }}
       />
     </Card>
   );
 }
 
-
-/**
- * Avatar management. Upload → the file lands in ``avatars/`` under
- * the shared uploads dir and the URL swaps instantly across the app
- * (sidebar, comment threads, wherever we render <Avatar>). Delete
- * falls back to the default red circle with the first email letter.
- */
 function AvatarTab() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const setUser = useAuthStore((s) => s.setUser);
   const user = useAuthStore((s) => s.user);
+  const { token } = theme.useToken();
 
   const profileQ = useQuery({
     queryKey: ["my-profile"],
@@ -347,8 +454,6 @@ function AvatarTab() {
   });
 
   const syncMe = (updated: CurrentUser) => {
-    // Update the auth store so the sidebar avatar (which reads from it)
-    // refreshes without a round-trip via fetchMe().
     setUser({ ...(user ?? ({} as CurrentUser)), ...updated });
     qc.invalidateQueries({ queryKey: ["my-profile"] });
     qc.invalidateQueries({ queryKey: ["me"] });
@@ -357,26 +462,53 @@ function AvatarTab() {
   const uploadM = useMutation({
     mutationFn: uploadMyAvatar,
     onSuccess: (u) => {
-      notify.success("Аватар обновлён");
+      notify.success(t("profile.avatarUpdated"));
       syncMe(u);
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("common.error");
+      notify.error(detail);
+    },
   });
 
   const removeM = useMutation({
     mutationFn: deleteMyAvatar,
     onSuccess: (u) => {
-      notify.success("Аватар удалён");
+      notify.success(t("profile.avatarDeleted"));
       syncMe(u);
+    },
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("profile.avatarDeleteFailed");
+      notify.error(detail);
     },
   });
 
-  if (profileQ.isLoading || !profileQ.data) {
-    return <Card><Spin /></Card>;
+  if (profileQ.isLoading) {
+    return <Card loading style={{ minHeight: 220 }} />;
   }
+  if (profileQ.isError || !profileQ.data) {
+    return (
+      <Card>
+        <QueryErrorAlert
+          error={profileQ.error}
+          onRetry={() => profileQ.refetch()}
+        />
+      </Card>
+    );
+  }
+
   const p = profileQ.data;
   const avatarUrl = avatarAssetUrl(p.avatar_path);
-  const initial = (p.email?.[0] ?? "M").toUpperCase();
+  const fullName = (p as { full_name?: string | null }).full_name;
+  const initial = (
+    fullName?.trim()?.[0] ||
+    p.email?.trim()?.[0] ||
+    "M"
+  ).toUpperCase();
 
   return (
     <Card>
@@ -384,45 +516,45 @@ function AvatarTab() {
         type="info"
         showIcon
         style={{ marginBottom: 20 }}
-        message="Ваш аватар"
-        description={
-          <>
-            PNG, JPG, WebP или GIF, до 2 МБ. Лучше всего — квадратная картинка.
-            Видна вам в боковой панели и всем пользователям вашего пространства
-            — в комментариях, отзывах, журналах действий.
-          </>
-        }
+        title={t("profile.avatarInfoTitle")}
+        description={t("profile.avatarInfoDesc")}
       />
       <div
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 24,
+          flexWrap: "wrap",
+          gap: 20,
           padding: "20px 24px",
-          border: "1px solid var(--ta-border, #ececec)",
-          borderRadius: 12,
+          border: `1px solid ${token.colorBorderSecondary}`,
+          borderRadius: token.borderRadiusLG,
           maxWidth: 560,
+          minWidth: 0,
         }}
       >
         <Avatar
           size={96}
           src={avatarUrl ?? undefined}
-          icon={!avatarUrl && <UserOutlined />}
           style={{
-            background: "#EE3424",
+            background: token.colorPrimary,
             color: "#fff",
             fontSize: 40,
             fontWeight: 600,
+            flexShrink: 0,
           }}
         >
-          {!avatarUrl && initial}
+          {!avatarUrl ? initial : null}
         </Avatar>
-        <Space direction="vertical" size={6}>
-          <Typography.Text strong>{p.email}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {avatarUrl ? "Собственный аватар" : "Стандартный круг с буквой"}
+        <Space orientation="vertical" size={6} style={{ minWidth: 0 }}>
+          <Typography.Text strong style={{ overflowWrap: "anywhere" }}>
+            {p.email}
           </Typography.Text>
-          <Space style={{ marginTop: 6 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {avatarUrl
+              ? t("profile.customAvatar")
+              : t("profile.defaultAvatar")}
+          </Typography.Text>
+          <Space wrap style={{ marginTop: 6 }}>
             <Upload
               accept=".png,.jpg,.jpeg,.webp,.gif"
               showUploadList={false}
@@ -436,19 +568,21 @@ function AvatarTab() {
                 icon={<CloudUploadOutlined />}
                 loading={uploadM.isPending}
               >
-                {avatarUrl ? "Заменить" : "Загрузить"}
+                {avatarUrl
+                  ? t("profile.replaceAvatar")
+                  : t("profile.uploadAvatar")}
               </Button>
             </Upload>
             {avatarUrl && (
               <Popconfirm
-                title="Удалить аватар?"
-                onConfirm={() => removeM.mutate()}
-                okText="Удалить"
-                cancelText="Отмена"
+                title={t("profile.deleteAvatarConfirm")}
+                onConfirm={() => removeM.mutateAsync()}
+                okText={t("common.delete")}
+                cancelText={t("common.cancel")}
                 okButtonProps={{ danger: true }}
               >
                 <Button danger loading={removeM.isPending}>
-                  Удалить
+                  {t("profile.deleteAvatar")}
                 </Button>
               </Popconfirm>
             )}
@@ -459,21 +593,11 @@ function AvatarTab() {
   );
 }
 
-
-/**
- * Per-user sidebar navigation — hide built-in menu items that you
- * personally never use. Think "I don't ever touch the LLM Models page,
- * it just takes space in my sidebar". Affects only this user; admins
- * of other workspaces still see the full menu.
- *
- * The list of available items is derived from the permissions the
- * user actually has (no sense showing "Users" checkbox to a viewer
- * who wouldn't see it anyway).
- */
 function NavigationTab() {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const user = useAuthStore((s) => s.user);
-  const perms = new Set(user?.permissions ?? []);
+  const { token } = theme.useToken();
 
   const q = useQuery({
     queryKey: ["my-settings"],
@@ -483,87 +607,121 @@ function NavigationTab() {
     mutationFn: (hidden: string[]) =>
       updateMySettings({ hidden_nav_items: hidden }),
     onSuccess: (fresh) => {
-      notify.success("Навигация сохранена");
-      // Seed the cache with the fresh row so AppLayout's ``mySettings``
-      // query updates without a round-trip — sidebar hides/shows the
-      // toggled item instantly.
+      notify.success(t("profile.navSaved"));
       qc.setQueryData(["my-settings"], fresh);
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("common.error");
+      notify.error(detail);
+    },
   });
-
-  // The catalog of hidable routes — keep in sync with AppLayout's menu.
-  // Labels match what users see in the sidebar so the checkboxes feel
-  // native. ``perm`` gates visibility of the checkbox itself: if you
-  // don't have the permission, the item is hidden from the sidebar
-  // already and there's no point in the toggle.
-  const ITEMS: { key: string; label: string; perm?: string }[] = [
-    { key: "/dashboard",          label: "Дашборд" },
-    { key: "/widget-templates",   label: "Шаблоны виджетов" },
-    { key: "/widget-packages",    label: "Пакеты виджетов" },
-    { key: "/runs",               label: "Запуски" },
-    { key: "/scenarios",          label: "Сценарии", perm: "scenarios.view" },
-    { key: "/test-data",          label: "Тестовые данные", perm: "test_data.view" },
-    { key: "/knowledge",          label: "База знаний", perm: "knowledge.view" },
-    { key: "/workspace/members",  label: "Участники пространства" },
-    { key: "/workspace/apps",     label: "Приложения пространства" },
-    { key: "/settings",           label: "Настройки" },
-    { key: "/devices",            label: "Устройства", perm: "devices.view" },
-    { key: "/models",             label: "LLM модели", perm: "models.view" },
-    { key: "/admin/users",        label: "Пользователи", perm: "users.view" },
-    { key: "/dictionaries",       label: "Справочники", perm: "dictionaries.view" },
-    { key: "/apps/store",         label: "Магазин приложений" },
-    { key: "/admin/apps",         label: "Модерация приложений", perm: "apps.moderate" },
-    { key: "/admin/feedback",     label: "Обращения", perm: "users.view" },
-    { key: "/help",               label: "Справка" },
-  ];
 
   const hidden = new Set(q.data?.hidden_nav_items ?? []);
 
   const toggle = (key: string, checked: boolean) => {
     const next = new Set(hidden);
-    if (checked) next.delete(key); else next.add(key);
+    if (checked) next.delete(key);
+    else next.add(key);
     m.mutate(Array.from(next));
   };
 
+  const allowedItems = NAV_ITEMS.filter((it) =>
+    canViewNavItem(user, it.permission),
+  );
+  const sections: {
+    key: string;
+    title: string;
+    items: typeof allowedItems;
+  }[] = [
+    {
+      key: "ws",
+      title: t(NAV_GROUPS.ws.i18nKey, { defaultValue: NAV_GROUPS.ws.label }),
+      items: allowedItems.filter((it) => it.group === "ws"),
+    },
+    {
+      key: "sys",
+      title: t(NAV_GROUPS.sys.i18nKey, { defaultValue: NAV_GROUPS.sys.label }),
+      items: allowedItems.filter((it) => it.group === "sys"),
+    },
+    {
+      key: "root",
+      title: t("profile.navGeneralSections"),
+      items: allowedItems.filter((it) => it.group === "root"),
+    },
+  ].filter((sec) => sec.items.length > 0);
+
   return (
     <Card loading={q.isLoading}>
+      <QueryErrorAlert error={q.error} onRetry={() => q.refetch()} />
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="Скрыть лишние пункты бокового меню"
-        description={
-          <>
-            Снимите галочку — пункт пропадёт из вашего сайдбара. Настройка
-            применяется только к вам. Права доступа не меняются: скрытые
-            разделы остаются доступны по прямой ссылке.
-          </>
-        }
+        title={t("profile.navInfoTitle")}
+        description={t("profile.navInfoDesc")}
       />
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-          gap: 8,
-        }}
-      >
-        {ITEMS.filter((it) => !it.perm || perms.has(it.perm)).map((it) => {
-          const visible = !hidden.has(it.key);
-          return (
-            <Checkbox
-              key={it.key}
-              checked={visible}
-              onChange={(e) => toggle(it.key, e.target.checked)}
+
+      <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+        {sections.map((sec) => (
+          <div
+            key={sec.key}
+            style={{
+              border: `1px solid ${token.colorBorderSecondary}`,
+              borderRadius: token.borderRadiusLG,
+              padding: "14px 16px",
+            }}
+          >
+            <Typography.Text
+              strong
+              style={{ display: "block", marginBottom: 10, fontSize: 13 }}
             >
-              {it.label}
-              <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 11 }}>
-                {it.key}
-              </Typography.Text>
-            </Checkbox>
-          );
-        })}
-      </div>
+              {sec.title}
+            </Typography.Text>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
+                gap: 10,
+              }}
+            >
+              {sec.items.map((it) => {
+                const visible = !hidden.has(it.key);
+                const IconComp = it.icon;
+                const labelText = it.i18nKey
+                  ? t(it.i18nKey, { defaultValue: it.label })
+                  : it.label;
+                return (
+                  <Checkbox
+                    key={it.key}
+                    checked={visible}
+                    disabled={m.isPending}
+                    onChange={(e) => toggle(it.key, e.target.checked)}
+                  >
+                    <Space size={6}>
+                      <IconComp style={{ color: token.colorTextSecondary }} />
+                      <span>{labelText}</span>
+                    </Space>
+                  </Checkbox>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </Space>
+
+      {hidden.size > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <Button
+            size="small"
+            disabled={m.isPending}
+            onClick={() => m.mutate([])}
+          >
+            {t("profile.showAllNavItems")}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

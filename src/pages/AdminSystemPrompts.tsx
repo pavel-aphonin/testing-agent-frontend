@@ -1,20 +1,12 @@
 /**
  * Admin page «Системные промпты» (PER-111).
- *
- * Lists every editable LLM prompt slot (``goal_decide.system`` and
- * friends) and lets the admin tweak the text without a redeploy.
- * Reset reverts to the migration's ``default_content`` — the operator
- * always has a way back from a bad edit.
- *
- * The page intentionally surfaces the prompt mechanics to the admin:
- * the placeholders list is shown so they know which ``{{...}}`` markers
- * MUST stay in the body, and the editor warns before reset / save.
  */
 
 import {
   EditOutlined,
   ExclamationCircleOutlined,
   ReloadOutlined,
+  SearchOutlined,
   UndoOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +24,7 @@ import {
   theme,
 } from "antd";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   listSystemPrompts,
@@ -39,6 +32,9 @@ import {
   updateSystemPrompt,
 } from "@/api/systemPrompts";
 import { DataTable, type DataTableColumn } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { useUrlParam } from "@/hooks/useUrlState";
 import type { SystemPromptRead, SystemPromptUpdate } from "@/types";
 import { notify } from "@/utils/notify";
 
@@ -48,8 +44,18 @@ interface EditFormValues {
   content: string;
 }
 
-function formatDate(iso: string): string {
+function formatDate(iso: string, isEn: boolean): string {
   const d = new Date(iso);
+  if (isEn) {
+    return d.toLocaleString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  }
   const day = String(d.getDate()).padStart(2, "0");
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const year = d.getFullYear();
@@ -57,15 +63,14 @@ function formatDate(iso: string): string {
   return `${day}.${month}.${year} ${time}`;
 }
 
-/** When ``embedded`` is true the page hides its own top title bar
- * (the parent tab already has a heading) and tightens the layout.
- * PER-123 uses this to mount the page as a tab inside /settings.
- */
 export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } = {}) {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
   const queryClient = useQueryClient();
   const { token } = theme.useToken();
   const [form] = Form.useForm<EditFormValues>();
   const [editing, setEditing] = useState<SystemPromptRead | null>(null);
+  const [search, setSearch] = useUrlParam("q", "", { replace: true });
 
   const promptsQuery = useQuery({
     queryKey: ["system-prompts"],
@@ -76,7 +81,7 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
     mutationFn: ({ code, payload }: { code: string; payload: SystemPromptUpdate }) =>
       updateSystemPrompt(code, payload),
     onSuccess: () => {
-      notify.success("Промпт сохранён");
+      notify.success(t("systemPrompts.savedToast"));
       queryClient.invalidateQueries({ queryKey: ["system-prompts"] });
       setEditing(null);
       form.resetFields();
@@ -84,9 +89,6 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-      // PER-111: backend returns {code, message, missing:[...]} on
-      // missing placeholders. Render its message + list so the admin
-      // sees exactly which {{var}} they dropped.
       if (
         detail &&
         typeof detail === "object" &&
@@ -94,9 +96,9 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
       ) {
         const d = detail as { message?: string; missing?: string[] };
         const list = (d.missing ?? []).map((m) => `{{${m}}}`).join(", ");
-        notify.error(d.message ?? "Не хватает плейсхолдеров", list);
+        notify.error(d.message ?? t("systemPrompts.missingPlaceholdersToast"), list);
       } else {
-        notify.error("Не удалось сохранить промпт");
+        notify.error(t("systemPrompts.saveFailedToast"));
       }
     },
   });
@@ -104,15 +106,14 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
   const resetMutation = useMutation({
     mutationFn: (code: string) => resetSystemPrompt(code),
     onSuccess: () => {
-      notify.success("Промпт сброшен к значению по умолчанию");
+      notify.success(t("systemPrompts.resetToast"));
       queryClient.invalidateQueries({ queryKey: ["system-prompts"] });
       setEditing(null);
       form.resetFields();
     },
-    onError: () => notify.error("Не удалось сбросить промпт"),
+    onError: () => notify.error(t("systemPrompts.resetFailedToast")),
   });
 
-  // Sync the form whenever we open the drawer for a different prompt.
   useEffect(() => {
     if (editing) {
       form.setFieldsValue({
@@ -123,117 +124,226 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
     }
   }, [editing, form]);
 
-  const rows = useMemo(() => promptsQuery.data ?? [], [promptsQuery.data]);
+  const rows = useMemo(() => {
+    const all = promptsQuery.data ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (p) =>
+        p.code.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        (p.description ?? "").toLowerCase().includes(q) ||
+        p.content.toLowerCase().includes(q),
+    );
+  }, [promptsQuery.data, search]);
 
   const columns: DataTableColumn<SystemPromptRead>[] = [
     {
-      title: "Код",
+      title: t("systemPrompts.columns.code"),
       dataIndex: "code",
       key: "code",
-      width: 220,
-      render: (code: unknown) => (
-        <Typography.Text code style={{ fontSize: 12 }}>
-          {code as string}
-        </Typography.Text>
-      ),
+      width: 168,
+      ellipsis: { showTitle: true },
+      render: (code: unknown) => {
+        const val = String(code ?? "");
+        return (
+          <Typography.Text
+            code
+            ellipsis={{ tooltip: val }}
+            style={{ fontSize: 12, display: "block", maxWidth: "100%" }}
+          >
+            {val}
+          </Typography.Text>
+        );
+      },
     },
     {
-      title: "Название",
+      title: t("systemPrompts.columns.name"),
       dataIndex: "name",
       key: "name",
+      ellipsis: { showTitle: true },
       sorter: (a, b) => a.name.localeCompare(b.name),
-      render: (name: unknown, row) => (
-        <div>
-          <Typography.Text strong>{name as string}</Typography.Text>
-          {row.description ? (
-            <Typography.Paragraph
-              type="secondary"
-              style={{ marginBottom: 0, fontSize: 12 }}
-              ellipsis={{ rows: 2 }}
+      render: (name: unknown, row) => {
+        const val = String(name ?? "");
+        const previewSnippet =
+          row.content.length > 360 ? `${row.content.slice(0, 360)}…` : row.content;
+        return (
+          <div style={{ minWidth: 0, maxWidth: "100%" }}>
+            <Typography.Text
+              strong
+              ellipsis={{ tooltip: val }}
+              style={{ display: "block", maxWidth: "100%" }}
             >
-              {row.description}
-            </Typography.Paragraph>
-          ) : null}
-        </div>
-      ),
+              {val}
+            </Typography.Text>
+            {row.description ? (
+              <Typography.Paragraph
+                type="secondary"
+                style={{ marginBottom: 2, fontSize: 12 }}
+                ellipsis={{ rows: 1, tooltip: row.description }}
+              >
+                {row.description}
+              </Typography.Paragraph>
+            ) : null}
+            <Tooltip
+              title={
+                <pre
+                  style={{
+                    margin: 0,
+                    maxWidth: 420,
+                    maxHeight: 220,
+                    overflow: "auto",
+                    whiteSpace: "pre-wrap",
+                    fontSize: 11,
+                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                  }}
+                >
+                  {previewSnippet}
+                </pre>
+              }
+            >
+              <Typography.Text
+                type="secondary"
+                ellipsis
+                style={{
+                  display: "block",
+                  maxWidth: "100%",
+                  fontSize: 11,
+                  fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                  opacity: 0.78,
+                }}
+              >
+                {row.content.replace(/\s+/g, " ").trim()}
+              </Typography.Text>
+            </Tooltip>
+          </div>
+        );
+      },
     },
     {
-      // PER-123: leave width auto-fit. The tag list wraps so a slot
-      // with 8 placeholders no longer cuts off mid-tag like on the
-      // original page.
-      title: "Плейсхолдеры",
+      title: t("systemPrompts.columns.placeholders"),
       dataIndex: "placeholders",
       key: "placeholders",
+      width: 240,
       render: (placeholders: unknown) => {
         const ph = (placeholders as string[] | undefined) ?? [];
         if (ph.length === 0) {
           return (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              — (статический текст)
+              {t("systemPrompts.staticText")}
             </Typography.Text>
           );
         }
+        const MAX_VISIBLE = 6;
+        const visible = ph.slice(0, MAX_VISIBLE);
+        const hidden = ph.slice(MAX_VISIBLE);
         return (
-          <Space size={[4, 4]} wrap>
-            {ph.map((p) => (
-              <Tag
-                key={p}
-                style={{
-                  fontFamily: "monospace",
-                  fontSize: 11,
-                  marginInlineEnd: 0,
-                }}
-              >
-                {`{{${p}}}`}
-              </Tag>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 4,
+              maxWidth: "100%",
+            }}
+          >
+            {visible.map((p) => (
+              <Tooltip key={p} title={`{{${p}}}`}>
+                <Tag
+                  style={{
+                    fontFamily: "monospace",
+                    fontSize: 11,
+                    margin: 0,
+                    maxWidth: "100%",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {`{{${p}}}`}
+                </Tag>
+              </Tooltip>
             ))}
-          </Space>
+            {hidden.length > 0 && (
+              <Tooltip
+                title={
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: 4,
+                      maxWidth: 360,
+                    }}
+                  >
+                    {hidden.map((p) => (
+                      <code key={p} style={{ fontSize: 11 }}>
+                        {`{{${p}}}`}
+                      </code>
+                    ))}
+                  </div>
+                }
+              >
+                <Tag
+                  style={{
+                    fontSize: 11,
+                    margin: 0,
+                    cursor: "help",
+                    fontWeight: 600,
+                  }}
+                >
+                  +{hidden.length}
+                </Tag>
+              </Tooltip>
+            )}
+          </div>
         );
       },
     },
     {
-      title: "Изменён",
+      title: t("systemPrompts.columns.updatedAt"),
       dataIndex: "updated_at",
       key: "updated_at",
-      width: 180,
+      width: 148,
       sorter: (a, b) =>
         new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime(),
       render: (v: unknown) => (
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {formatDate(v as string)}
+        <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+          {formatDate(v as string, isEn)}
         </Typography.Text>
       ),
     },
     {
-      title: "",
+      title: t("systemPrompts.columns.actions"),
       key: "actions",
-      width: 240,
+      width: 96,
       toggleable: false,
       render: (_: unknown, row) => (
         <Space size={4}>
-          <Button
-            icon={<EditOutlined />}
-            size="small"
-            onClick={() => setEditing(row)}
-          >
-            Изменить
-          </Button>
+          <Tooltip title={t("systemPrompts.editTooltip")}>
+            <Button
+              icon={<EditOutlined />}
+              size="small"
+              aria-label={t("systemPrompts.editAria", { code: row.code })}
+              onClick={() => setEditing(row)}
+              style={{ minWidth: 28, minHeight: 28 }}
+            />
+          </Tooltip>
           <Popconfirm
-            title="Сбросить промпт к значению по умолчанию?"
-            description="Текущая версия будет потеряна. Изменится поведение агента — после сброса прогоните демо-сценарий."
-            okText="Сбросить"
-            cancelText="Отмена"
+            title={t("systemPrompts.resetConfirmTitle")}
+            description={t("systemPrompts.resetConfirmDesc")}
+            okText={t("common.reset")}
+            cancelText={t("common.cancel")}
             okButtonProps={{ danger: true }}
             onConfirm={() => resetMutation.mutate(row.code)}
           >
-            <Tooltip title="Откатиться к тексту из миграции">
+            <Tooltip title={t("systemPrompts.resetTooltip")}>
               <Button
                 icon={<UndoOutlined />}
                 size="small"
                 danger
+                aria-label={t("systemPrompts.resetAria", { code: row.code })}
                 loading={
                   resetMutation.isPending && resetMutation.variables === row.code
                 }
+                style={{ minWidth: 28, minHeight: 28 }}
               />
             </Tooltip>
           </Popconfirm>
@@ -251,70 +361,123 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
     }
     if (values.content !== editing.content) patch.content = values.content;
     if (Object.keys(patch).length === 0) {
-      notify.info("Изменений нет");
+      notify.info(t("systemPrompts.noChangesToast"));
       setEditing(null);
       return;
     }
     updateMutation.mutate({ code: editing.code, payload: patch });
   };
 
+  const handleRequestClose = () => {
+    if (editing) {
+      const vals = form.getFieldsValue(true) as Partial<EditFormValues>;
+      const hasUnsaved =
+        (vals.name ?? editing.name) !== editing.name ||
+        (vals.description ?? editing.description ?? "") !==
+          (editing.description ?? "") ||
+        (vals.content ?? editing.content) !== editing.content;
+      if (hasUnsaved) {
+        Modal.confirm({
+          title: t("systemPrompts.unsavedConfirmTitle", {
+            defaultValue: "Закрыть без сохранения?",
+          }),
+          content: t("systemPrompts.unsavedConfirmDesc", {
+            defaultValue:
+              "В системном промпте есть несохранённые изменения. Они будут потеряны.",
+          }),
+          okText: t("systemPrompts.discardBtn", {
+            defaultValue: "Закрыть без сохранения",
+          }),
+          okButtonProps: { danger: true },
+          cancelText: t("common.cancel"),
+          onOk: () => {
+            setEditing(null);
+            form.resetFields();
+          },
+        });
+        return;
+      }
+    }
+    setEditing(null);
+    form.resetFields();
+  };
+
+  const handleRefresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["system-prompts"] });
+
   return (
     <>
-      <Space style={{ marginBottom: 16 }} size="middle" wrap>
-        {!embedded && (
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            Промпты
-          </Typography.Title>
-        )}
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={() =>
-            queryClient.invalidateQueries({ queryKey: ["system-prompts"] })
-          }
-          loading={promptsQuery.isFetching}
-        >
-          Обновить
-        </Button>
-      </Space>
+      {!embedded && (
+        <PageHeader
+          title={t("systemPrompts.title")}
+          subtitle={t("systemPrompts.subtitle")}
+          onRefresh={handleRefresh}
+          refreshLoading={promptsQuery.isFetching}
+        />
+      )}
 
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="Промпты управляют поведением LLM-агента"
-        description={
-          <span>
-            При редактировании сохраняйте все плейсхолдеры из колонки
-            «Плейсхолдеры» — без них агент не подставит данные в нужные
-            места. Кнопка <UndoOutlined /> сбросит выбранный промпт к
-            значению из миграции.
-          </span>
-        }
+        title={t("systemPrompts.infoTitle")}
+        description={t("systemPrompts.infoDescPrefix")}
       />
 
       <DataTable<SystemPromptRead>
         tableKey="system-prompts"
         rowKey="code"
+        fitContainer
         columns={columns}
         dataSource={rows}
         loading={promptsQuery.isLoading}
+        error={promptsQuery.error}
+        onRetry={() => promptsQuery.refetch()}
         size="small"
         pagination={false}
-        scroll={{ x: "max-content" }}
+        leftToolbar={
+          <Input
+            allowClear
+            prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+            placeholder={t("systemPrompts.searchPlaceholder")}
+            aria-label={t("systemPrompts.searchAria")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ maxWidth: 340 }}
+          />
+        }
+        toolbar={
+          embedded ? (
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={handleRefresh}
+              loading={promptsQuery.isFetching}
+              aria-label={t("common.refresh")}
+            >
+              {t("common.refresh")}
+            </Button>
+          ) : undefined
+        }
+        locale={{
+          emptyText: promptsQuery.isLoading ? undefined : (
+            <EmptyState
+              compact
+              title={t("systemPrompts.emptyTitle")}
+              description={t("systemPrompts.emptyDesc")}
+            />
+          ),
+        }}
       />
 
       <Modal
         open={editing !== null}
-        title={editing ? `Промпт: ${editing.code}` : ""}
-        onCancel={() => {
-          setEditing(null);
-          form.resetFields();
-        }}
+        title={editing ? t("systemPrompts.modalTitle", { code: editing.code }) : ""}
+        onCancel={handleRequestClose}
         onOk={() => form.submit()}
-        okText="Сохранить"
-        cancelText="Отмена"
+        okText={t("common.save")}
+        cancelText={t("common.cancel")}
         confirmLoading={updateMutation.isPending}
-        width={Math.min(960, typeof window !== "undefined" ? window.innerWidth - 80 : 960)}
+        width="min(960px, calc(100vw - 24px))"
         destroyOnHidden
       >
         {editing && (
@@ -328,17 +491,17 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
               content: editing.content,
             }}
           >
-            <Form.Item label="Код">
+            <Form.Item label={t("systemPrompts.codeLabel")}>
               <Input value={editing.code} disabled />
             </Form.Item>
             <Form.Item
-              label="Название (для админ-UI)"
+              label={t("systemPrompts.nameLabel")}
               name="name"
-              rules={[{ required: true, message: "Название обязательно" }]}
+              rules={[{ required: true, message: t("systemPrompts.nameRequired") }]}
             >
-              <Input maxLength={160} />
+              <Input autoFocus maxLength={160} />
             </Form.Item>
-            <Form.Item label="Краткое описание" name="description">
+            <Form.Item label={t("systemPrompts.descriptionLabel")} name="description">
               <Input.TextArea rows={2} maxLength={2000} />
             </Form.Item>
             {editing.placeholders.length > 0 && (
@@ -348,7 +511,7 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
                     <ExclamationCircleOutlined
                       style={{ color: token.colorWarning, marginRight: 6 }}
                     />
-                    Обязательные плейсхолдеры в тексте
+                    {t("systemPrompts.requiredPlaceholders")}
                   </span>
                 }
               >
@@ -362,9 +525,9 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
               </Form.Item>
             )}
             <Form.Item
-              label="Текст промпта"
+              label={t("systemPrompts.contentLabel")}
               name="content"
-              rules={[{ required: true, message: "Текст обязателен" }]}
+              rules={[{ required: true, message: t("systemPrompts.contentRequired") }]}
             >
               <Input.TextArea
                 rows={20}

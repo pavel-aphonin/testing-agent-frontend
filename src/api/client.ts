@@ -1,10 +1,44 @@
 import axios from "axios";
 
 import { decodeJwtExp, refreshAccessToken } from "@/api/auth";
+import i18n from "@/i18n";
 import { useAuthStore } from "@/store/auth";
 
+export function toWsBaseUrl(): string {
+  const http = resolveApiBaseUrl();
+  if (http.startsWith("https://")) return "wss://" + http.slice("https://".length);
+  if (http.startsWith("http://")) return "ws://" + http.slice("http://".length);
+  const proto = typeof window !== "undefined" && window.location.protocol === "https:" ? "wss:" : "ws:";
+  const host = typeof window !== "undefined" ? window.location.host : "127.0.0.1:8000";
+  return `${proto}//${host}${http}`;
+}
+
+export function resolveApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL || "").trim();
+  if (!configured) {
+    return typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8000";
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const parsed = new URL(configured);
+      const browserHost = window.location.hostname;
+      if (
+        (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") &&
+        browserHost &&
+        parsed.hostname !== browserHost
+      ) {
+        parsed.hostname = browserHost;
+        return parsed.toString().replace(/\/$/, "");
+      }
+    } catch {
+      return configured;
+    }
+  }
+  return configured;
+}
+
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: resolveApiBaseUrl(),
   // PER-47: axios defaults to 0 (no timeout) — without this an unresponsive
   // backend leaves the UI in a permanent spinner. 120s comfortably covers
   // the slowest legitimate calls (RAG ingestion, big-app upload).
@@ -80,6 +114,11 @@ apiClient.interceptors.request.use(async (config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  const lang = (i18n.resolvedLanguage || i18n.language || "ru").toLowerCase().startsWith("en")
+    ? "en"
+    : "ru";
+  config.headers["X-Lang"] = lang;
+  config.headers["Accept-Language"] = lang === "en" ? "en-US,en;q=0.9" : "ru-RU,ru;q=0.9";
   return config;
 });
 

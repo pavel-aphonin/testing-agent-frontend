@@ -1,58 +1,117 @@
 import { ExclamationCircleOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Button, Result, Typography } from "antd";
+import { Button, Result, Typography, theme } from "antd";
+import type { TFunction } from "i18next";
 import React from "react";
+import { useTranslation } from "react-i18next";
+import { useInRouterContext, useLocation } from "react-router-dom";
 
+import { isStaleChunkError, tryReloadOnceOnStaleChunk } from "@/App";
 import { captureException } from "@/observability/sentry";
+
+interface InnerProps {
+  children: React.ReactNode;
+  pathnameKey: string;
+  primaryColor: string;
+  t: TFunction;
+}
 
 interface State {
   hasError: boolean;
   error: Error | null;
 }
 
-/**
- * Top-level error boundary.
- *
- * Catches any uncaught render error in the wrapped subtree and shows a
- * friendly "Что-то пошло не так" page instead of the white screen of
- * death. The reload button hard-refreshes; the back link uses
- * window.history (we deliberately avoid useNavigate here because that
- * hook isn't safe to use in error boundary fallback).
- */
-export class ErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  State
-> {
+class ErrorBoundaryInner extends React.Component<InnerProps, State> {
   state: State = { hasError: false, error: null };
 
-  static getDerivedStateFromError(error: Error) {
+  static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error };
   }
 
+  componentDidMount() {
+    if (typeof window !== "undefined") {
+      window.addEventListener("popstate", this.handlePopState);
+    }
+  }
+
+  componentWillUnmount() {
+    if (typeof window !== "undefined") {
+      window.removeEventListener("popstate", this.handlePopState);
+    }
+  }
+
+  componentDidUpdate(prevProps: InnerProps) {
+    if (this.state.hasError && prevProps.pathnameKey !== this.props.pathnameKey) {
+      this.setState({ hasError: false, error: null });
+    }
+  }
+
+  private handlePopState = () => {
+    if (this.state.hasError) {
+      this.setState({ hasError: false, error: null });
+    }
+  };
+
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    // PER-183: ship to Sentry when configured. ``captureException``
-    // no-ops when ``initSentry`` decided the DSN was empty, so this
-    // is safe to call unconditionally.
+    if (tryReloadOnceOnStaleChunk(error)) {
+      return;
+    }
     captureException(error, {
       tags: { source: "react-error-boundary" },
       contexts: { react: { componentStack: info.componentStack } },
     });
-    // Keep the console log too — devs still want a stack trace right
-    // in the inspector without alt-tabbing to Sentry, and dev builds
-    // typically don't have a DSN configured.
     console.error("[ErrorBoundary]", error, info);
   }
 
   render() {
     if (!this.state.hasError) return this.props.children;
+    const { t, primaryColor } = this.props;
 
-    const detail = this.state.error?.message ?? "Неизвестная ошибка";
+    if (isStaleChunkError(this.state.error)) {
+      return (
+        <div style={{ padding: 32 }}>
+          <Result
+            status="info"
+            title={t("errorBoundary.staleTitle", {
+              defaultValue: "Доступна обновлённая сборка интерфейса",
+            })}
+            subTitle={t("errorBoundary.staleSubtitle", {
+              defaultValue: "Выпущена новая версия интерфейса — обновите страницу.",
+            })}
+            extra={[
+              <Button
+                key="reload"
+                type="primary"
+                icon={<ReloadOutlined />}
+                onClick={() => window.location.reload()}
+              >
+                {t("errorBoundary.reloadPage", { defaultValue: "Обновить страницу" })}
+              </Button>,
+            ]}
+          />
+        </div>
+      );
+    }
+
+    const detail =
+      this.state.error?.message ||
+      t("errorBoundary.unknownError", { defaultValue: "Неизвестная ошибка" });
+
     return (
       <div style={{ padding: 32 }}>
         <Result
           status="500"
-          icon={<ExclamationCircleOutlined style={{ color: "#EE3424" }} />}
-          title="Что-то пошло не так..."
-          subTitle="Произошла непредвиденная ошибка. Попробуйте обновить страницу."
+          icon={
+            <ExclamationCircleOutlined
+              style={{ color: primaryColor || "var(--ta-color-primary, #D42416)" }}
+            />
+          }
+          title={t("errorBoundary.crashTitle", {
+            defaultValue: "Что-то пошло не так...",
+          })}
+          subTitle={t("errorBoundary.crashSubtitle", {
+            defaultValue:
+              "Произошла непредвиденная ошибка. Попробуйте обновить страницу или перейти в другой раздел.",
+          })}
           extra={[
             <Button
               key="reload"
@@ -60,23 +119,18 @@ export class ErrorBoundary extends React.Component<
               icon={<ReloadOutlined />}
               onClick={() => window.location.reload()}
             >
-              Обновить страницу
+              {t("errorBoundary.reloadPage", { defaultValue: "Обновить страницу" })}
             </Button>,
-            <Button
-              key="back"
-              onClick={() => window.history.back()}
-            >
-              Назад
+            <Button key="back" onClick={() => window.history.back()}>
+              {t("errorBoundary.back", { defaultValue: "Назад" })}
             </Button>,
           ]}
         >
-          <details style={{ marginTop: 16, opacity: 0.65 }}>
-            <summary style={{ cursor: "pointer" }}>Подробности ошибки</summary>
-            <Typography.Paragraph
-              code
-              copyable
-              style={{ marginTop: 8, fontSize: 12 }}
-            >
+          <details style={{ marginTop: 16, opacity: 0.75 }}>
+            <summary style={{ cursor: "pointer" }}>
+              {t("errorBoundary.details", { defaultValue: "Подробности ошибки" })}
+            </summary>
+            <Typography.Paragraph code copyable style={{ marginTop: 8, fontSize: 12 }}>
               {detail}
             </Typography.Paragraph>
           </details>
@@ -84,4 +138,41 @@ export class ErrorBoundary extends React.Component<
       </div>
     );
   }
+}
+
+function RouterLocationBridge({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  return (
+    <ErrorBoundaryInner
+      pathnameKey={location.pathname}
+      primaryColor={token.colorPrimary}
+      t={t}
+    >
+      {children}
+    </ErrorBoundaryInner>
+  );
+}
+
+export function ErrorBoundary({ children }: { children: React.ReactNode }) {
+  const inRouter = useInRouterContext();
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+
+  if (inRouter) {
+    return <RouterLocationBridge>{children}</RouterLocationBridge>;
+  }
+
+  const pathnameKey =
+    typeof window !== "undefined" ? window.location.pathname : "/";
+  return (
+    <ErrorBoundaryInner
+      pathnameKey={pathnameKey}
+      primaryColor={token.colorPrimary}
+      t={t}
+    >
+      {children}
+    </ErrorBoundaryInner>
+  );
 }

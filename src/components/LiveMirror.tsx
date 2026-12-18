@@ -1,4 +1,4 @@
-import { theme } from "antd";
+import { Spin, theme } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,24 +14,8 @@ interface Props {
 
 /**
  * Live mirror of the iOS simulator window during a real-iOS exploration run.
- *
- * Uses authenticated snapshot polling instead of an MJPEG `<img>` because
- * `<img>` can't carry the JWT bearer header — and exposing the mirror
- * endpoint without auth would let anyone on the LAN watch the simulator.
- *
- * Behavior:
- * - On success: poll at intervalMs (200ms / 5fps).
- * - On failure: keep polling at retryIntervalMs (1500ms / "auto-recovery"),
- *   showing a "waiting for simulator" placeholder. Never gives up — the
- *   sidecar might come up a few seconds after the run starts (worker
- *   needs to claim the run, launch the app, boot capture). The previous
- *   "hide after 8 failures" behavior was wrong: it killed the mirror
- *   for the entire page session if the user opened RunProgress before
- *   the worker had spawned SimMirror.
- *
- * 5fps is a good demo balance: looks live, ~250KB/sec at JPEG q=70
- * width=480, and the backend proxy stays cheap because each frame is one
- * short HTTP round trip rather than a long streaming connection.
+ * Uses authenticated snapshot polling with `AbortController` cleanup and
+ * object URL eviction so frames stream at ~5 fps without leaking memory.
  */
 export function LiveMirror({
   runId,
@@ -41,62 +25,57 @@ export function LiveMirror({
   const { token } = theme.useToken();
   const { t } = useTranslation();
   const [src, setSrc] = useState<string | null>(null);
-  const [waiting, setWaiting] = useState(true);
-  const aliveRef = useRef(true);
   const objectUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
-    aliveRef.current = true;
-    setWaiting(true);
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
+
     setSrc(null);
 
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
     const tick = async () => {
-      if (!aliveRef.current) return;
+      if (!alive) return;
       let nextDelay = intervalMs;
+      const controller = new AbortController();
+      activeController = controller;
+
       try {
         const response = await apiClient.get(
           `/api/runs/${runId}/mirror/snapshot`,
-          { responseType: "blob" },
+          { responseType: "blob", signal: controller.signal },
         );
-        if (!aliveRef.current) return;
-        // Revoke the previous object URL to avoid leaking memory
-        // across N hundreds of frames.
+        if (!alive || controller.signal.aborted) return;
         if (objectUrlRef.current) {
           URL.revokeObjectURL(objectUrlRef.current);
         }
         const url = URL.createObjectURL(response.data as Blob);
         objectUrlRef.current = url;
         setSrc(url);
-        setWaiting(false);
       } catch {
-        // Keep showing the previous frame if we have one — better than
-        // a flash of "waiting" when a single request hiccups. Only
-        // switch to the placeholder if we never got a frame at all.
-        setWaiting((prev) => prev || src === null);
         nextDelay = retryIntervalMs;
       } finally {
-        if (aliveRef.current) {
+        if (activeController === controller) {
+          activeController = null;
+        }
+        if (alive) {
           timer = setTimeout(tick, nextDelay);
         }
       }
     };
 
-    tick();
+    void tick();
 
     return () => {
-      aliveRef.current = false;
+      alive = false;
       if (timer) clearTimeout(timer);
+      activeController?.abort();
+      activeController = null;
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
       }
     };
-    // We intentionally don't depend on `src` so the closure capturing it
-    // for the placeholder check stays stable; the latest is read via
-    // setWaiting's functional form.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId, intervalMs, retryIntervalMs]);
 
   return (
@@ -114,7 +93,7 @@ export function LiveMirror({
       {src ? (
         <img
           src={src}
-          alt="iOS simulator live mirror"
+          alt={t("liveMirror.alt")}
           style={{
             maxHeight: 700,
             maxWidth: "100%",
@@ -128,15 +107,14 @@ export function LiveMirror({
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            gap: 8,
+            gap: 10,
           }}
         >
+          <Spin />
           <div>{t("runProgress.wsConnecting")}</div>
-          {waiting && (
-            <div style={{ fontSize: 11, color: token.colorTextTertiary }}>
-              {t("liveMirror.waiting")}
-            </div>
-          )}
+          <div style={{ fontSize: 11, color: token.colorTextSecondary }}>
+            {t("liveMirror.waiting")}
+          </div>
         </div>
       )}
     </div>

@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  Col,
   ColorPicker,
   Divider,
   Drawer,
@@ -10,11 +11,16 @@ import {
   Input,
   InputNumber,
   Modal,
+  Popconfirm,
+  Row,
   Select,
   Space,
   Typography,
+  theme,
 } from "antd";
-import { useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 
 import {
   createWidgetTemplate,
@@ -76,11 +82,12 @@ function extractAnnotations(
   if (!apex) return [];
   const out: { axis: "y" | "x"; value: string; label: string; color: string }[] = [];
   for (const a of apex.yaxis ?? []) {
+    const rawCol = a?.borderColor ?? "#cf1322";
     out.push({
       axis: "y",
       value: String(a?.y ?? ""),
       label: String(a?.label?.text ?? ""),
-      color: a?.borderColor ?? "#ff4d4f",
+      color: String(rawCol).toLowerCase() === "#ff4d4f" ? "#cf1322" : rawCol,
     });
   }
   for (const a of apex.xaxis ?? []) {
@@ -88,7 +95,7 @@ function extractAnnotations(
       axis: "x",
       value: String(a?.x ?? ""),
       label: String(a?.label?.text ?? ""),
-      color: a?.borderColor ?? "#1677ff",
+      color: a?.borderColor ?? "#1d39c4",
     });
   }
   return out;
@@ -97,6 +104,18 @@ function extractAnnotations(
 /** Flat row list → Apex annotations.{xaxis,yaxis} shape. Returns
  *  ``undefined`` when there's nothing to write so the caller can
  *  ``delete`` the field instead of leaving an empty container. */
+function getAnnoTextColor(bgHex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(bgHex.trim());
+  if (!m) return "#ffffff";
+  const n = parseInt(m[1]!, 16);
+  const srgb = [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const lum = 0.2126 * srgb[0]! + 0.7152 * srgb[1]! + 0.0722 * srgb[2]!;
+  return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.0556 ? "#ffffff" : "#111113";
+}
+
 function packAnnotations(
   rows: { axis: "y" | "x"; value: string; label: string; color: string }[],
 ): { xaxis?: any[]; yaxis?: any[] } | undefined {
@@ -106,7 +125,10 @@ function packAnnotations(
     const value = (r?.value ?? "").trim();
     if (!value) continue;
     const label = (r?.label ?? "").trim();
-    const color = r?.color || (r.axis === "y" ? "#ff4d4f" : "#1677ff");
+    const rawColor = r?.color || (r.axis === "y" ? "#cf1322" : "#1d39c4");
+    const color =
+      rawColor.trim().toLowerCase() === "#ff4d4f" ? "#cf1322" : rawColor;
+    const fgColor = getAnnoTextColor(color);
     const numeric = Number(value);
     const yval = !Number.isNaN(numeric) && /^-?\d/.test(value) ? numeric : value;
     if (r.axis === "y") {
@@ -118,7 +140,7 @@ function packAnnotations(
           ? {
               text: label,
               borderColor: color,
-              style: { color: "#fff", background: color, fontSize: "11px" },
+              style: { color: fgColor, background: color, fontSize: "11px" },
             }
           : undefined,
       });
@@ -132,7 +154,7 @@ function packAnnotations(
               text: label,
               borderColor: color,
               orientation: "horizontal",
-              style: { color: "#fff", background: color, fontSize: "11px" },
+              style: { color: fgColor, background: color, fontSize: "11px" },
             }
           : undefined,
       });
@@ -145,32 +167,32 @@ function packAnnotations(
   return out;
 }
 
-const WIDGET_LABELS: Record<WidgetType, string> = {
-  stat: "KPI / число",
-  progress: "Прогресс",
-  sparkline: "Спарклайн",
-  custom: "Пользовательский (пакет)",
-  line: "Линия",
-  area: "Область",
-  bar: "Столбцы вертикальные",
-  barHorizontal: "Столбцы горизонтальные",
-  mixed: "Смешанный",
-  rangeArea: "Диапазонная область",
-  rangeBar: "Range bar (timeline)",
-  funnel: "Воронка",
-  candlestick: "Свечи",
-  boxplot: "Boxplot",
-  bubble: "Пузырьки",
-  scatter: "Точки",
-  heatmap: "Теплокарта",
-  treemap: "Treemap",
-  pie: "Круговая",
-  donut: "Кольцо",
-  radar: "Радар",
-  polarArea: "Полярная",
-  radialBar: "Радиальные бары",
-  table: "Таблица",
-};
+const WIDGET_TYPES: WidgetType[] = [
+  "stat",
+  "progress",
+  "sparkline",
+  "custom",
+  "line",
+  "area",
+  "bar",
+  "barHorizontal",
+  "mixed",
+  "rangeArea",
+  "rangeBar",
+  "funnel",
+  "candlestick",
+  "boxplot",
+  "bubble",
+  "scatter",
+  "heatmap",
+  "treemap",
+  "pie",
+  "donut",
+  "radar",
+  "polarArea",
+  "radialBar",
+  "table",
+];
 
 function seriesGroup(t: WidgetType): "single" | "multi" | "tabular" {
   if (SINGLE_SERIES.includes(t)) return "single";
@@ -179,9 +201,40 @@ function seriesGroup(t: WidgetType): "single" | "multi" | "tabular" {
 }
 
 export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
   const qc = useQueryClient();
   const [form] = Form.useForm();
+  const [templateForm] = Form.useForm<{ name: string; description?: string; icon?: string }>();
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [pendingTypePatch, setPendingTypePatch] = useState<Partial<DashboardWidgetRead> | null>(null);
   const ws = useWorkspaceStore((s) => s.current);
+
+  const validateJsonObject = useCallback(
+    (_: unknown, val: unknown): Promise<void> => {
+      const str = typeof val === "string" ? val.trim() : "";
+      if (!str) return Promise.resolve();
+      try {
+        const parsed = JSON.parse(str);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return Promise.reject(new Error(t("dashboard.widgetSettings.jsonObjError")));
+        }
+        return Promise.resolve();
+      } catch {
+        return Promise.reject(new Error(t("dashboard.widgetSettings.jsonSyntaxError")));
+      }
+    },
+    [t],
+  );
+
+  const widgetTypeOptions = useMemo(
+    () =>
+      WIDGET_TYPES.map((wt) => ({
+        value: wt,
+        label: t(`dashboard.widgetTypes.${wt}`),
+      })),
+    [t],
+  );
 
   const saveTemplateM = useMutation({
     mutationFn: (v: {
@@ -189,9 +242,9 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
     }) => {
       if (!widget || !ws) throw new Error("missing ctx");
       return createWidgetTemplate(ws.id, {
-        name: v.name,
-        description: v.description,
-        icon: v.icon,
+        name: v.name.trim(),
+        description: v.description?.trim() || undefined,
+        icon: v.icon?.trim() || undefined,
         widget_type: widget.widget_type,
         datasource_code: widget.datasource_code,
         datasource_params: widget.datasource_params,
@@ -201,53 +254,21 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
       });
     },
     onSuccess: () => {
-      notify.success("Сохранено как шаблон");
+      notify.success(t("dashboard.widgetSettings.templateSavedToast"));
       qc.invalidateQueries({ queryKey: ["widget-templates"] });
+      setTemplateModalOpen(false);
+      templateForm.resetFields();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const askSaveTemplate = () => {
-    let draft = { name: widget?.title ?? "", description: "", icon: "" };
-    Modal.confirm({
-      title: "Сохранить как шаблон",
-      content: (
-        <div style={{ marginTop: 8 }}>
-          <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
-            Шаблон увидят все участники вашего пространства — они смогут
-            добавлять такой же виджет на свои дашборды одним кликом.
-          </Typography.Paragraph>
-          <Form
-            layout="vertical"
-            initialValues={draft}
-            onValuesChange={(_, all) => { draft = all; }}
-          >
-            <Form.Item label="Название" name="name"
-              rules={[{ required: true, min: 1, max: 200 }]}>
-              <Input placeholder="Например: Запуски за 14 дней" />
-            </Form.Item>
-            <Form.Item label="Иконка" name="icon">
-              <Input placeholder="📊" maxLength={4} />
-            </Form.Item>
-            <Form.Item label="Описание" name="description">
-              <Input.TextArea
-                autoSize={{ minRows: 2, maxRows: 4 }}
-                placeholder="Когда и зачем использовать"
-              />
-            </Form.Item>
-          </Form>
-        </div>
-      ),
-      okText: "Сохранить",
-      cancelText: "Отмена",
-      onOk: () => {
-        if (!draft.name?.trim()) {
-          notify.error("Название обязательно");
-          return Promise.reject();
-        }
-        return saveTemplateM.mutateAsync(draft);
-      },
+    templateForm.setFieldsValue({
+      name: widget?.title ?? "",
+      description: "",
+      icon: "",
     });
+    setTemplateModalOpen(true);
   };
 
   const dsQ = useQuery({
@@ -267,10 +288,12 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
 
   // Bucket datasources by group key so the Select can render them as
   // ``<optgroup>``s. Same order as the groups list from the backend.
-  const grouped = (() => {
+  const grouped = useMemo(() => {
     const out: { label: string; options: { value: string; label: React.ReactNode }[] }[] = [];
     const groups = dsQ.data?.groups ?? [];
     const items = dsQ.data?.items ?? [];
+    const kindLabel = (k: string) =>
+      t(`dashboard.widgetSettings.kinds.${k}`, { defaultValue: k });
     for (const g of groups) {
       const opts = items
         .filter((i) => (i.group ?? "") === g.code)
@@ -280,14 +303,13 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
             <div>
               <div>{i.name}</div>
               <Typography.Text type="secondary" style={{ fontSize: 11, display: "block" }}>
-                {i.kind} · {i.code}
+                {kindLabel(i.kind)} · {i.code}
               </Typography.Text>
             </div>
           ),
         }));
       if (opts.length) out.push({ label: g.name, options: opts });
     }
-    // Anything without a matching group — put at the end as «Прочее».
     const ungrouped = items
       .filter((i) => !groups.find((g) => g.code === i.group))
       .map((i) => ({
@@ -296,14 +318,14 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
           <div>
             <div>{i.name}</div>
             <Typography.Text type="secondary" style={{ fontSize: 11, display: "block" }}>
-              {i.kind} · {i.code}
+              {kindLabel(i.kind)} · {i.code}
             </Typography.Text>
           </div>
         ),
       }));
-    if (ungrouped.length) out.push({ label: "Прочее", options: ungrouped });
+    if (ungrouped.length) out.push({ label: t("dashboard.widgetSettings.groupOther"), options: ungrouped });
     return out;
-  })();
+  }, [dsQ.data, t]);
 
   // Live-watch widget_type so the KPI/Progress block can show/hide based
   // on the current selection (not just the saved widget). Without watch,
@@ -349,6 +371,9 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
         // for the Form.List editor; merged back on save by mergeQuickOptions.
         annotations: extractAnnotations(opts?.annotations),
       });
+    } else {
+      setTemplateModalOpen(false);
+      setPendingTypePatch(null);
     }
   }, [widget, form]);
 
@@ -463,12 +488,12 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
     mutationFn: (patch: Partial<DashboardWidgetRead>) =>
       updateWidget(widget!.id, patch),
     onSuccess: () => {
-      notify.success("Виджет сохранён");
+      notify.success(t("dashboard.widgetSettings.savedToast"));
       qc.invalidateQueries({ queryKey: ["dashboard", dashId] });
       qc.invalidateQueries({ queryKey: ["widget-data", widget!.id] });
       onClose();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   if (!widget) return null;
@@ -481,199 +506,184 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
       const fromG = seriesGroup(widget.widget_type);
       const toG = seriesGroup(patch.widget_type);
       if (fromG !== toG) {
-        Modal.confirm({
-          title: "Смена типа виджета",
-          content: (
-            <Space direction="vertical" size={8}>
-              <Typography.Paragraph style={{ margin: 0 }}>
-                Вы меняете тип c <Typography.Text code>{widget.widget_type}</Typography.Text>
-                {" "}на <Typography.Text code>{patch.widget_type}</Typography.Text>.
-              </Typography.Paragraph>
-              <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-                {fromG === "multi" && toG === "single" && (
-                  "Новый тип принимает только один ряд данных. Первый ряд " +
-                  "источника будет показан, остальные — проигнорированы."
-                )}
-                {fromG === "single" && toG === "multi" && (
-                  "Новый тип может принимать несколько рядов. Источник может " +
-                  "не давать их — виджет покажет один ряд."
-                )}
-                {(fromG === "tabular" || toG === "tabular") && (
-                  "Для таблицы нужен табличный источник (runs.recent и " +
-                  "подобные). Смена может дать «Нет данных», пока не " +
-                  "выбран совместимый источник."
-                )}
-              </Typography.Paragraph>
-              <Typography.Paragraph style={{ margin: 0 }}>
-                Продолжить?
-              </Typography.Paragraph>
-            </Space>
-          ),
-          okText: "Да, поменять",
-          cancelText: "Отмена",
-          okButtonProps: { danger: false },
-          onOk: () => updateM.mutate(patch),
-        });
+        setPendingTypePatch(patch);
         return;
       }
     }
     updateM.mutate(patch);
   };
 
+  const handleSave = () => {
+    form.validateFields().then((v) => {
+      const params: Record<string, unknown> = v.datasource_params?.trim()
+        ? JSON.parse(v.datasource_params)
+        : {};
+      let opts: Record<string, unknown> = v.chart_options?.trim()
+        ? JSON.parse(v.chart_options)
+        : {};
+      opts = mergeQuickOptions(opts, {
+        stacked: v.quick_stacked,
+        smooth: v.quick_smooth,
+        no_legend: v.quick_no_legend,
+        refresh_seconds: v.quick_refresh_seconds,
+        drilldown_url: v.quick_drilldown_url,
+        widget_type: v.widget_type,
+        kpi_unit: v.kpi_unit,
+        kpi_precision: v.kpi_precision,
+        kpi_good_direction: v.kpi_good_direction,
+        kpi_compare_baseline: v.kpi_compare_baseline,
+        progress_target: v.progress_target,
+        progress_style: v.progress_style,
+        progress_stroke_color:
+          typeof v.progress_stroke_color === "string"
+            ? v.progress_stroke_color
+            : v.progress_stroke_color?.toHexString?.() ?? "",
+        custom_package_id: v.custom_package_id,
+        annotations: (v.annotations ?? []).map((a: any) => ({
+          axis: a?.axis ?? "y",
+          value: String(a?.value ?? ""),
+          label: String(a?.label ?? ""),
+          color:
+            typeof a?.color === "string"
+              ? a.color
+              : a?.color?.toHexString?.() ?? "",
+        })),
+      });
+      commit({
+        title: v.title,
+        widget_type: v.widget_type,
+        datasource_code: v.datasource_code,
+        datasource_params: params,
+        chart_options: opts,
+      });
+    });
+  };
+
+  const fromG = seriesGroup(widget.widget_type);
+  const toG = pendingTypePatch?.widget_type
+    ? seriesGroup(pendingTypePatch.widget_type)
+    : fromG;
+
   return (
+    <>
     <Drawer
       open={!!widget}
       onClose={onClose}
-      title={`Настройки: ${widget.title}`}
-      width={520}
+      title={t("dashboard.widgetSettings.drawerTitle", { title: widget.title })}
+      size="min(540px, 100vw)"
+      styles={{
+        wrapper: { maxWidth: "100vw" },
+        body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
+      }}
       destroyOnHidden
-      extra={
-        <Space>
-          <Button onClick={askSaveTemplate}>Сохранить как шаблон</Button>
-          <Button onClick={onClose}>Отмена</Button>
-          <Button
-            type="primary"
-            onClick={() =>
-              form.validateFields().then((v) => {
-                let params: Record<string, unknown> = {};
-                let opts: Record<string, unknown> = {};
-                try { params = JSON.parse(v.datasource_params || "{}"); } catch {}
-                try { opts = JSON.parse(v.chart_options || "{}"); } catch {}
-                // Mix in the quick-option toggles that the user may have
-                // tweaked via dedicated controls. These win over what's
-                // in the raw JSON (so the UI stays as the source of truth).
-                opts = mergeQuickOptions(opts, {
-                  stacked: v.quick_stacked,
-                  smooth: v.quick_smooth,
-                  no_legend: v.quick_no_legend,
-                  refresh_seconds: v.quick_refresh_seconds,
-                  drilldown_url: v.quick_drilldown_url,
-                  widget_type: v.widget_type,
-                  kpi_unit: v.kpi_unit,
-                  kpi_precision: v.kpi_precision,
-                  kpi_good_direction: v.kpi_good_direction,
-                  kpi_compare_baseline: v.kpi_compare_baseline,
-                  progress_target: v.progress_target,
-                  progress_style: v.progress_style,
-                  // ColorPicker returns either a string (hex) or a Color
-                  // instance — normalize.
-                  progress_stroke_color: typeof v.progress_stroke_color === "string"
-                    ? v.progress_stroke_color
-                    : v.progress_stroke_color?.toHexString?.() ?? "",
-                  custom_package_id: v.custom_package_id,
-                  annotations: (v.annotations ?? []).map((a: any) => ({
-                    axis: a?.axis ?? "y",
-                    value: String(a?.value ?? ""),
-                    label: String(a?.label ?? ""),
-                    color: typeof a?.color === "string"
-                      ? a.color
-                      : a?.color?.toHexString?.() ?? "",
-                  })),
-                });
-                commit({
-                  title: v.title,
-                  widget_type: v.widget_type,
-                  datasource_code: v.datasource_code,
-                  datasource_params: params,
-                  chart_options: opts,
-                });
-              })
-            }
-            loading={updateM.isPending}
-          >
-            Сохранить
+      footer={
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <Button onClick={askSaveTemplate}>
+            {t("dashboard.widgetSettings.saveAsTemplate")}
           </Button>
-        </Space>
+          <Space>
+            <Button onClick={onClose}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              onClick={handleSave}
+              loading={updateM.isPending}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
+        </div>
       }
     >
       <Form form={form} layout="vertical">
         <Form.Item
           name="title"
-          label="Название"
+          label={t("dashboard.widgetSettings.titleLabel")}
           rules={[{ required: true, min: 1, max: 200 }]}
         >
-          <Input placeholder="Например: Запуски за неделю" />
+          <Input placeholder={t("dashboard.widgetSettings.titlePlaceholder")} />
         </Form.Item>
 
-        <Form.Item name="widget_type" label="Тип виджета">
+        <Form.Item name="widget_type" label={t("dashboard.widgetSettings.typeLabel")}>
           <Select
-            showSearch
-            options={Object.entries(WIDGET_LABELS).map(([v, l]) => ({
-              value: v,
-              label: l,
-            }))}
+            listHeight={280}
+            showSearch={{ optionFilterProp: "label" }}
+            options={widgetTypeOptions}
           />
         </Form.Item>
 
         <Form.Item
           name="datasource_code"
-          label="Источник данных"
-          extra="Что именно подсчитывается на сервере и подаётся в виджет."
+          label={t("dashboard.widgetSettings.datasourceLabel")}
+          extra={t("dashboard.widgetSettings.datasourceExtra")}
         >
           <Select
             allowClear
-            showSearch
+            listHeight={280}
             loading={dsQ.isLoading}
             options={grouped}
-            placeholder="Выберите источник"
-            // Filter on substring of the code — the visible label is
-            // a ReactNode and doesn't participate in Select's default
-            // matcher. The raw code is always Latin so it matches fine
-            // against Cyrillic typing once the user picks a prefix
-            // ("runs", "defects", etc.).
-            // Search across both the code and the human name. The
-            // option label is a ReactNode and doesn't help us match,
-            // so look up the meta by the option's value instead.
-            filterOption={(input, option) => {
-              const value = (option as { value?: string } | undefined)?.value;
-              if (!value) return false;
-              const q = input.toLowerCase();
-              const code = String(value).toLowerCase();
-              const meta = (dsQ.data?.items ?? []).find((i) => i.code === value);
-              const name = (meta?.name ?? "").toLowerCase();
-              return code.includes(q) || name.includes(q);
+            placeholder={t("dashboard.widgetSettings.datasourcePlaceholder")}
+            showSearch={{
+              filterOption: (input, option) => {
+                const value = (option as { value?: string } | undefined)?.value;
+                if (!value) return false;
+                const q = input.toLowerCase();
+                const code = String(value).toLowerCase();
+                const meta = (dsQ.data?.items ?? []).find((i) => i.code === value);
+                const name = (meta?.name ?? "").toLowerCase();
+                return code.includes(q) || name.includes(q);
+              },
             }}
           />
         </Form.Item>
 
         <Form.Item
           name="datasource_params"
-          label="Параметры источника (JSON)"
-          extra='Например: {"days": 30} или {"limit": 20}.'
+          label={t("dashboard.widgetSettings.paramsLabel")}
+          extra={t("dashboard.widgetSettings.paramsExtra")}
+          rules={[{ validator: validateJsonObject }]}
         >
-          <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} />
+          <Input.TextArea
+            autoSize={{ minRows: 2, maxRows: 6 }}
+            style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: 12 }}
+          />
         </Form.Item>
 
-        <Divider orientation="left" style={{ marginTop: 8, fontSize: 13 }}>
-          Экспресс-настройки
+        <Divider titlePlacement="left" style={{ marginTop: 8, fontSize: 13 }}>
+          {t("dashboard.widgetSettings.quickDivider")}
         </Divider>
 
-        <Space direction="vertical" size={8} style={{ width: "100%", marginBottom: 12 }}>
+        <Space orientation="vertical" size={8} style={{ width: "100%", marginBottom: 12 }}>
           <Form.Item name="quick_stacked" valuePropName="checked" style={{ marginBottom: 0 }}>
             <Checkbox>
-              Стек (для bar/barHorizontal — складывать серии друг на друга)
+              {t("dashboard.widgetSettings.stackedCheckbox")}
             </Checkbox>
           </Form.Item>
           <Form.Item name="quick_smooth" valuePropName="checked" style={{ marginBottom: 0 }}>
             <Checkbox>
-              Сглаженная линия (curve: smooth vs straight)
+              {t("dashboard.widgetSettings.smoothCheckbox")}
             </Checkbox>
           </Form.Item>
           <Form.Item name="quick_no_legend" valuePropName="checked" style={{ marginBottom: 0 }}>
             <Checkbox>
-              Скрыть легенду
+              {t("dashboard.widgetSettings.hideLegendCheckbox")}
             </Checkbox>
           </Form.Item>
 
           <Form.Item
             name="quick_refresh_seconds"
-            label="Автообновление данных, сек"
+            label={t("dashboard.widgetSettings.refreshSecondsLabel")}
             style={{ marginBottom: 0 }}
             extra={
               <span>
-                0 = выключено. Минимум 30 сек (значения ≤10 игнорируются на сервере).
-                Бэкенд кеширует одинаковые источники между виджетами, так что
-                несколько KPI на тот же источник = один SQL.
+                {t("dashboard.widgetSettings.refreshSecondsExtra")}
               </span>
             }
           >
@@ -682,90 +692,117 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
 
           <Form.Item
             name="quick_drilldown_url"
-            label="Ссылка-переход при клике на виджет"
+            label={t("dashboard.widgetSettings.drilldownLabel")}
             style={{ marginBottom: 0 }}
             extra={
               <span>
-                Поддерживаются плейсхолдеры:{" "}
+                {t("dashboard.widgetSettings.drilldownExtraPrefix")}{" "}
                 <Typography.Text code>{"{category}"}</Typography.Text>,{" "}
                 <Typography.Text code>{"{series}"}</Typography.Text>,{" "}
-                <Typography.Text code>{"{value}"}</Typography.Text>.
-                Например:{" "}
+                <Typography.Text code>{"{value}"}</Typography.Text>.{" "}
+                {t("dashboard.widgetSettings.drilldownExtraExample")}{" "}
                 <Typography.Text code>/runs?status={"{category}"}</Typography.Text>
               </span>
             }
           >
-            <Input placeholder="/runs или https://…" allowClear />
+            <Input placeholder="/runs" allowClear />
           </Form.Item>
         </Space>
 
-        {/* Annotations editor (PER-11). Form.List of {axis, value, label,
-            color} rows that get packed into Apex's annotations.{xaxis,yaxis}
-            on save. Hidden for native widgets that don't render Apex —
-            no point editing line annotations on a Stat or a Table.
-            chart_options.annotations from raw JSON keeps working as a
-            power-user override; empty rows are dropped, non-empty rows
-            override the matching axis/value pair. */}
         {!ANNO_HIDDEN_TYPES.has(watchedType ?? "") && (
           <>
-            <Divider orientation="left" style={{ marginTop: 4, fontSize: 13 }}>
-              Аннотации (пороги, цели)
+            <Divider titlePlacement="left" style={{ marginTop: 4, fontSize: 13 }}>
+              {t("dashboard.widgetSettings.annotationsDivider")}
             </Divider>
             <Form.List name="annotations">
               {(fields, { add, remove }) => (
-                <Space direction="vertical" size={4} style={{ width: "100%", marginBottom: 12 }}>
+                <Space orientation="vertical" size={8} style={{ width: "100%", marginBottom: 12 }}>
                   {fields.map((field) => (
-                    <Space key={field.key} align="baseline" wrap>
-                      <Form.Item
-                        {...field}
-                        name={[field.name, "axis"]}
-                        style={{ marginBottom: 0, width: 80 }}
-                      >
-                        <Select
-                          options={[
-                            { value: "y", label: "Y" },
-                            { value: "x", label: "X" },
-                          ]}
-                        />
-                      </Form.Item>
-                      <Form.Item
-                        {...field}
-                        name={[field.name, "value"]}
-                        style={{ marginBottom: 0, width: 120 }}
-                      >
-                        <Input placeholder="100 или 2026-04-25" />
-                      </Form.Item>
+                    <div
+                      key={field.key}
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: 6,
+                        border: `1px solid ${token.colorBorderSecondary}`,
+                        background: token.colorFillQuaternary,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        <Form.Item
+                          {...field}
+                          name={[field.name, "axis"]}
+                          style={{ marginBottom: 0, width: 84, flexShrink: 0 }}
+                        >
+                          <Select
+                            size="small"
+                            options={[
+                              { value: "y", label: t("dashboard.widgetSettings.axisY") },
+                              { value: "x", label: t("dashboard.widgetSettings.axisX") },
+                            ]}
+                          />
+                        </Form.Item>
+                        <Form.Item
+                          {...field}
+                          name={[field.name, "value"]}
+                          style={{ marginBottom: 0, flex: 1, minWidth: 0 }}
+                        >
+                          <Input
+                            size="small"
+                            placeholder={t("dashboard.widgetSettings.annoValuePlaceholder")}
+                          />
+                        </Form.Item>
+                        <Form.Item
+                          {...field}
+                          name={[field.name, "color"]}
+                          style={{ marginBottom: 0, flexShrink: 0 }}
+                        >
+                          <ColorPicker size="small" showText={false} format="hex" />
+                        </Form.Item>
+                        <Popconfirm
+                          title={t("dashboard.widgetSettings.deleteAnnoConfirm")}
+                          onConfirm={() => remove(field.name)}
+                          okText={t("common.delete")}
+                          cancelText={t("common.cancel")}
+                          okButtonProps={{ danger: true }}
+                        >
+                          <Button
+                            size="small"
+                            type="text"
+                            danger
+                            aria-label={t("dashboard.widgetSettings.deleteAnnoAria")}
+                            style={{ flexShrink: 0, minHeight: 28 }}
+                          >
+                            {t("common.delete")}
+                          </Button>
+                        </Popconfirm>
+                      </div>
                       <Form.Item
                         {...field}
                         name={[field.name, "label"]}
-                        style={{ marginBottom: 0, width: 180 }}
-                      >
-                        <Input placeholder="Подпись (SLA)" />
-                      </Form.Item>
-                      <Form.Item
-                        {...field}
-                        name={[field.name, "color"]}
                         style={{ marginBottom: 0 }}
                       >
-                        <ColorPicker showText={false} format="hex" />
+                        <Input
+                          size="small"
+                          placeholder={t("dashboard.widgetSettings.annoLabelPlaceholder")}
+                        />
                       </Form.Item>
-                      <Button size="small" type="text" danger onClick={() => remove(field.name)}>
-                        Удалить
-                      </Button>
-                    </Space>
+                    </div>
                   ))}
-                  <Space>
+                  <Space wrap>
                     <Button
                       size="small"
-                      onClick={() => add({ axis: "y", value: "", label: "", color: "#ff4d4f" })}
+                      onClick={() => add({ axis: "y", value: "", label: "", color: "#cf1322" })}
                     >
-                      + Горизонтальная (Y)
+                      {t("dashboard.widgetSettings.addHorizontalY")}
                     </Button>
                     <Button
                       size="small"
-                      onClick={() => add({ axis: "x", value: "", label: "", color: "#1677ff" })}
+                      onClick={() => add({ axis: "x", value: "", label: "", color: "#1d39c4" })}
                     >
-                      + Вертикальная (X)
+                      {t("dashboard.widgetSettings.addVerticalX")}
                     </Button>
                   </Space>
                 </Space>
@@ -774,157 +811,167 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
           </>
         )}
 
-        {/* Conditional Custom-widget package picker. Replaces the manual
-            "{\"package_id\": \"<UUID>\"}" trick in raw chart_options JSON.
-            Pulls active packages of the workspace via ``listWidgetPackages``
-            with only_active=true; disabled packages are still respected
-            if a widget already references them. */}
         {watchedType === "custom" && (
           <>
-            <Divider orientation="left" style={{ marginTop: 4, fontSize: 13 }}>
-              Пакет виджета
+            <Divider titlePlacement="left" style={{ marginTop: 4, fontSize: 13 }}>
+              {t("dashboard.widgetSettings.packageDivider")}
             </Divider>
             <Form.Item
               name="custom_package_id"
-              label="Какой пакет рендерить"
+              label={t("dashboard.widgetSettings.packageLabel")}
               style={{ marginBottom: 12 }}
               extra={
                 pkgQ.data && pkgQ.data.length === 0 ? (
                   <span>
-                    В пространстве ещё нет активных пакетов.{" "}
-                    <a
-                      href="/widget-packages"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Создать на странице «Пакеты виджетов»
-                    </a>
+                    {t("dashboard.widgetSettings.noActivePackages")}{" "}
+                    <Link to="/widget-packages" onClick={onClose}>
+                      {t("dashboard.widgetSettings.createPackageLink")}
+                    </Link>
                   </span>
                 ) : (
-                  "Выберите HTML-пакет, который будет рендериться внутри iframe этого виджета."
+                  <span>
+                    {t("dashboard.widgetSettings.packageExtra")}{" "}
+                    <Link to="/widget-packages" onClick={onClose}>
+                      {t("dashboard.widgetSettings.managePackagesLink", {
+                        defaultValue: "Управление пакетами виджетов",
+                      })}
+                    </Link>
+                  </span>
                 )
               }
             >
               <Select
                 allowClear
-                showSearch
                 loading={pkgQ.isLoading}
-                placeholder="Выберите пакет"
+                placeholder={t("dashboard.widgetSettings.packagePlaceholder")}
                 options={(pkgQ.data ?? []).map((p) => ({
                   value: p.id,
                   label: (
                     <span>
-                      {p.icon ?? "🧩"} {p.name}
+                      {p.icon && p.icon !== "🧩" ? `${p.icon} ` : ""}
+                      {p.name}
                       <Typography.Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>
                         v{p.version} · {p.code}
                       </Typography.Text>
                     </span>
                   ),
                 }))}
-                filterOption={(input, option) => {
-                  const value = (option as { value?: string } | undefined)?.value;
-                  if (!value) return false;
-                  const meta = (pkgQ.data ?? []).find((p) => p.id === value);
-                  if (!meta) return false;
-                  const q = input.toLowerCase();
-                  return (
-                    meta.name.toLowerCase().includes(q) ||
-                    meta.code.toLowerCase().includes(q)
-                  );
+                showSearch={{
+                  filterOption: (input, option) => {
+                    const value = (option as { value?: string } | undefined)?.value;
+                    if (!value) return false;
+                    const meta = (pkgQ.data ?? []).find((p) => p.id === value);
+                    if (!meta) return false;
+                    const q = input.toLowerCase();
+                    return (
+                      meta.name.toLowerCase().includes(q) ||
+                      meta.code.toLowerCase().includes(q)
+                    );
+                  },
                 }}
               />
             </Form.Item>
           </>
         )}
 
-        {/* Conditional KPI / Progress block. Visible only when the
-            currently-selected widget_type is one of these — keeps the
-            drawer tidy for chart-style widgets. ``Form.useWatch`` keeps
-            this in sync with the dropdown above without a re-save. */}
         {(watchedType === "stat" || watchedType === "progress" || watchedType === "sparkline") && (
           <>
-            <Divider orientation="left" style={{ marginTop: 4, fontSize: 13 }}>
-              {watchedType === "progress" ? "Настройки прогресса" : "Настройки KPI"}
+            <Divider titlePlacement="left" style={{ marginTop: 4, fontSize: 13 }}>
+              {watchedType === "progress"
+                ? t("dashboard.widgetSettings.progressDivider")
+                : t("dashboard.widgetSettings.kpiDivider")}
             </Divider>
-            <Space direction="vertical" size={8} style={{ width: "100%", marginBottom: 12 }}>
-              <Space wrap>
-                <Form.Item
-                  name="kpi_unit"
-                  label="Единица измерения"
-                  style={{ marginBottom: 0, width: 180 }}
-                  extra="Например: %, ms, шт"
-                >
-                  <Input maxLength={16} placeholder="—" />
-                </Form.Item>
-                <Form.Item
-                  name="kpi_precision"
-                  label="Знаков после запятой"
-                  style={{ marginBottom: 0, width: 160 }}
-                >
-                  <InputNumber min={0} max={4} style={{ width: "100%" }} />
-                </Form.Item>
-              </Space>
+            <Space orientation="vertical" size={8} style={{ width: "100%", marginBottom: 12 }}>
+              <Row gutter={12}>
+                <Col span={12}>
+                  <Form.Item
+                    name="kpi_unit"
+                    label={t("dashboard.widgetSettings.unitLabel")}
+                    style={{ marginBottom: 0 }}
+                    extra={t("dashboard.widgetSettings.unitExtra")}
+                  >
+                    <Input maxLength={16} placeholder="—" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="kpi_precision"
+                    label={t("dashboard.widgetSettings.precisionLabel")}
+                    style={{ marginBottom: 0 }}
+                  >
+                    <InputNumber min={0} max={4} style={{ width: "100%" }} />
+                  </Form.Item>
+                </Col>
+              </Row>
 
               {watchedType === "stat" && (
-                <Space wrap>
-                  <Form.Item
-                    name="kpi_good_direction"
-                    label="«Хороший» тренд"
-                    style={{ marginBottom: 0, width: 220 }}
-                    extra="Какое направление считать улучшением — определяет цвет стрелки"
-                  >
-                    <Select
-                      options={[
-                        { value: "up", label: "Рост = хорошо (зелёный ↑)" },
-                        { value: "down", label: "Падение = хорошо (зелёный ↓)" },
-                      ]}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    name="kpi_compare_baseline"
-                    label="Сравнивать с"
-                    style={{ marginBottom: 0, width: 220 }}
-                  >
-                    <Select
-                      options={[
-                        { value: "previous", label: "Предыдущим значением" },
-                        { value: "first", label: "Первым значением в ряду" },
-                      ]}
-                    />
-                  </Form.Item>
-                </Space>
+                <Row gutter={12}>
+                  <Col span={12}>
+                    <Form.Item
+                      name="kpi_good_direction"
+                      label={t("dashboard.widgetSettings.goodDirectionLabel")}
+                      style={{ marginBottom: 0 }}
+                      extra={t("dashboard.widgetSettings.goodDirectionExtra")}
+                    >
+                      <Select
+                        options={[
+                          { value: "up", label: t("dashboard.widgetSettings.goodUp") },
+                          { value: "down", label: t("dashboard.widgetSettings.goodDown") },
+                        ]}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={12}>
+                    <Form.Item
+                      name="kpi_compare_baseline"
+                      label={t("dashboard.widgetSettings.compareBaselineLabel")}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <Select
+                        options={[
+                          { value: "previous", label: t("dashboard.widgetSettings.comparePrev") },
+                          { value: "first", label: t("dashboard.widgetSettings.compareFirst") },
+                        ]}
+                      />
+                    </Form.Item>
+                  </Col>
+                </Row>
               )}
 
               {watchedType === "progress" && (
                 <>
-                  <Space wrap>
-                    <Form.Item
-                      name="progress_target"
-                      label="Цель (target)"
-                      style={{ marginBottom: 0, width: 160 }}
-                      extra="Текущее / target × 100%"
-                    >
-                      <InputNumber min={1} step={1} style={{ width: "100%" }} />
-                    </Form.Item>
-                    <Form.Item
-                      name="progress_style"
-                      label="Стиль"
-                      style={{ marginBottom: 0, width: 180 }}
-                    >
-                      <Select
-                        options={[
-                          { value: "circle", label: "Кольцо" },
-                          { value: "dashboard", label: "Дашборд (полукруг)" },
-                          { value: "line", label: "Полоса" },
-                        ]}
-                      />
-                    </Form.Item>
-                  </Space>
+                  <Row gutter={12}>
+                    <Col span={12}>
+                      <Form.Item
+                        name="progress_target"
+                        label={t("dashboard.widgetSettings.targetLabel")}
+                        style={{ marginBottom: 0 }}
+                        extra={t("dashboard.widgetSettings.targetExtra")}
+                      >
+                        <InputNumber min={1} step={1} style={{ width: "100%" }} />
+                      </Form.Item>
+                    </Col>
+                    <Col span={12}>
+                      <Form.Item
+                        name="progress_style"
+                        label={t("dashboard.widgetSettings.styleLabel")}
+                        style={{ marginBottom: 0 }}
+                      >
+                        <Select
+                          options={[
+                            { value: "circle", label: t("dashboard.widgetSettings.styleCircle") },
+                            { value: "dashboard", label: t("dashboard.widgetSettings.styleDashboard") },
+                            { value: "line", label: t("dashboard.widgetSettings.styleLine") },
+                          ]}
+                        />
+                      </Form.Item>
+                    </Col>
+                  </Row>
                   <Form.Item
                     name="progress_stroke_color"
-                    label="Цвет полосы"
+                    label={t("dashboard.widgetSettings.strokeColorLabel")}
                     style={{ marginBottom: 0 }}
-                    extra="Пусто = акцентный цвет темы"
+                    extra={t("dashboard.widgetSettings.strokeColorExtra")}
                   >
                     <ColorPicker showText format="hex" />
                   </Form.Item>
@@ -938,26 +985,126 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="Продвинутые настройки"
+          title={t("dashboard.widgetSettings.advancedAlertTitle")}
           description={
             <span>
-              Любые параметры ApexCharts можно задать в JSON ниже — они накладываются
-              поверх разумных значений по умолчанию.
+              {t("dashboard.widgetSettings.advancedAlertDesc")}
               <br />
-              Для аннотаций:{" "}
-              <Typography.Text code>{"{\"annotations\":{\"yaxis\":[{\"y\":100,\"label\":{\"text\":\"SLA\"}}]}}"}</Typography.Text>.
+              {t("dashboard.widgetSettings.advancedAlertExample")}{" "}
+              <Typography.Text code>{"{\"annotations\":{\"yaxis\":[{\"y\":100,\"label\":{\"text\":\"Target\"}}]}}"}</Typography.Text>.
             </span>
           }
         />
 
         <Form.Item
           name="chart_options"
-          label="Опции графика (ApexCharts JSON)"
-          extra="Пусто = дефолты. Переключатели выше имеют приоритет — они перетрут соответствующие поля при сохранении."
+          label={t("dashboard.widgetSettings.chartOptionsLabel")}
+          extra={t("dashboard.widgetSettings.chartOptionsExtra")}
+          rules={[{ validator: validateJsonObject }]}
         >
-          <Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} />
+          <Input.TextArea
+            autoSize={{ minRows: 3, maxRows: 10 }}
+            style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: 12 }}
+          />
         </Form.Item>
       </Form>
     </Drawer>
+
+    <Modal
+      open={templateModalOpen}
+      title={t("dashboard.widgetSettings.saveAsTemplate")}
+      okText={t("common.save")}
+      cancelText={t("common.cancel")}
+      confirmLoading={saveTemplateM.isPending}
+      onCancel={() => setTemplateModalOpen(false)}
+      onOk={() =>
+        templateForm.validateFields().then((vals) => {
+          if (!vals.name?.trim()) {
+            notify.error(t("dashboard.widgetSettings.templateNameRequired"));
+            return;
+          }
+          saveTemplateM.mutate(vals);
+        })
+      }
+      destroyOnHidden
+    >
+      <Typography.Paragraph type="secondary" style={{ fontSize: 13 }}>
+        {t("dashboard.widgetSettings.templateModalDesc")}
+      </Typography.Paragraph>
+      <Form form={templateForm} layout="vertical">
+        <Form.Item
+          label={t("dashboard.widgetSettings.titleLabel")}
+          name="name"
+          rules={[
+            {
+              required: true,
+              whitespace: true,
+              min: 1,
+              max: 200,
+              message: t("dashboard.widgetSettings.templateNameRequired"),
+            },
+          ]}
+        >
+          <Input placeholder={t("dashboard.widgetSettings.templateNamePlaceholder")} />
+        </Form.Item>
+        <Form.Item label={t("dashboard.createModal.iconLabel")} name="icon">
+          <Input placeholder="KPI" maxLength={8} />
+        </Form.Item>
+        <Form.Item label={t("dashboard.createModal.descriptionLabel")} name="description">
+          <Input.TextArea
+            autoSize={{ minRows: 2, maxRows: 4 }}
+            placeholder={t("dashboard.widgetSettings.templateDescPlaceholder")}
+          />
+        </Form.Item>
+      </Form>
+    </Modal>
+
+    <Modal
+      open={pendingTypePatch !== null}
+      title={t("dashboard.widgetSettings.typeSwitchModalTitle")}
+      okText={t("dashboard.widgetSettings.typeSwitchOk")}
+      cancelText={t("common.cancel")}
+      confirmLoading={updateM.isPending}
+      onCancel={() => setPendingTypePatch(null)}
+      onOk={() => {
+        if (pendingTypePatch) {
+          const patch = pendingTypePatch;
+          setPendingTypePatch(null);
+          updateM.mutate(patch);
+        }
+      }}
+      destroyOnHidden
+    >
+      {pendingTypePatch && (
+        <Space orientation="vertical" size={8}>
+          <Typography.Paragraph style={{ margin: 0 }}>
+            {t("dashboard.widgetSettings.typeSwitchIntro", {
+              from: t(`dashboard.widgetTypes.${widget.widget_type}`, {
+                defaultValue: widget.widget_type,
+              }),
+              to: pendingTypePatch.widget_type
+                ? t(`dashboard.widgetTypes.${pendingTypePatch.widget_type}`, {
+                    defaultValue: pendingTypePatch.widget_type,
+                  })
+                : "",
+            })}
+          </Typography.Paragraph>
+          <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+            {fromG === "multi" &&
+              toG === "single" &&
+              t("dashboard.widgetSettings.typeSwitchMultiToSingle")}
+            {fromG === "single" &&
+              toG === "multi" &&
+              t("dashboard.widgetSettings.typeSwitchSingleToMulti")}
+            {(fromG === "tabular" || toG === "tabular") &&
+              t("dashboard.widgetSettings.typeSwitchTabular")}
+          </Typography.Paragraph>
+          <Typography.Paragraph style={{ margin: 0 }}>
+            {t("dashboard.widgetSettings.typeSwitchConfirm")}
+          </Typography.Paragraph>
+        </Space>
+      )}
+    </Modal>
+    </>
   );
 }

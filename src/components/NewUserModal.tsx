@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Form, Input, Modal, Select, Switch } from "antd";
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { listRoles } from "@/api/roles";
@@ -8,38 +8,64 @@ import { createAdminUser } from "@/api/users";
 import type { AdminUserCreate } from "@/types";
 import { notify } from "@/utils/notify";
 
+const BUILTIN_ROLE_CODES = new Set([
+  "admin",
+  "moderator",
+  "tester",
+  "viewer",
+  "qa_engineer",
+]);
+
 interface NewUserModalProps {
   open: boolean;
   onClose: () => void;
 }
 
 export function NewUserModal({ open, onClose }: NewUserModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
   const [form] = Form.useForm<AdminUserCreate>();
   const queryClient = useQueryClient();
 
-  // Fetch roles from the dictionaries API
   const rolesQ = useQuery({
     queryKey: ["roles"],
     queryFn: listRoles,
     enabled: open,
   });
 
-  const roleOptions = (rolesQ.data ?? []).map((r) => ({
-    value: r.id,
-    label: `${r.name} (${r.code})`,
-  }));
+  const selectableRoles = useMemo(
+    () => (rolesQ.data ?? []).filter((r) => !r.is_group),
+    [rolesQ.data],
+  );
 
-  // Default to "tester" system role
-  const defaultRoleId = rolesQ.data?.find((r) => r.code === "tester")?.id;
+  const roleOptions = useMemo(
+    () =>
+      selectableRoles.map((r) => ({
+        value: r.id,
+        label:
+          isEn && BUILTIN_ROLE_CODES.has(r.code)
+            ? t(`roles.${r.code}`, { defaultValue: r.name })
+            : r.name,
+      })),
+    [selectableRoles, isEn, t],
+  );
 
+  // Default to "tester" system role (never a folder group)
+  const defaultRoleId =
+    selectableRoles.find((r) => r.code === "tester")?.id ??
+    selectableRoles[0]?.id;
+
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       form.resetFields();
       if (defaultRoleId) {
         form.setFieldsValue({ role_id: defaultRoleId });
       }
+    } else if (open && defaultRoleId && !form.getFieldValue("role_id")) {
+      form.setFieldsValue({ role_id: defaultRoleId });
     }
+    wasOpenRef.current = open;
   }, [open, form, defaultRoleId]);
 
   const mutation = useMutation({
@@ -61,6 +87,7 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
     <Modal
       title={t("newUserModal.title")}
       open={open}
+      width="min(480px, calc(100vw - 24px))"
       onCancel={onClose}
       onOk={() => form.submit()}
       okText={t("newUserModal.create")}
@@ -76,6 +103,13 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
           must_change_password: true,
         }}
       >
+        <button
+          type="submit"
+          style={{ display: "none" }}
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+
         <Form.Item
           name="email"
           label={t("newUserModal.email")}
@@ -84,7 +118,11 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
             { type: "email", message: t("newUserModal.emailInvalid") },
           ]}
         >
-          <Input autoComplete="off" />
+          <Input
+            autoFocus
+            autoComplete="off"
+            placeholder={t("newUserModal.emailPlaceholder")}
+          />
         </Form.Item>
 
         <Form.Item
@@ -102,12 +140,14 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
         <Form.Item
           name="role_id"
           label={t("newUserModal.role")}
-          rules={[{ required: true, message: "Выберите роль" }]}
+          rules={[
+            { required: true, message: t("newUserModal.roleRequired") },
+          ]}
         >
           <Select
             options={roleOptions}
             loading={rolesQ.isLoading}
-            placeholder="Выберите роль"
+            placeholder={t("newUserModal.rolePlaceholder")}
           />
         </Form.Item>
 
@@ -116,7 +156,7 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
           label={t("newUserModal.mustChangePassword")}
           valuePropName="checked"
         >
-          <Switch />
+          <Switch aria-label={t("newUserModal.mustChangePassword")} />
         </Form.Item>
       </Form>
     </Modal>

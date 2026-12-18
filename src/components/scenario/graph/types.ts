@@ -224,14 +224,27 @@ export function normalizeGraph(input: unknown): ScenarioGraphV2 {
   return { version: 2, nodes, edges };
 }
 
+import i18n from "@/i18n";
+
 /** Action verbs displayed in the palette + node editor. */
+export function getActionVerbs(): { value: ActionVerb; label: string }[] {
+  return [
+    { value: "tap", label: `👆 ${i18n.t("scenarios.constructor.actions.tap", { defaultValue: "Нажать" })}` },
+    { value: "input", label: `⌨️ ${i18n.t("scenarios.constructor.actions.input", { defaultValue: "Ввести" })}` },
+    { value: "swipe", label: `👉 ${i18n.t("scenarios.constructor.actions.swipe", { defaultValue: "Свайп" })}` },
+    { value: "wait", label: `⏳ ${i18n.t("scenarios.constructor.actions.wait", { defaultValue: "Ждать" })}` },
+    { value: "assert", label: `✅ ${i18n.t("scenarios.constructor.actions.assert", { defaultValue: "Проверить" })}` },
+    { value: "back", label: `↩ ${i18n.t("scenarios.constructor.actions.back", { defaultValue: "Назад" })}` },
+  ];
+}
+
 export const ACTION_VERBS: { value: ActionVerb; label: string }[] = [
-  { value: "tap", label: "👆 Нажать" },
-  { value: "input", label: "⌨️ Ввести" },
-  { value: "swipe", label: "👉 Свайп" },
-  { value: "wait", label: "⏳ Ждать" },
-  { value: "assert", label: "✅ Проверить" },
-  { value: "back", label: "↩ Назад" },
+  { value: "tap", label: "👆 Tap / Нажать" },
+  { value: "input", label: "⌨️ Input / Ввести" },
+  { value: "swipe", label: "👉 Swipe / Свайп" },
+  { value: "wait", label: "⏳ Wait / Ждать" },
+  { value: "assert", label: "✅ Assert / Проверить" },
+  { value: "back", label: "↩ Back / Назад" },
 ];
 
 /** Generates a short, monotonic node id. UUID4 is overkill on the

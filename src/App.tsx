@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { ConfigProvider, Spin, theme as antdTheme } from "antd";
+import { ConfigProvider, Skeleton, theme as antdTheme } from "antd";
 import enUS from "antd/locale/en_US";
 import ruRU from "antd/locale/ru_RU";
-import { Suspense, lazy, useEffect } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router-dom";
@@ -19,23 +19,49 @@ import { useResolvedTheme } from "@/hooks/useResolvedTheme";
 import { Login } from "@/pages/Login";
 import { useAuthStore } from "@/store/auth";
 
-// PER-181: route-based code splitting. Pre-splitting the bundle hit
-// ~3.6 MB (Monaco + React Flow + admin charts all in one chunk), so
-// every cold load had to wait for the entire admin surface even on
-// the login page. Lazy-loaded pages each go into their own Vite chunk;
-// only Login + AppLayout + the auth-store bootstrap stay in the main
-// bundle so /login renders instantly.
-//
-// ``lazyNamed`` wraps the named-export pattern most of our pages use
-// (we don't have default exports). React.lazy requires { default: ... }
-// so we synthesise one from the module's named export.
+export function isStaleChunkError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return (
+    msg.includes("Failed to fetch dynamically imported module") ||
+    msg.includes("Importing a module script failed") ||
+    msg.includes("error loading dynamically imported module") ||
+    msg.includes("Unable to preload CSS") ||
+    msg.includes("ChunkLoadError")
+  );
+}
+
+export function tryReloadOnceOnStaleChunk(err: unknown): boolean {
+  if (typeof window === "undefined" || !isStaleChunkError(err)) return false;
+  try {
+    const key = "ta-chunk-reload-ts";
+    const last = Number(sessionStorage.getItem(key) || "0");
+    const now = Date.now();
+    if (now - last > 10_000) {
+      sessionStorage.setItem(key, String(now));
+      window.location.reload();
+      return true;
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return false;
+}
+
 function lazyNamed<M extends Record<string, unknown>, K extends keyof M>(
   loader: () => Promise<M>,
   name: K,
 ): ComponentType<unknown> {
   return lazy(async () => {
-    const mod = await loader();
-    return { default: mod[name] as ComponentType<unknown> };
+    try {
+      const mod = await loader();
+      return { default: mod[name] as ComponentType<unknown> };
+    } catch (err) {
+      if (tryReloadOnceOnStaleChunk(err)) {
+        // Suspend forever while browser reloads so ErrorBoundary never flashes
+        return new Promise<never>(() => {});
+      }
+      throw err;
+    }
   });
 }
 
@@ -65,26 +91,41 @@ const AdminScenarioShapes = lazyNamed(() => import("@/pages/AdminScenarioShapes"
 const AdminSystemPrompts = lazyNamed(() => import("@/pages/AdminSystemPrompts"), "AdminSystemPrompts");
 const Dictionaries = lazyNamed(() => import("@/pages/Dictionaries"), "Dictionaries");
 const WorkspaceApps = lazyNamed(() => import("@/pages/WorkspaceApps"), "WorkspaceApps");
-const WorkspaceDictionaries = lazyNamed(() => import("@/pages/WorkspaceDictionaries"), "WorkspaceDictionaries");
 const WorkspaceMembers = lazyNamed(() => import("@/pages/WorkspaceMembers"), "WorkspaceMembers");
 const AppsStore = lazyNamed(() => import("@/pages/AppsStore"), "AppsStore");
 const AppDetail = lazyNamed(() => import("@/pages/AppDetail"), "AppDetail");
 const AdminApps = lazyNamed(() => import("@/pages/AdminApps"), "AdminApps");
-const RFExample = lazyNamed(() => import("@/pages/RFExample"), "RFExample");
 
-const ANTD_LOCALES = { en: enUS, ru: ruRU } as const;
+type UserThemeOverridesValue = ReturnType<typeof useUserThemeOverrides>;
+
+/**
+ * Mounted ONLY when `Boolean(token)` is true so cold `/login` loads never
+ * subscribe to `/api/settings` or trigger 401 refresh waterfalls.
+ */
+function AuthedUserThemeOverridesSync({
+  onChange,
+}: {
+  onChange: (overrides: UserThemeOverridesValue) => void;
+}) {
+  const overrides = useUserThemeOverrides();
+  useEffect(() => {
+    onChange(overrides);
+  }, [overrides, onChange]);
+  return null;
+}
 
 export default function App() {
   const { i18n } = useTranslation();
-  const isAuthed = useAuthStore((s) => Boolean(s.token));
+  const token = useAuthStore((s) => s.token);
+  const isAuthed = Boolean(token && token.trim());
 
-  // Refresh user data (permissions, role) on every page load so that
-  // permission changes by admins take effect without re-login.
+  // Refresh user data (permissions, role) on page load ONLY when a token exists.
   const setUser = useAuthStore((s) => s.setUser);
   const meQuery = useQuery({
     queryKey: ["me"],
     queryFn: fetchMe,
     enabled: isAuthed,
+    retry: false,
     staleTime: 30_000,
   });
 
@@ -94,27 +135,48 @@ export default function App() {
     }
   }, [meQuery.data, setUser]);
 
-  // Once the user is logged in, fetch their saved language and apply it.
+  // Once the user is logged in, fetch their saved settings ONLY when a token exists.
   const settingsQuery = useQuery({
     queryKey: ["my-settings"],
     queryFn: getMySettings,
     enabled: isAuthed,
+    retry: false,
     staleTime: 60_000,
   });
 
+  // Apply backend language ONLY if the user hasn't already locked an explicit
+  // browser language preference, and mark it explicit so cold reloads never flash RU → EN.
   useEffect(() => {
     const lang = settingsQuery.data?.language;
-    if (lang && lang !== i18n.language) {
-      i18n.changeLanguage(lang);
+    if (!lang) return;
+    try {
+      if (!localStorage.getItem("ta-language-explicit")) {
+        localStorage.setItem("ta-language", lang);
+        localStorage.setItem("ta-language-explicit", "1");
+        if (typeof document !== "undefined") {
+          document.documentElement.lang = lang;
+        }
+        if (lang !== i18n.language) {
+          void i18n.changeLanguage(lang);
+        }
+      }
+    } catch {
+      if (lang !== i18n.language) {
+        void i18n.changeLanguage(lang);
+      }
     }
   }, [settingsQuery.data?.language, i18n]);
 
-  const antdLocale =
-    ANTD_LOCALES[i18n.language as keyof typeof ANTD_LOCALES] ?? enUS;
+  const antdLocale = (i18n.resolvedLanguage || i18n.language || "ru")
+    .toLowerCase()
+    .startsWith("en")
+    ? enUS
+    : ruRU;
 
   const resolvedTheme = useResolvedTheme();
   const branding = useBranding();
-  const userOverrides = useUserThemeOverrides();
+  const [authedOverrides, setAuthedOverrides] = useState<UserThemeOverridesValue>(null);
+  const userOverrides = isAuthed ? authedOverrides : null;
   const isDark = resolvedTheme === "dark";
 
   // Final token set = defaults → system branding → personal overrides.
@@ -122,15 +184,24 @@ export default function App() {
 
   // Sync body background + sidebar CSS variables so non-AntD elements
   // (sidebar, layout backgrounds, inline cards) pick up the right
-  // theme colors automatically. CSS vars are read by AppLayout.
+  // theme colors automatically. CSS vars are read by AppLayout & polish.css.
   useEffect(() => {
     const bg = tokens.antd.colorBgLayout as string;
+    const primary = tokens.antd.colorPrimary as string;
     document.body.style.background = bg;
     document.body.dataset.theme = resolvedTheme;
+    document.documentElement.style.setProperty("--ta-color-primary", primary);
     document.documentElement.style.setProperty("--ta-sidebar-bg", tokens.sidebar.bg);
     document.documentElement.style.setProperty("--ta-sidebar-hover", tokens.sidebar.itemHoverBg);
     document.documentElement.style.setProperty("--ta-sidebar-active", tokens.sidebar.itemSelectedBg);
-  }, [resolvedTheme, tokens.antd.colorBgLayout, tokens.sidebar.bg, tokens.sidebar.itemHoverBg, tokens.sidebar.itemSelectedBg]);
+  }, [
+    resolvedTheme,
+    tokens.antd.colorBgLayout,
+    tokens.antd.colorPrimary,
+    tokens.sidebar.bg,
+    tokens.sidebar.itemHoverBg,
+    tokens.sidebar.itemSelectedBg,
+  ]);
 
   return (
     <ConfigProvider
@@ -140,6 +211,8 @@ export default function App() {
         token: tokens.antd,
         components: {
           Menu: {
+            itemHeight: 36,
+            itemMarginBlock: 2,
             darkItemBg: tokens.sidebar.bg,
             darkSubMenuItemBg: tokens.sidebar.bg,
             darkItemHoverBg: tokens.sidebar.itemHoverBg,
@@ -148,177 +221,194 @@ export default function App() {
         },
       }}
     >
-      {/* Themed notification host. Must live INSIDE ConfigProvider so
-          notification popups inherit the dark/light theme tokens —
-          AntD's static `notification.success(...)` API does not. */}
+      {isAuthed && <AuthedUserThemeOverridesSync onChange={setAuthedOverrides} />}
       <NotifyHost />
-      {/* Mounted once at the app root so <title> and favicon sync with
-          branding on every route, including /login. */}
       <BrandingSync />
-      {/* WhatsNewProvider owns the "Что нового" modal state. Mounted
-          above <Routes> so the sidebar plaque, footer and any future
-          callsite can call useWhatsNew().open() from anywhere. */}
       <WhatsNewProvider>
-      <Suspense
-        fallback={
-          <div
-            style={{
-              minHeight: "60vh",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Spin size="large" />
-          </div>
-        }
-      >
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        {/* Vanilla React Flow demo. No AppLayout, no auth, no AntD
-            wrappers — used to verify the library itself works in
-            our app environment, isolated from our customisations. */}
-        <Route path="/rf-test" element={<RFExample />} />
-
-        <Route
-          element={
-            <ProtectedRoute>
-              <AppLayout />
-            </ProtectedRoute>
+        <Suspense
+          fallback={
+            <div
+              style={{
+                minHeight: "60vh",
+                padding: "32px 24px",
+                boxSizing: "border-box",
+              }}
+            >
+              <Skeleton active paragraph={{ rows: 8 }} />
+            </div>
           }
         >
-          <Route path="/runs" element={<Runs />} />
-          <Route path="/runs/:id/progress" element={<RunProgress />} />
-          <Route path="/runs/:id/results" element={<RunResults />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/dashboard/:id" element={<DashboardPage />} />
-          <Route path="/widget-templates" element={<WidgetTemplatesPage />} />
-          <Route path="/widget-packages" element={<WidgetPackagesPage />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/profile" element={<Profile />} />
-          <Route path="/help" element={<HelpPage />} />
-          <Route path="/help/:slug" element={<HelpPage />} />
-          <Route path="/whatsnew/:version" element={<WhatsNewPage />} />
-          <Route
-            path="/admin/feedback"
-            element={
-              <ProtectedRoute requirePermission="users.view">
-                <FeedbackInbox />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/test-data"
-            element={
-              <ProtectedRoute requirePermission="test_data.view">
-                <TestData />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/users"
-            element={
-              <ProtectedRoute requirePermission="users.view">
-                <AdminUsers />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/models"
-            element={
-              <ProtectedRoute requirePermission="models.view">
-                <AdminModels />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/module-assignments"
-            element={
-              <ProtectedRoute requirePermission="models.view">
-                <AdminModuleAssignments />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/devices"
-            element={
-              <ProtectedRoute requirePermission="devices.view">
-                <AdminDevices />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/knowledge"
-            element={
-              <ProtectedRoute requirePermission="knowledge.view">
-                <AdminKnowledge />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/scenarios"
-            element={
-              <ProtectedRoute requirePermission="scenarios.view">
-                <AdminScenarios />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/scenarios/:id"
-            element={
-              <ProtectedRoute requirePermission="scenarios.view">
-                <AdminScenarioEdit />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/scenario-shapes"
-            element={
-              <ProtectedRoute requirePermission="scenarios.view">
-                <AdminScenarioShapes />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/system-prompts"
-            element={
-              <ProtectedRoute requirePermission="users.view">
-                <AdminSystemPrompts />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/dictionaries/*"
-            element={
-              <ProtectedRoute requirePermission="dictionaries.view">
-                <Dictionaries />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/workspace/members"
-            element={<WorkspaceMembers />}
-          />
-          <Route
-            path="/workspace/dictionaries"
-            element={<WorkspaceDictionaries />}
-          />
-          <Route path="/apps/store" element={<AppsStore />} />
-          <Route path="/apps/:id" element={<AppDetail />} />
-          <Route path="/workspace/apps" element={<WorkspaceApps />} />
-          <Route
-            path="/admin/apps"
-            element={
-              <ProtectedRoute requirePermission="dictionaries.edit">
-                <AdminApps />
-              </ProtectedRoute>
-            }
-          />
-        </Route>
+          <Routes>
+            <Route path="/login" element={<Login />} />
 
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
-      </Routes>
-      </Suspense>
+            <Route
+              element={
+                <ProtectedRoute>
+                  <AppLayout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="/dashboard" replace />} />
+              <Route path="/runs" element={<Runs />} />
+              <Route path="/runs/:id/progress" element={<RunProgress />} />
+              <Route path="/runs/:id/results" element={<RunResults />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/dashboard/templates" element={<WidgetTemplatesPage />} />
+              <Route path="/dashboard/packages" element={<WidgetPackagesPage />} />
+              <Route path="/dashboard/:id" element={<DashboardPage />} />
+              <Route path="/widget-templates" element={<WidgetTemplatesPage />} />
+              <Route path="/widget-packages" element={<WidgetPackagesPage />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/help" element={<HelpPage />} />
+              <Route path="/help/:slug" element={<HelpPage />} />
+              <Route path="/whats-new" element={<WhatsNewPage />} />
+              <Route path="/whats-new/:version" element={<WhatsNewPage />} />
+              <Route path="/whatsnew" element={<Navigate to="/whats-new" replace />} />
+              <Route path="/whatsnew/:version" element={<WhatsNewPage />} />
+              <Route
+                path="/system-prompts"
+                element={<Navigate to="/admin/system-prompts" replace />}
+              />
+
+              {/* Workspace-clean routes */}
+              <Route
+                path="/scenarios"
+                element={
+                  <ProtectedRoute requirePermission="scenarios.view">
+                    <AdminScenarios />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/scenarios/:id"
+                element={
+                  <ProtectedRoute requirePermission="scenarios.view">
+                    <AdminScenarioEdit />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/knowledge"
+                element={
+                  <ProtectedRoute requirePermission="knowledge.view">
+                    <AdminKnowledge />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/admin/feedback"
+                element={
+                  <ProtectedRoute requirePermission="users.view">
+                    <FeedbackInbox />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/test-data"
+                element={
+                  <ProtectedRoute requirePermission="test_data.view">
+                    <TestData />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/users"
+                element={
+                  <ProtectedRoute requirePermission="users.view">
+                    <AdminUsers />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/models"
+                element={
+                  <ProtectedRoute requirePermission="models.view">
+                    <AdminModels />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/module-assignments"
+                element={
+                  <ProtectedRoute requirePermission="models.view">
+                    <AdminModuleAssignments />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/devices"
+                element={
+                  <ProtectedRoute requirePermission="devices.view">
+                    <AdminDevices />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Legacy bookmarks & tests kept seamlessly functional */}
+              <Route
+                path="/admin/knowledge"
+                element={
+                  <ProtectedRoute requirePermission="knowledge.view">
+                    <AdminKnowledge />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/scenarios"
+                element={
+                  <ProtectedRoute requirePermission="scenarios.view">
+                    <AdminScenarios />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/scenarios/:id"
+                element={
+                  <ProtectedRoute requirePermission="scenarios.view">
+                    <AdminScenarioEdit />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/scenario-shapes"
+                element={
+                  <ProtectedRoute requirePermission="scenarios.view">
+                    <AdminScenarioShapes />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/system-prompts"
+                element={
+                  <ProtectedRoute requirePermission="users.view">
+                    <AdminSystemPrompts />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/dictionaries/*" element={<Dictionaries />} />
+              <Route path="/workspace/members" element={<WorkspaceMembers />} />
+              <Route
+                path="/workspace/dictionaries"
+                element={<Navigate to="/dictionaries?origin=user" replace />}
+              />
+              <Route path="/apps/store" element={<AppsStore />} />
+              <Route path="/apps/:id" element={<AppDetail />} />
+              <Route path="/workspace/apps" element={<WorkspaceApps />} />
+              <Route
+                path="/admin/apps"
+                element={
+                  <ProtectedRoute requirePermission="apps.moderate">
+                    <AdminApps />
+                  </ProtectedRoute>
+                }
+              />
+            </Route>
+
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </Suspense>
       </WhatsNewProvider>
     </ConfigProvider>
   );

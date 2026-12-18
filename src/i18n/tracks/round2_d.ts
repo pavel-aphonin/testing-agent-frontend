@@ -1,0 +1,535 @@
+export const round2DTranslations = {
+  ru: {
+    roles: {
+      admin: "Администратор",
+      moderator: "Модератор",
+      tester: "Тестировщик",
+      viewer: "Наблюдатель",
+      qa_engineer: "Инженер QA",
+    },
+    assistant: {
+      title: "ИИ-помощник",
+      botInitial: "М",
+      meInitial: "Я",
+      newChat: "Новый диалог",
+      newChatAria: "Начать новый диалог с ИИ-помощником",
+      closeAria: "Закрыть ИИ-помощник",
+      inputAria: "Сообщение для ИИ-помощника",
+      inputPlaceholder: "Задайте вопрос ИИ-помощнику…",
+      sendAria: "Отправить сообщение",
+      footerHint: "Enter — отправить · Shift+Enter — новая строка · Esc — закрыть",
+      thinking: "Думаю…",
+      unavailableTitle: "ИИ-помощник недоступен",
+      unavailableDetail: "Не удалось получить ответ",
+      contextIntro: "Контекст открытой страницы: {{context}}. Чем помочь?",
+      defaultIntro: "Опишите, с чем нужна помощь. Быстрые подсказки:",
+      helpHint:
+        "Если вам нужно описание системы и инструкции — откройте раздел «Справка» в боковом меню.",
+      contexts: {
+        run: "запуск",
+        scenario: "сценарий",
+        scenarios: "сценарии",
+        knowledge: "база знаний",
+        testData: "тестовые данные",
+        runsList: "список запусков",
+        dashboard: "дашборд",
+      },
+      suggestions: {
+        run1: "Кратко резюмируй результаты этого запуска",
+        run2: "Какие дефекты самые критичные? Расставь приоритет",
+        run3: "Какие из найденных дефектов могут быть ложными срабатываниями?",
+        run4: "Что стоит протестировать дополнительно?",
+        run5: "Сформируй описание для задачи по самому критичному дефекту",
+        scenario1: "Проверь сценарий на ошибки и пропуски",
+        scenario2: "Какие тестовые данные нужны для этого сценария?",
+        scenario3: "Предложи негативные шаги для проверки валидации",
+        knowledge1:
+          "Подскажи, какие документы стоит загрузить для лучшего качества поиска по базе знаний",
+        knowledge2: "Какой документ устарел и его стоит обновить?",
+        runs1: "Сравни последние запуски — где больше всего дефектов?",
+        runs2: "Какой запуск был наиболее результативным?",
+        runs3: "Что стоит запустить следующим?",
+        default1: "С чего начать тестирование нового приложения?",
+        default2: "Какие шаги предпринять, если агент находит мало дефектов?",
+        default3: "Как лучше использовать сценарии и тестовые данные?",
+      },
+    },
+    dashboard: {
+      catalogBtn: "Каталог виджетов",
+      catalogTemplatesItem: "Шаблоны виджетов",
+      catalogPackagesItem: "Пакеты виджетов",
+      scrollHint: "Прокрутите список, чтобы увидеть все 24 типа виджетов",
+      widgetSettings: {
+        managePackagesLink: "Управление пакетами виджетов",
+      },
+    },
+    widgetTemplates: {
+      goToDashboardBtn: "Перейти к дашборду",
+    },
+    widgetPackages: {
+      unsavedConfirmTitle: "Закрыть без сохранения?",
+      unsavedConfirmDesc:
+        "В пакете виджета есть несохранённые изменения. Они будут потеряны.",
+      discardBtn: "Закрыть без сохранения",
+    },
+    newRunModal: {
+      cPuct: "Баланс исследования новых экранов",
+      cPuctHint:
+        "Чем выше значение, тем активнее агент переходит на малоизученные экраны вместо повторного обхода известных (по умолчанию 2.0).",
+      rolloutDepth: "Глубина прогноза маршрута (шагов)",
+      rolloutDepthHint:
+        "На сколько шагов вперёд агент оценивает перспективность ветки поиска (по умолчанию 5).",
+      modes: {
+        ai: "Только AI",
+        hybrid: "Гибридный",
+        mc: "Быстрый обход",
+      },
+      modeHint:
+        "«Только AI» — искусственный интеллект осмысленно выбирает каждый шаг, как тестировщик. «Гибридный» — сочетает подсказки ИИ с быстрым автообходом разделов. «Быстрый обход» — автоматическая проверка экранов без участия ИИ.",
+    },
+    events: {
+      screenDiscovered: "Обнаружен экран «{{name}}»",
+    },
+    runProgress: {
+      totalSteps: "Всего шагов",
+      stoppedAtStep: "Остановлен на шаге",
+      edges: "Связей между экранами",
+    },
+    runResults: {
+      tabs: {
+        summary: "Сводка",
+        graph: "Карта экранов",
+        defects: "Дефекты",
+        screens: "Экраны и шаги",
+      },
+      stateGraph: "Карта экранов",
+      downloadMermaid: "Скачать схему",
+      downloadMermaidHint: "Сохранить текстовую диаграмму переходов (.mermaid)",
+      screensDiscovered: "Найдено экранов",
+      totalEdges: "Выполнено шагов",
+      successful: "Успешных шагов",
+      failed: "Шагов с ошибкой",
+      appIdTooltip: "Идентификатор приложения: {{id}}",
+      stepsCompletedShort: "Шагов: {{count}}",
+      screenColumns: {
+        hash: "Код",
+      },
+      transitionsLabel: "Шаги",
+      edgesTab: "Шаги",
+      edgesCountTab: "Шаги ({{count}})",
+      badgeOk: "Успешно",
+      badgeFail: "Ошибка",
+      searchScreensPlaceholder: "Поиск экрана…",
+      searchTransitionsPlaceholder: "Поиск шага…",
+    },
+    defectsPanel: {
+      statusLabel: "Статус",
+      statusPlaceholder: "Все статусы",
+      priorityPlaceholder: "Все приоритеты",
+      severityPlaceholder: " любая серьёзность",
+      severityFilterPlaceholder: "Серьёзность",
+      kindFilterPlaceholder: "Тип дефекта",
+      searchPlaceholder: "Поиск по названию, описанию, экрану…",
+      resetFilters: "Сбросить фильтры",
+      statusUpdated: "Статус дефекта обновлён",
+      statusUpdateFailed: "Не удалось обновить статус дефекта",
+      kindTooltip: "Категория обнаруженного дефекта",
+      openScreenDrawerAria: "Открыть детали экрана {{name}}",
+      jumpToGraphBtn: "На графе",
+      emptyFilteredTitle: "Нет дефектов по выбранным фильтрам",
+      emptyFilteredDesc: "Попробуйте изменить параметры поиска или сбросить фильтры.",
+      statuses: {
+        new: "Новый",
+        confirmed: "Подтверждён",
+        in_progress: "В работе",
+        fixed: "Исправлен",
+        false_positive: "Ложное срабатывание",
+        wont_fix: "Не будет исправлен",
+      },
+    },
+    pathFinder: {
+      title: "Поиск пути между экранами",
+      fromPlaceholder: "Откуда",
+      fromAria: "Начальный экран маршрута",
+      toPlaceholder: "Куда",
+      toAria: "Конечный экран маршрута",
+      resetBtn: "Сбросить",
+      selectHint:
+        "Выберите начальный и конечный экраны, чтобы увидеть кратчайший путь между ними.",
+      sameScreenAlert: "Начальный и конечный экраны совпадают.",
+      noPathTitle: "Маршрут не найден",
+      noPathDesc: "Прямой путь от «{{from}}» к «{{to}}» не найден.",
+      replayBtn: "Повторить этот путь",
+      replayCreated: "Повторный запуск создан",
+      modalTitle: "Повторное прохождение пути",
+      modalStartBtn: "Запустить",
+      modalBody_one:
+        "Будет создан новый запуск, который воспроизведёт {{count}} сохранённый шаг по этому маршруту. Приложение, устройство и режим унаследуются от текущего запуска.",
+      modalBody_few:
+        "Будет создан новый запуск, который воспроизведёт {{count}} сохранённых шага по этому маршруту. Приложение, устройство и режим унаследуются от текущего запуска.",
+      modalBody_many:
+        "Будет создан новый запуск, который воспроизведёт {{count}} сохранённых шагов по этому маршруту. Приложение, устройство и режим унаследуются от текущего запуска.",
+      modalBody_other:
+        "Будет создан новый запуск, который воспроизведёт {{count}} сохранённых шагов по этому маршруту. Приложение, устройство и режим унаследуются от текущего запуска.",
+      continueAfterCheckbox:
+        "Продолжить свободное исследование после прохождения пути",
+      continueAfterHint:
+        "Если выключено — запуск завершится сразу после проверки маршрута (удобно для регрессионной проверки исправления дефекта).",
+    },
+    graphText: {
+      textInput: "Ввод текста",
+      inputValue: "Ввод: «{{val}}»",
+      tapOn: "Нажатие на «{{el}}»",
+      tap: "Нажатие",
+      back: "Назад",
+      swipe: "Свайп",
+    },
+    scenarios: {
+      readOnlyNotice: "Режим просмотра: у вашей роли нет прав на изменение сценария.",
+      noEditPermission: "Недостаточно прав для сохранения сценария",
+      graph: {
+        newStep: "Новый шаг",
+        categories: {
+          start: "Старт",
+          end: "Финиш",
+          action: "Действие",
+          goal: "Цель",
+          decision: "Условие",
+          wait: "Пауза",
+          screen_check: "Проверка экрана",
+          sub_scenario: "Связанный сценарий",
+          loop_back: "Возврат",
+          group: "Группа",
+        },
+      },
+      validation: {
+        noStart: "В графе нет начального узла («Старт»).",
+        multipleStarts:
+          "В графе несколько узлов «Старт» ({{count}}). Должен быть ровно один.",
+        noEnd: "В графе нет конечного узла («Финиш»).",
+        multipleEnds:
+          "В графе несколько узлов «Финиш» ({{count}}). Должен быть ровно один.",
+        noOutgoing: "Узел «{{label}}» не имеет исходящего перехода.",
+        noIncoming:
+          "Узел «{{label}}» не достижим из «Старт» (нет входящих рёбер).",
+        decisionFewBranches:
+          "Узел «Условие» имеет меньше двух исходящих переходов — ветвление работает только при ≥2 рёбрах.",
+        decisionNoDefault:
+          "У узла «Условие» нет ветки «иначе» (хотя бы одно ребро без условия).",
+        unreachable: "Узел «{{label}}» не достижим из «Старт».",
+        unmarkedCycle:
+          "Узел «{{label}}» участвует в цикле. Если это намеренно — отметьте стрелку как «обратное ребро (цикл)» в настройках перехода.",
+        loopWithoutExit:
+          "Узел «{{label}}» в цикле без выхода — добавьте ветку, которая выводит из цикла.",
+        subScenarioMissingTarget:
+          "У узла «Связанный сценарий» не выбран целевой сценарий.",
+        goalMissingDescription:
+          "У узла «Цель» не заполнено описание задачи.",
+        nodeLabels: {
+          start: "Старт",
+          end: "Финиш",
+          group: "Группа",
+          groupNamed: "Группа: {{name}}",
+          subScenario: "Связанный сценарий",
+          subScenarioNamed: "Связанный: {{name}}",
+          decision: "Условие",
+          wait: "Пауза",
+          screenCheck: "Проверка экрана",
+          loopBack: "Возврат",
+          goal: "Цель",
+          goalNamed: "Цель: {{desc}}",
+        },
+      },
+    },
+    testData: {
+      searchPlaceholder: "Поиск по ключу, описанию, категории…",
+      resetFilter: "Сбросить фильтры",
+    },
+    knowledge: {
+      searchPlaceholder: "Поиск по названию, файлу, модели…",
+      resetSearch: "Сбросить поиск",
+      emptyFilteredTitle: "Документы не найдены",
+      emptyFilteredDesc: "По вашему запросу нет подходящих документов.",
+      testQueryEmptyHint: "Сначала загрузите хотя бы один документ в базу знаний",
+    },
+    adminModels: {
+      searchPlaceholder: "Поиск по названию, семейству, квантизации…",
+      resetSearch: "Сбросить поиск",
+      emptyFilteredTitle: "Модели не найдены",
+      emptyFilteredDesc: "По вашему запросу нет подходящих моделей.",
+    },
+    systemPrompts: {
+      unsavedConfirmTitle: "Закрыть без сохранения?",
+      unsavedConfirmDesc:
+        "В системном промпте есть несохранённые изменения. Они будут потеряны.",
+      discardBtn: "Закрыть без сохранения",
+    },
+    feedbackInbox: {
+      searchPlaceholder: "Поиск по теме, тексту, отправителю…",
+    },
+  },
+  en: {
+    roles: {
+      admin: "Administrator",
+      moderator: "Moderator",
+      tester: "Tester",
+      viewer: "Viewer",
+      qa_engineer: "QA Engineer",
+    },
+    assistant: {
+      title: "AI Assistant",
+      botInitial: "M",
+      meInitial: "Me",
+      newChat: "New chat",
+      newChatAria: "Start a new chat with AI Assistant",
+      closeAria: "Close AI Assistant",
+      inputAria: "Message for AI Assistant",
+      inputPlaceholder: "Ask the AI Assistant…",
+      sendAria: "Send message",
+      footerHint: "Enter to send · Shift+Enter for newline · Esc to close",
+      thinking: "Thinking…",
+      unavailableTitle: "AI Assistant unavailable",
+      unavailableDetail: "Could not get a response",
+      contextIntro: "Current page context: {{context}}. How can I help?",
+      defaultIntro: "Describe what you need help with. Quick prompts:",
+      helpHint:
+        'Need system documentation and step-by-step guides? Open "Help" in the sidebar.',
+      contexts: {
+        run: "run",
+        scenario: "scenario",
+        scenarios: "scenarios",
+        knowledge: "knowledge base",
+        testData: "test data",
+        runsList: "runs list",
+        dashboard: "dashboard",
+      },
+      suggestions: {
+        run1: "Briefly summarize the results of this run",
+        run2: "Which defects are the most critical? Prioritize them",
+        run3: "Which detected defects might be false positives?",
+        run4: "What else should we test next?",
+        run5: "Draft an issue description for the most critical defect",
+        scenario1: "Check this scenario for errors and missing steps",
+        scenario2: "What test data is needed for this scenario?",
+        scenario3: "Suggest negative steps to test validation",
+        knowledge1:
+          "Which documents should we upload to improve knowledge base retrieval quality?",
+        knowledge2: "Which document looks outdated and should be updated?",
+        runs1: "Compare recent runs — which one has the most defects?",
+        runs2: "Which run was the most productive?",
+        runs3: "What should we run next?",
+        default1: "Where do I start when testing a new app?",
+        default2: "What steps should I take if the agent finds few defects?",
+        default3: "How do I get the most out of scenarios and test data?",
+      },
+    },
+    dashboard: {
+      catalogBtn: "Widget catalog",
+      catalogTemplatesItem: "Widget templates",
+      catalogPackagesItem: "Widget packages",
+      scrollHint: "Scroll to browse all 24 widget types",
+      widgetSettings: {
+        managePackagesLink: "Manage widget packages",
+      },
+    },
+    widgetTemplates: {
+      goToDashboardBtn: "Go to dashboard",
+    },
+    widgetPackages: {
+      unsavedConfirmTitle: "Discard unsaved changes?",
+      unsavedConfirmDesc:
+        "You have unsaved changes in this widget package. They will be lost.",
+      discardBtn: "Discard changes",
+    },
+    newRunModal: {
+      cPuct: "New screen exploration balance",
+      cPuctHint:
+        "Higher values steer the agent toward unexplored screens rather than revisiting known ones (default 2.0).",
+      rolloutDepth: "Path lookahead depth (steps)",
+      rolloutDepthHint:
+        "How many steps ahead the agent evaluates candidate branches during search (default 5).",
+      modes: {
+        ai: "AI Only",
+        hybrid: "Hybrid",
+        mc: "Fast traversal",
+      },
+      modeHint:
+        '"AI Only" — AI thoughtfully chooses every action like a QA engineer. "Hybrid" — combines smart AI guidance with fast automated screen coverage. "Fast traversal" — high-speed automated clicking without AI calls.',
+    },
+    events: {
+      screenDiscovered: 'Discovered screen "{{name}}"',
+    },
+    runProgress: {
+      totalSteps: "Total steps",
+      stoppedAtStep: "Stopped at step",
+      edges: "Screen links",
+    },
+    runResults: {
+      tabs: {
+        summary: "Summary",
+        graph: "Screen Map",
+        defects: "Defects",
+        screens: "Screens & Steps",
+      },
+      stateGraph: "Screen Map",
+      downloadMermaid: "Download diagram",
+      downloadMermaidHint: "Export screen flow diagram (.mermaid)",
+      screensDiscovered: "Screens found",
+      totalEdges: "Steps completed",
+      successful: "Successful steps",
+      failed: "Failed steps",
+      appIdTooltip: "Package ID: {{id}}",
+      stepsCompletedShort: "{{count}} steps",
+      screenColumns: {
+        hash: "ID",
+      },
+      transitionsLabel: "Steps",
+      edgesTab: "Steps",
+      edgesCountTab: "Steps ({{count}})",
+      badgeOk: "Success",
+      badgeFail: "Failed",
+      searchScreensPlaceholder: "Search screens…",
+      searchTransitionsPlaceholder: "Search steps…",
+    },
+    defectsPanel: {
+      statusLabel: "Status",
+      statusPlaceholder: "All statuses",
+      priorityPlaceholder: "All priorities",
+      severityFilterPlaceholder: "Severity",
+      kindFilterPlaceholder: "Defect kind",
+      searchPlaceholder: "Search title, description, screen…",
+      resetFilters: "Reset filters",
+      statusUpdated: "Defect status updated",
+      statusUpdateFailed: "Failed to update defect status",
+      kindTooltip: "Detected defect category",
+      openScreenDrawerAria: "Open screen details for {{name}}",
+      jumpToGraphBtn: "On graph",
+      emptyFilteredTitle: "No defects match the current filters",
+      emptyFilteredDesc: "Try adjusting your search query or resetting the filters.",
+      statuses: {
+        new: "New",
+        confirmed: "Confirmed",
+        in_progress: "In progress",
+        fixed: "Fixed",
+        false_positive: "False positive",
+        wont_fix: "Won't fix",
+      },
+    },
+    pathFinder: {
+      title: "Find path between screens",
+      fromPlaceholder: "From",
+      fromAria: "Start screen",
+      toPlaceholder: "To",
+      toAria: "Target screen",
+      resetBtn: "Reset",
+      selectHint:
+        "Select a start and target screen to view the shortest path between them.",
+      sameScreenAlert: "Start and target screens are the same.",
+      noPathTitle: "No path found",
+      noPathDesc: 'No direct path found from "{{from}}" to "{{to}}".',
+      replayBtn: "Replay this path",
+      replayCreated: "Replay run created",
+      modalTitle: "Replay screen path",
+      modalStartBtn: "Start run",
+      modalBody_one:
+        "A new run will be created to replay {{count}} saved step along this route. App build, device, and mode are inherited from the current run.",
+      modalBody_other:
+        "A new run will be created to replay {{count}} saved steps along this route. App build, device, and mode are inherited from the current run.",
+      continueAfterCheckbox:
+        "Continue free exploration after completing the path",
+      continueAfterHint:
+        "When turned off, the run finishes immediately after verifying the route (ideal for regression checks).",
+    },
+    graphText: {
+      textInput: "Text input",
+      inputValue: 'Input: "{{val}}"',
+      tapOn: 'Tap "{{el}}"',
+      tap: "Tap",
+      back: "Back",
+      swipe: "Swipe",
+    },
+    scenarios: {
+      readOnlyNotice: "View only: your role does not have permission to edit scenarios.",
+      noEditPermission: "Insufficient permissions to save scenario",
+      graph: {
+        newStep: "New step",
+        categories: {
+          start: "Start",
+          end: "Finish",
+          action: "Action",
+          goal: "Goal",
+          decision: "Condition",
+          wait: "Wait",
+          screen_check: "Screen check",
+          sub_scenario: "Linked scenario",
+          loop_back: "Loop back",
+          group: "Group",
+        },
+      },
+      validation: {
+        noStart: 'The graph is missing a start node ("Start").',
+        multipleStarts:
+          'The graph has multiple "Start" nodes ({{count}}). Exactly one is required.',
+        noEnd: 'The graph is missing an end node ("Finish").',
+        multipleEnds:
+          'The graph has multiple "Finish" nodes ({{count}}). Exactly one is required.',
+        noOutgoing: 'Node "{{label}}" has no outgoing transition.',
+        noIncoming:
+          'Node "{{label}}" is unreachable from "Start" (no incoming edges).',
+        decisionFewBranches:
+          'Node "Condition" has fewer than two outgoing transitions — branching requires at least 2 edges.',
+        decisionNoDefault:
+          'Node "Condition" has no fallback ("else") branch — leave at least one outgoing edge without a condition.',
+        unreachable: 'Node "{{label}}" is unreachable from "Start".',
+        unmarkedCycle:
+          'Node "{{label}}" participates in a cycle. If intentional, mark the back arrow as a "loop edge" in transition settings.',
+        loopWithoutExit:
+          'Node "{{label}}" is inside a cycle with no exit — add a branch leading out of the loop.',
+        subScenarioMissingTarget:
+          'Node "Linked scenario" has no target scenario selected.',
+        goalMissingDescription:
+          'Node "Goal" is missing a task description.',
+        nodeLabels: {
+          start: "Start",
+          end: "Finish",
+          group: "Group",
+          groupNamed: "Group: {{name}}",
+          subScenario: "Linked scenario",
+          subScenarioNamed: "Linked: {{name}}",
+          decision: "Condition",
+          wait: "Wait",
+          screenCheck: "Screen check",
+          loopBack: "Loop back",
+          goal: "Goal",
+          goalNamed: "Goal: {{desc}}",
+        },
+      },
+    },
+    testData: {
+      searchPlaceholder: "Search key, description, category…",
+      resetFilter: "Reset filters",
+    },
+    knowledge: {
+      searchPlaceholder: "Search title, filename, model…",
+      resetSearch: "Reset search",
+      emptyFilteredTitle: "No matching documents",
+      emptyFilteredDesc: "No documents match your search query.",
+      testQueryEmptyHint: "Upload at least one document to the knowledge base first",
+    },
+    adminModels: {
+      searchPlaceholder: "Search name, family, quantization…",
+      resetSearch: "Reset search",
+      emptyFilteredTitle: "No matching models",
+      emptyFilteredDesc: "No models match your search query.",
+    },
+    systemPrompts: {
+      unsavedConfirmTitle: "Discard unsaved changes?",
+      unsavedConfirmDesc:
+        "You have unsaved edits in this system prompt. They will be lost.",
+      discardBtn: "Discard changes",
+    },
+    feedbackInbox: {
+      searchPlaceholder: "Search subject, body, sender…",
+    },
+  },
+} as const;

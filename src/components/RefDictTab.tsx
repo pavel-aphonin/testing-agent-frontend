@@ -1,10 +1,17 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SmileOutlined } from "@ant-design/icons";
+import {
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SmileOutlined,
+} from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
   Drawer,
   Form,
   Input,
+  InputNumber,
   Popconfirm,
   Popover,
   Select,
@@ -13,88 +20,110 @@ import {
   Tabs,
   Tag,
   Tooltip,
+  Typography,
   theme,
 } from "antd";
+import type React from "react";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { createRef, deleteRef, listRef, updateRef, type RefRow } from "@/api/reference";
 import { DataTable, type DataTableColumn } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { applySystemDictOverlay } from "@/hooks/useSystemDictionaries";
 import { useAuthStore } from "@/store/auth";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
 
 interface FieldDef {
   name: string;
   label: string;
   type?: "text" | "select" | "switch" | "number" | "emoji";
-  options?: { value: string; label: string }[];
+  options?: { value: string; label: React.ReactNode }[];
   required?: boolean;
   width?: number;
   defaultValue?: unknown;
 }
 
-/**
- * Compact emoji picker — a Popover with a few curated categories.
- * We bake the list ourselves instead of pulling in `emoji-mart` (~180kB
- * with data) because the use case is "pick an icon for a dictionary
- * entry", not a chat reaction panel. 150ish glyphs covers basically
- * everything we ever put on a category tile.
- */
-const EMOJI_GROUPS: Record<string, string[]> = {
-  "Интерфейс": [
+const EMOJI_RAW_GROUPS: Record<"ui" | "data" | "people" | "symbols", string[]> = {
+  ui: [
     "🧩","🔌","⚡","📊","🛠️","🧰","🔧","⚙️","🎛️","🗂️","📁","📦","🧱","🪜","🎯","🧭",
     "🧪","🧬","🔬","🔭","📐","📏","📎","✂️","🖇️","🔗","🔑","🔒","🔓","🧿","🪞","🧲",
   ],
-  "Данные": [
+  data: [
     "📈","📉","📊","🗒️","📋","📝","📄","📃","🧾","📑","📒","📕","📗","📘","📙","📚",
     "🗃️","🗄️","🗓️","📅","📆","🔢","🔣","🔠","🔡","🔤","⏱️","⏳","🕰️","⏰","📡","🛰️",
   ],
-  "Люди и связь": [
+  people: [
     "🤖","🧠","👤","👥","🫂","🗣️","💬","💭","📣","📢","🔔","🔕","✉️","📧","📨","📬",
     "📮","📞","📱","💻","🖥️","⌨️","🖱️","🖨️","💾","💿","📀","🎥","🎬","📷","📸","🎙️",
   ],
-  "Знаки": [
+  symbols: [
     "✅","✔️","❎","❌","⭐","🌟","💎","🏆","🥇","🎖️","🏅","🎗️","🎫","🎟️","🎁","🎉",
     "🚀","🛸","🌐","🗺️","🧳","🧯","🚨","🛡️","⚔️","🔥","💡","🔋","🔌","🧿","♾️","✨",
   ],
 };
 
-function EmojiPicker({ value, onChange }: { value?: string; onChange?: (v: string) => void }) {
+function EmojiPicker({
+  value,
+  onChange,
+}: {
+  value?: string;
+  onChange?: (v: string) => void;
+}) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const { token } = theme.useToken();
-  const pick = (e: string) => { onChange?.(e); setOpen(false); };
-  const items = Object.entries(EMOJI_GROUPS).map(([title, list]) => ({
-    key: title,
-    label: title,
-    children: (
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(8, 32px)",
-          gap: 4,
-          maxHeight: 200,
-          overflowY: "auto",
-          padding: 4,
-        }}
-      >
-        {list.map((e) => (
-          <button
-            key={e}
-            type="button"
-            onClick={() => pick(e)}
-            style={{
-              fontSize: 20, lineHeight: "28px", width: 32, height: 32,
-              border: "0", background: "transparent", cursor: "pointer",
-              borderRadius: 6, padding: 0,
-            }}
-            onMouseEnter={(ev) => (ev.currentTarget.style.background = "#f5f5f5")}
-            onMouseLeave={(ev) => (ev.currentTarget.style.background = "transparent")}
-          >
-            {e}
-          </button>
-        ))}
-      </div>
-    ),
-  }));
+  const pick = (e: string) => {
+    onChange?.(e);
+    setOpen(false);
+  };
+  const items = useMemo(
+    () =>
+      (Object.entries(EMOJI_RAW_GROUPS) as [keyof typeof EMOJI_RAW_GROUPS, string[]][]).map(
+        ([groupKey, list]) => ({
+          key: groupKey,
+          label: t(`dictionaries.emojiPicker.groups.${groupKey}`),
+          children: (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(8, 32px)",
+                gap: 4,
+                maxHeight: 200,
+                overflowY: "auto",
+                padding: 4,
+              }}
+            >
+              {list.map((e, idx) => (
+                <button
+                  key={`${e}-${idx}`}
+                  type="button"
+                  aria-label={e}
+                  onClick={() => pick(e)}
+                  style={{
+                    fontSize: 20,
+                    lineHeight: "28px",
+                    width: 32,
+                    height: 32,
+                    border: 0,
+                    background: "transparent",
+                    cursor: "pointer",
+                    borderRadius: 6,
+                    padding: 0,
+                  }}
+                  onMouseEnter={(ev) => (ev.currentTarget.style.background = token.colorFillAlter)}
+                  onMouseLeave={(ev) => (ev.currentTarget.style.background = "transparent")}
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+          ),
+        }),
+      ),
+    [t, token.colorFillAlter],
+  );
   return (
     <Popover
       open={open}
@@ -106,9 +135,10 @@ function EmojiPicker({ value, onChange }: { value?: string; onChange?: (v: strin
       <Input
         value={value ?? ""}
         onChange={(e) => onChange?.(e.target.value)}
-        placeholder="Нажмите, чтобы выбрать"
+        placeholder={t("dictionaries.emojiPicker.placeholder")}
+        aria-label={t("dictionaries.emojiPicker.placeholder")}
         suffix={
-          <Tooltip title="Выбрать из списка">
+          <Tooltip title={t("dictionaries.emojiPicker.tooltip")}>
             <SmileOutlined style={{ color: token.colorTextSecondary, cursor: "pointer" }} />
           </Tooltip>
         }
@@ -120,66 +150,72 @@ function EmojiPicker({ value, onChange }: { value?: string; onChange?: (v: strin
 }
 
 interface Props {
-  /** Backend resource name, e.g. "platforms", "action-types". */
   kind: string;
-  /** Per-table preferences storage key, e.g. "ref.platforms". */
   tableKey: string;
-  /** Extra fields to render in the form (code/name/is_active are always there). */
   fields: FieldDef[];
-  /** Extra columns shown in the table (code/name/is_active always shown). */
   extraColumns?: DataTableColumn<RefRow>[];
-  /** Title for the create button. */
   createLabel?: string;
-  /**
-   * Allow deleting ``is_system`` rows from this tab. The backend still
-   * gets the final say and typically returns 409 if the row is referenced
-   * — we surface that message to the user. App categories opt in so
-   * unused system seeds can be cleaned up.
-   */
   allowDeleteSystem?: boolean;
 }
 
-/**
- * Generic CRUD table for system reference dictionaries (platforms,
- * OS versions, device types, action types, test data types). Each
- * uses the same /api/reference/{kind} contract.
- */
-export function RefDictTab({ kind, tableKey, fields, extraColumns = [], createLabel = "Создать", allowDeleteSystem = false }: Props) {
+export function RefDictTab({
+  kind,
+  tableKey,
+  fields,
+  extraColumns = [],
+  createLabel,
+  allowDeleteSystem = false,
+}: Props) {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
+    .toLowerCase()
+    .startsWith("en");
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user);
-  const myPerms = useMemo(() => new Set(me?.permissions ?? []), [me?.permissions]);
+  const hasPerm = (p: string) => Boolean(me?.is_superuser || me?.permissions?.includes(p));
+  const canCreate = hasPerm("dictionaries.create");
+  const canEdit = hasPerm("dictionaries.edit");
+  const canDelete = hasPerm("dictionaries.delete");
+  const tagColorProps = useTagColorProps();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<RefRow | null>(null);
   const [form] = Form.useForm();
 
+  const resolvedCreateLabel = (createLabel || t("common.create")).replace(/^\+\s*/, "");
+
   const dataQ = useQuery({ queryKey: ["ref", kind], queryFn: () => listRef(kind) });
+
+  const displayRows = useMemo(
+    () => applySystemDictOverlay(kind, dataQ.data ?? [], isEn),
+    [dataQ.data, isEn, kind],
+  );
 
   const createM = useMutation({
     mutationFn: (payload: Record<string, unknown>) => createRef(kind, payload),
     onSuccess: () => {
-      notify.success("Создано");
+      notify.success(t("dictionaries.common.createdToast"));
       qc.invalidateQueries({ queryKey: ["ref", kind] });
       close();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
   const updateM = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) =>
       updateRef(kind, id, payload),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("dictionaries.common.savedToast"));
       qc.invalidateQueries({ queryKey: ["ref", kind] });
       close();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
   const deleteM = useMutation({
     mutationFn: (id: string) => deleteRef(kind, id),
     onSuccess: () => {
-      notify.success("Удалено");
+      notify.success(t("dictionaries.common.deletedToast"));
       qc.invalidateQueries({ queryKey: ["ref", kind] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   function openCreate() {
@@ -193,8 +229,9 @@ export function RefDictTab({ kind, tableKey, fields, extraColumns = [], createLa
     setDrawerOpen(true);
   }
   function openEdit(row: RefRow) {
-    setEditing(row);
-    form.setFieldsValue(row as any);
+    const rawRow = (dataQ.data ?? []).find((r) => r.id === row.id) ?? row;
+    setEditing(rawRow);
+    form.setFieldsValue(rawRow as any);
     setDrawerOpen(true);
   }
   function close() {
@@ -211,145 +248,317 @@ export function RefDictTab({ kind, tableKey, fields, extraColumns = [], createLa
     }
   }
 
+  const normalizedExtraColumns = extraColumns.map((col) => {
+    if (col.key === "description" || col.dataIndex === "description") {
+      return { ellipsis: { showTitle: true }, minWidth: 180, ...col };
+    }
+    if (col.key === "sort_order" || col.dataIndex === "sort_order") {
+      return { width: 96, ...col };
+    }
+    return col;
+  });
+
+  const sysBadgeText = t("dictionaries.common.systemShort", {
+    defaultValue: isEn ? "Sys" : "Сист.",
+  });
+  const sysRecordTooltip = t("dictionaries.common.systemRecordTooltip", {
+    defaultValue: isEn
+      ? "System record — protected from deletion"
+      : "Системная запись — защищена от удаления",
+  });
+  const sysDeleteDisabledTooltip = t("dictionaries.common.systemDeleteDisabledTooltip", {
+    defaultValue: isEn
+      ? "System records cannot be deleted"
+      : "Системную запись нельзя удалить",
+  });
+
   const columns: DataTableColumn<RefRow>[] = [
     {
-      title: "Название",
+      title: t("dictionaries.common.name"),
       dataIndex: "name",
       key: "name",
+      minWidth: 180,
+      ellipsis: { showTitle: true },
       sorter: (a, b) => a.name.localeCompare(b.name),
-      render: (v: unknown, rec: RefRow) => (
-        <Space>
-          <strong>{v as string}</strong>
-          {rec.is_system && <Tag color="orange">Системный</Tag>}
-        </Space>
-      ),
+      render: (v: unknown, rec: RefRow) => {
+        const val = String(v ?? "");
+        return (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", minWidth: 0 }}>
+            {rec.color ? (
+              <Tag
+                {...tagColorProps(rec.color, {
+                  marginRight: 0,
+                  maxWidth: "100%",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                })}
+              >
+                {val}
+              </Tag>
+            ) : (
+              <Typography.Text strong ellipsis={{ tooltip: val }} style={{ minWidth: 0 }}>
+                {val}
+              </Typography.Text>
+            )}
+            {rec.is_system && (
+              <Tooltip title={sysRecordTooltip}>
+                <Tag
+                  {...tagColorProps("orange", {
+                    marginRight: 0,
+                    flexShrink: 0,
+                    fontSize: 10,
+                    lineHeight: "16px",
+                    paddingInline: 4,
+                    whiteSpace: "nowrap",
+                  })}
+                >
+                  {sysBadgeText}
+                </Tag>
+              </Tooltip>
+            )}
+          </div>
+        );
+      },
     },
     {
-      title: "Код",
+      title: t("dictionaries.common.code"),
       dataIndex: "code",
       key: "code",
-      width: 200,
+      width: 132,
+      ellipsis: { showTitle: true },
       sorter: (a, b) => a.code.localeCompare(b.code),
-      render: (v: unknown) => <code>{v as string}</code>,
+      render: (v: unknown) => {
+        const val = String(v ?? "");
+        return (
+          <Typography.Text
+            code
+            ellipsis={{ tooltip: val }}
+            style={{ display: "block", maxWidth: "100%", fontSize: 12, whiteSpace: "nowrap" }}
+          >
+            {val}
+          </Typography.Text>
+        );
+      },
     },
-    ...extraColumns,
+    ...normalizedExtraColumns,
     {
-      title: "Активна",
+      title: t("dictionaries.common.activeFem"),
       dataIndex: "is_active",
       key: "is_active",
-      width: 100,
+      width: 96,
       filters: [
-        { text: "Да", value: true as any },
-        { text: "Нет", value: false as any },
+        { text: t("common.yes"), value: true as any },
+        { text: t("common.no"), value: false as any },
       ],
       onFilter: (v, r) => r.is_active === v,
-      render: (v: unknown) => (v ? "Да" : "Нет"),
+      render: (v: unknown) =>
+        v ? (
+          <Tag {...tagColorProps("green", { marginRight: 0, whiteSpace: "nowrap" })}>
+            {t("common.yes")}
+          </Tag>
+        ) : (
+          <Tag style={{ marginRight: 0, whiteSpace: "nowrap" }}>{t("common.no")}</Tag>
+        ),
     },
-    {
-      title: "Действия",
-      key: "actions",
-      width: 120,
-      toggleable: false,
-      render: (_: unknown, rec: RefRow) => (
-        <Space size="small">
-          {myPerms.has("dictionaries.edit") && (
-            <Tooltip title="Редактировать">
-              <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(rec)} />
-            </Tooltip>
-          )}
-          {myPerms.has("dictionaries.delete") && (allowDeleteSystem || !rec.is_system) && (
-            <Popconfirm
-              title="Удалить?"
-              onConfirm={() => deleteM.mutate(rec.id)}
-              okText="Удалить"
-              cancelText="Отмена"
-              okButtonProps={{ danger: true }}
-            >
-              <Button size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
-        </Space>
-      ),
-    },
+    ...(canEdit || canDelete
+      ? [
+          {
+            title: t("common.actions"),
+            key: "actions",
+            width: 104,
+            fixed: "right" as const,
+            toggleable: false,
+            render: (_: unknown, rec: RefRow) => {
+              const isSystemLocked = Boolean(rec.is_system && !allowDeleteSystem);
+              return (
+                <Space size={4}>
+                  {canEdit && (
+                    <Tooltip title={t("common.edit")}>
+                      <Button
+                        size="small"
+                        icon={<EditOutlined />}
+                        aria-label={t("dictionaries.common.editAria", { name: rec.name })}
+                        onClick={() => openEdit(rec)}
+                        style={{ minWidth: 28, minHeight: 28 }}
+                      />
+                    </Tooltip>
+                  )}
+                  {canDelete &&
+                    (isSystemLocked ? (
+                      <Tooltip title={sysDeleteDisabledTooltip}>
+                        <span style={{ display: "inline-flex" }}>
+                          <Button
+                            size="small"
+                            danger
+                            disabled
+                            icon={<DeleteOutlined />}
+                            aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                            style={{ minWidth: 28, minHeight: 28 }}
+                          />
+                        </span>
+                      </Tooltip>
+                    ) : (
+                      <Popconfirm
+                        title={t("dictionaries.common.deleteConfirm")}
+                        onConfirm={() => deleteM.mutate(rec.id)}
+                        okText={t("common.delete")}
+                        cancelText={t("common.cancel")}
+                        okButtonProps={{ danger: true }}
+                      >
+                        <Tooltip title={t("common.delete")}>
+                          <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                            loading={deleteM.isPending && deleteM.variables === rec.id}
+                            style={{ minWidth: 28, minHeight: 28 }}
+                          />
+                        </Tooltip>
+                      </Popconfirm>
+                    ))}
+                </Space>
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   return (
-    <DataTable<RefRow>
-      tableKey={tableKey}
-      rowKey="id"
-      columns={columns}
-      dataSource={dataQ.data}
-      loading={dataQ.isLoading}
-      pagination={{ pageSize: 50 }}
-      toolbar={
-        <Space>
-          <Button icon={<ReloadOutlined />} onClick={() => qc.invalidateQueries({ queryKey: ["ref", kind] })}>
-            Обновить
-          </Button>
-          {myPerms.has("dictionaries.create") && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-              {createLabel}
+    <>
+      <DataTable<RefRow>
+        tableKey={tableKey}
+        rowKey="id"
+        scroll={{ x: "max-content" }}
+        size="small"
+        columns={columns}
+        dataSource={displayRows}
+        loading={dataQ.isLoading}
+        error={dataQ.error}
+        onRetry={() => dataQ.refetch()}
+        pagination={{ pageSize: 50 }}
+        locale={{
+          emptyText: dataQ.isLoading ? undefined : (
+            <EmptyState
+              compact
+              title={t("dictionaries.emptyList")}
+              primaryAction={
+                canCreate ? (
+                  <Button icon={<PlusOutlined />} onClick={openCreate}>
+                    {resolvedCreateLabel}
+                  </Button>
+                ) : undefined
+              }
+            />
+          ),
+        }}
+        toolbar={
+          <Space wrap>
+            <Button
+              icon={<ReloadOutlined />}
+              loading={dataQ.isFetching}
+              aria-label={t("common.refresh")}
+              onClick={() => qc.invalidateQueries({ queryKey: ["ref", kind] })}
+            >
+              {t("common.refresh")}
             </Button>
-          )}
-          <Drawer
-            title={editing ? `Редактирование: ${editing.name}` : createLabel}
-            open={drawerOpen}
-            onClose={close}
-            width={480}
-            extra={
+            {canCreate && (
               <Button
                 type="primary"
-                onClick={() => form.submit()}
-                loading={createM.isPending || updateM.isPending}
+                icon={<PlusOutlined />}
+                aria-label={resolvedCreateLabel}
+                onClick={openCreate}
               >
-                {editing ? "Сохранить" : "Создать"}
+                {resolvedCreateLabel}
               </Button>
-            }
+            )}
+          </Space>
+        }
+      />
+
+      <Drawer
+        title={
+          editing
+            ? t("dictionaries.common.editTitle", { name: editing.name })
+            : resolvedCreateLabel
+        }
+        open={drawerOpen}
+        onClose={close}
+        size={480}
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={close}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              onClick={() => form.submit()}
+              loading={createM.isPending || updateM.isPending}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
+        }
+      >
+        <Form form={form} layout="vertical" onFinish={submit}>
+          {!editing && (
+            <Form.Item
+              name="code"
+              label={t("dictionaries.common.code")}
+              rules={[
+                { required: true, message: t("dictionaries.common.requiredMsg") },
+                {
+                  pattern: /^[a-z0-9._-]+$/,
+                  message: t("dictionaries.common.codeExtPatternMsg"),
+                },
+              ]}
+            >
+              <Input autoFocus />
+            </Form.Item>
+          )}
+          <Form.Item
+            name="name"
+            label={t("dictionaries.common.name")}
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
           >
-            <Form form={form} layout="vertical" onFinish={submit}>
-              {!editing && (
-                <Form.Item
-                  name="code"
-                  label="Код"
-                  rules={[
-                    { required: true, message: "Обязательно" },
-                    { pattern: /^[a-z0-9._-]+$/, message: "Только a-z, 0-9, _, -, ." },
-                  ]}
-                >
-                  <Input />
-                </Form.Item>
-              )}
-              <Form.Item name="name" label="Название" rules={[{ required: true }]}>
-                <Input />
-              </Form.Item>
-              {fields.map((f) => (
-                <Form.Item
-                  key={f.name}
-                  name={f.name}
-                  label={f.label}
-                  rules={f.required ? [{ required: true, message: "Обязательно" }] : []}
-                  valuePropName={f.type === "switch" ? "checked" : "value"}
-                >
-                  {f.type === "select" ? (
-                    <Select options={f.options ?? []} />
-                  ) : f.type === "switch" ? (
-                    <Switch />
-                  ) : f.type === "number" ? (
-                    <Input type="number" />
-                  ) : f.type === "emoji" ? (
-                    <EmojiPicker />
-                  ) : (
-                    <Input />
-                  )}
-                </Form.Item>
-              ))}
-              <Form.Item name="is_active" label="Активна" valuePropName="checked">
+            <Input autoFocus={Boolean(editing)} />
+          </Form.Item>
+          {fields.map((f) => (
+            <Form.Item
+              key={f.name}
+              name={f.name}
+              label={f.label}
+              rules={
+                f.required
+                  ? [{ required: true, message: t("dictionaries.common.requiredMsg") }]
+                  : []
+              }
+              valuePropName={f.type === "switch" ? "checked" : "value"}
+            >
+              {f.type === "select" ? (
+                <Select options={f.options ?? []} />
+              ) : f.type === "switch" ? (
                 <Switch />
-              </Form.Item>
-            </Form>
-          </Drawer>
-        </Space>
-      }
-    />
+              ) : f.type === "number" ? (
+                <InputNumber style={{ width: "100%" }} />
+              ) : f.type === "emoji" ? (
+                <EmojiPicker />
+              ) : (
+                <Input />
+              )}
+            </Form.Item>
+          ))}
+          <Form.Item
+            name="is_active"
+            label={t("dictionaries.common.activeFem")}
+            valuePropName="checked"
+          >
+            <Switch />
+          </Form.Item>
+        </Form>
+      </Drawer>
+    </>
   );
 }

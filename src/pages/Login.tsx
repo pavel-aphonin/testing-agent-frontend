@@ -1,12 +1,14 @@
 import { LockOutlined, MailOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Form, Input, Typography } from "antd";
+import { Alert, Button, Card, Form, Input, Space, Typography, theme } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { fetchMe, login } from "@/api/auth";
+import { ThemeSwitcher } from "@/components/AppLayout";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { MarkovLogo } from "@/components/MarkovLogo";
-import { useBranding } from "@/hooks/useBranding";
+import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
 import { useAuthStore } from "@/store/auth";
 
 interface LoginForm {
@@ -19,13 +21,28 @@ interface LocationState {
 }
 
 export function Login() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const setSession = useAuthStore((s) => s.setSession);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const branding = useBranding();
+  const { token } = theme.useToken();
+
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
+    .toLowerCase()
+    .startsWith("en");
+  const isDefaultBrand =
+    !branding.productName ||
+    branding.productName === DEFAULT_BRANDING.productName ||
+    branding.productName === "Марков" ||
+    branding.productName === "Markov";
+  const displayProductName = isDefaultBrand
+    ? isEn
+      ? t("auth.loginTitle", { defaultValue: "Markov" })
+      : "Марков"
+    : branding.productName;
 
   const onFinish = async (values: LoginForm) => {
     setError(null);
@@ -37,36 +54,42 @@ export function Login() {
       const me = await fetchMe();
       setSession(tokenResp.access_token, me);
       const from = (location.state as LocationState | null)?.from?.pathname;
-      // Default landing after login — system dashboard of the active
-      // workspace. DashboardPage redirects to the specific dashboard.
       navigate(from ?? "/dashboard", { replace: true });
     } catch (err: unknown) {
-      // FastAPI Users returns string error codes like
-      // ``LOGIN_BAD_CREDENTIALS`` / ``LOGIN_USER_NOT_VERIFIED`` in
-      // ``detail`` — those aren't user-facing. Map the ones we know
-      // to plain Russian; everything else falls through to a generic
-      // "не удалось войти" so we never leak shouty SCREAMING_CASE
-      // codes to the form.
       const rawDetail =
-        (err as { response?: { data?: { detail?: unknown } } })?.response?.data
-          ?.detail;
+        (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
       const codeOrText =
         typeof rawDetail === "string"
           ? rawDetail
-          : rawDetail && typeof rawDetail === "object" && "message" in (rawDetail as Record<string, unknown>)
+          : rawDetail &&
+            typeof rawDetail === "object" &&
+            "message" in (rawDetail as Record<string, unknown>)
           ? String((rawDetail as { message: unknown }).message)
           : "";
-      const HUMAN: Record<string, string> = {
-        LOGIN_BAD_CREDENTIALS:
-          "Неверный email или пароль. Проверьте раскладку и Caps Lock.",
-        LOGIN_USER_NOT_VERIFIED: "Учётная запись не подтверждена.",
-        REGISTER_USER_ALREADY_EXISTS: "Пользователь с таким email уже существует.",
-        UPDATE_USER_INVALID_PASSWORD: "Пароль не подходит.",
+
+      const humanByCode: Record<string, string> = {
+        LOGIN_BAD_CREDENTIALS: t("auth.badCredentials", {
+          defaultValue: isEn
+            ? "Invalid email or password. Check keyboard layout and Caps Lock."
+            : "Неверный email или пароль. Проверьте раскладку и Caps Lock.",
+        }),
+        LOGIN_USER_NOT_VERIFIED: t("auth.userNotVerified", {
+          defaultValue: isEn
+            ? "User account is not verified."
+            : "Учётная запись не подтверждена.",
+        }),
+        REGISTER_USER_ALREADY_EXISTS: t("auth.userAlreadyExists", {
+          defaultValue: isEn
+            ? "A user with this email already exists."
+            : "Пользователь с таким email уже существует.",
+        }),
+        UPDATE_USER_INVALID_PASSWORD: t("auth.invalidPassword", {
+          defaultValue: isEn ? "Invalid password." : "Пароль не подходит.",
+        }),
       };
+
       const friendly =
-        HUMAN[codeOrText] ||
-        // Looks like a SCREAMING_CASE code we didn't translate? Hide
-        // it under the generic message rather than show it raw.
+        humanByCode[codeOrText] ||
         (/^[A-Z_]+$/.test(codeOrText) ? t("auth.loginError") : codeOrText) ||
         t("auth.loginError");
       setError(friendly);
@@ -77,22 +100,42 @@ export function Login() {
   };
 
   return (
-    <div
+    <main
       style={{
         minHeight: "100vh",
+        position: "relative",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        // Transparent — App.tsx paints document.body to match the theme,
-        // so we don't need to second-guess the color here.
+        padding: "56px 16px 24px",
+        boxSizing: "border-box",
         background: "transparent",
       }}
     >
-      <Card style={{ width: 400, borderTop: "3px solid #EE3424" }}>
-        {/* Animated logo — same flip as the sidebar, bigger since there's
-            room. Swaps to the admin-uploaded mark when system branding
-            is customized. */}
-        <div style={{ display: "flex", justifyContent: "center", marginBottom: 12 }}>
+      <div
+        style={{
+          position: "fixed",
+          top: 14,
+          right: 16,
+          zIndex: 10,
+        }}
+      >
+        <Space size={8} align="center">
+          <LanguageSwitcher />
+          <ThemeSwitcher />
+        </Space>
+      </div>
+
+      <Card
+        style={{
+          width: 416,
+          maxWidth: "calc(100vw - 32px)",
+          borderTop: `3px solid ${token.colorPrimary}`,
+          overflow: "hidden",
+          boxShadow: token.boxShadowSecondary,
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
           <MarkovLogo
             size={64}
             durationSec={6}
@@ -101,11 +144,19 @@ export function Login() {
           />
         </div>
         <Typography.Title level={3} style={{ textAlign: "center", marginBottom: 4 }}>
-          Вход в «{branding.productName}»
+          {t("auth.loginHeading", {
+            productName: displayProductName,
+            defaultValue: isEn
+              ? `Sign in to ${displayProductName}`
+              : `Вход в «${displayProductName}»`,
+          })}
         </Typography.Title>
         <Typography.Paragraph
-          type="secondary"
-          style={{ textAlign: "center", marginBottom: 24 }}
+          style={{
+            textAlign: "center",
+            marginBottom: 24,
+            color: token.colorTextSecondary,
+          }}
         >
           {t("auth.loginSubtitle")}
         </Typography.Paragraph>
@@ -113,7 +164,7 @@ export function Login() {
         {error && (
           <Alert
             type="error"
-            message={error}
+            title={error}
             showIcon
             style={{ marginBottom: 16 }}
           />
@@ -122,17 +173,25 @@ export function Login() {
         <Form<LoginForm>
           name="login"
           layout="vertical"
+          size="large"
           onFinish={onFinish}
           autoComplete="on"
         >
           <Form.Item
             name="email"
+            label={t("login.emailLabel", {
+              defaultValue: isEn ? "Email" : "Электронная почта",
+            })}
             rules={[
               { required: true, message: t("auth.emailRequired") },
               { type: "email", message: t("auth.emailRequired") },
             ]}
           >
             <Input
+              autoFocus
+              aria-label={t("auth.emailAria", {
+                defaultValue: isEn ? "Email address" : "Адрес электронной почты",
+              })}
               prefix={<MailOutlined />}
               placeholder={t("auth.emailPlaceholder")}
               autoComplete="username"
@@ -141,9 +200,15 @@ export function Login() {
 
           <Form.Item
             name="password"
+            label={t("login.passwordLabel", {
+              defaultValue: isEn ? "Password" : "Пароль",
+            })}
             rules={[{ required: true, message: t("auth.passwordRequired") }]}
           >
             <Input.Password
+              aria-label={t("auth.passwordAria", {
+                defaultValue: isEn ? "Password" : "Пароль",
+              })}
               prefix={<LockOutlined />}
               placeholder={t("auth.passwordPlaceholder")}
               autoComplete="current-password"
@@ -162,6 +227,6 @@ export function Login() {
           </Form.Item>
         </Form>
       </Card>
-    </div>
+    </main>
   );
 }

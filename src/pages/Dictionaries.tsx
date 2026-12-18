@@ -1,81 +1,291 @@
 import {
   ApartmentOutlined,
+  ApiOutlined,
   AppstoreAddOutlined,
   AppstoreOutlined,
+  AuditOutlined,
+  BarChartOutlined,
   BellOutlined,
   BookOutlined,
-  BuildOutlined,
   BugOutlined,
+  BuildOutlined,
+  CheckCircleOutlined,
   ClusterOutlined,
+  CompassOutlined,
   DatabaseOutlined,
   DeploymentUnitOutlined,
+  ExperimentOutlined,
   FireOutlined,
+  FlagOutlined,
   LockOutlined,
   MobileOutlined,
   PlusOutlined,
+  RocketOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+  TabletOutlined,
   TagsOutlined,
   TeamOutlined,
   ThunderboltOutlined,
+  ToolOutlined,
   UnorderedListOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
+  Badge,
   Button,
   Checkbox,
   Drawer,
   Form,
+  Grid,
   Input,
   Radio,
   Segmented,
+  Select,
+  Skeleton,
   Space,
-  Tabs,
   Tag,
-  Typography,
+  theme,
 } from "antd";
-import { useMemo, useState } from "react";
+import type React from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 
 import {
   createCustomDictionary,
   listCustomDictionaries,
 } from "@/api/customDictionaries";
-import { DefectRefDictTab } from "@/components/DefectRefDictTab";
-import { RefDictTab } from "@/components/RefDictTab";
-import { AdminScenarioShapes } from "@/pages/AdminScenarioShapes";
-import { CustomDictionaryItemsView } from "@/pages/CustomDictionaryItemsView";
-import { WidgetPackagesPage } from "@/pages/WidgetPackagesPage";
-import { WidgetTemplatesPage } from "@/pages/WidgetTemplatesPage";
-import { DictAttributesTab } from "@/pages/DictAttributesTab";
-import { DictNotificationTypesTab } from "@/pages/DictNotificationTypesTab";
-import { DictRolesTab } from "@/pages/DictRolesTab";
-import { DictWorkspacesTab } from "@/pages/DictWorkspacesTab";
+import type { RefRow } from "@/api/reference";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
+import { useSystemDict } from "@/hooks/useSystemDictionaries";
+import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
+import { resolveDynamicIcon } from "@/utils/dynamicIcons";
 import { notify } from "@/utils/notify";
+
+// PERF-07: Lazy-load heavy dictionary sub-tab modules so switching or opening
+// `/dictionaries` only downloads the active sub-tab's code!
+const LazyDictRolesTab = lazy(() =>
+  import("@/pages/DictRolesTab").then((m) => ({ default: m.DictRolesTab })),
+);
+const LazyDictWorkspacesTab = lazy(() =>
+  import("@/pages/DictWorkspacesTab").then((m) => ({ default: m.DictWorkspacesTab })),
+);
+const LazyDictAttributesTab = lazy(() =>
+  import("@/pages/DictAttributesTab").then((m) => ({ default: m.DictAttributesTab })),
+);
+const LazyDictNotificationTypesTab = lazy(() =>
+  import("@/pages/DictNotificationTypesTab").then((m) => ({
+    default: m.DictNotificationTypesTab,
+  })),
+);
+const LazyRefDictTab = lazy(() =>
+  import("@/components/RefDictTab").then((m) => ({ default: m.RefDictTab })),
+);
+const LazyDefectRefDictTab = lazy(() =>
+  import("@/components/DefectRefDictTab").then((m) => ({
+    default: m.DefectRefDictTab,
+  })),
+);
+const LazyAdminDevices = lazy(() =>
+  import("@/pages/AdminDevices").then((m) => ({ default: m.AdminDevices })),
+);
+const LazyAdminScenarioShapes = lazy(() =>
+  import("@/pages/AdminScenarioShapes").then((m) => ({
+    default: m.AdminScenarioShapes,
+  })),
+);
+const LazyCustomDictionaryItemsView = lazy(() =>
+  import("@/pages/CustomDictionaryItemsView").then((m) => ({
+    default: m.CustomDictionaryItemsView,
+  })),
+);
+const LazyWidgetPackagesPage = lazy(() =>
+  import("@/pages/WidgetPackagesPage").then((m) => ({
+    default: m.WidgetPackagesPage,
+  })),
+);
+const LazyWidgetTemplatesPage = lazy(() =>
+  import("@/pages/WidgetTemplatesPage").then((m) => ({
+    default: m.WidgetTemplatesPage,
+  })),
+);
 
 type TabKind = "system" | "user" | "all";
 
 interface TabDef {
   key: string;
+  textLabel: string;
   label: React.ReactNode;
   icon: React.ReactNode;
   origin: "system" | "user";
   content: React.ReactNode;
 }
 
+const EMOJI_TO_ICON_NAME: Record<string, string> = {
+  "🔌": "Api",
+  "⚡": "Thunderbolt",
+  "📊": "BarChart",
+  "📈": "BarChart",
+  "🛠️": "Tool",
+  "🛠": "Tool",
+  "🔧": "Tool",
+  "⚙️": "Setting",
+  "🧩": "AppstoreAdd",
+  "🤖": "Experiment",
+  "🛡️": "SafetyCertificate",
+  "🛡": "SafetyCertificate",
+  "🚀": "Rocket",
+  "📦": "Inbox",
+  "🔔": "Bell",
+};
+
+const CODE_TO_ICON_COMP: Record<string, React.ComponentType<{ style?: React.CSSProperties }>> = {
+  integration: ApiOutlined,
+  automation: ThunderboltOutlined,
+  visualization: BarChartOutlined,
+  utility: ToolOutlined,
+  reporting: BarChartOutlined,
+  ai: ExperimentOutlined,
+};
+
+function renderAppCategoryIcon(rawIcon: unknown, categoryCode?: string): React.ReactNode {
+  const str = typeof rawIcon === "string" ? rawIcon.trim() : "";
+  const mappedName = str ? (EMOJI_TO_ICON_NAME[str] ?? (/^[A-Za-z]+$/.test(str) ? str : "")) : "";
+  const codeFallback =
+    (categoryCode && CODE_TO_ICON_COMP[categoryCode]) || AppstoreAddOutlined;
+  const IconComp = mappedName
+    ? resolveDynamicIcon(mappedName, codeFallback)
+    : codeFallback;
+  return <IconComp style={{ fontSize: 16 }} />;
+}
+
+const APP_CATEGORY_ICON_OPTIONS = [
+  { value: "Api", label: "Api", Icon: ApiOutlined },
+  { value: "Thunderbolt", label: "Thunderbolt", Icon: ThunderboltOutlined },
+  { value: "BarChart", label: "BarChart", Icon: BarChartOutlined },
+  { value: "Tool", label: "Tool", Icon: ToolOutlined },
+  { value: "AppstoreAdd", label: "Appstore", Icon: AppstoreAddOutlined },
+  { value: "Database", label: "Database", Icon: DatabaseOutlined },
+  { value: "SafetyCertificate", label: "Security", Icon: SafetyCertificateOutlined },
+  { value: "Rocket", label: "Rocket", Icon: RocketOutlined },
+  { value: "Experiment", label: "Experiment", Icon: ExperimentOutlined },
+  { value: "Bell", label: "Bell", Icon: BellOutlined },
+] as const;
+
 export function Dictionaries() {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
+    .toLowerCase()
+    .startsWith("en");
   const [searchParams, setSearchParams] = useSearchParams();
   const ws = useWorkspaceStore((s) => s.current);
-  const activeTab = searchParams.get("tab") ?? "roles";
-  const [origin, setOrigin] = useState<TabKind>("all");
+  const user = useAuthStore((s) => s.user);
+  const canViewSystemDicts = Boolean(
+    user?.is_superuser ||
+      (user?.permissions
+        ? user.permissions.includes("dictionaries.view")
+        : user?.role === "admin"),
+  );
+
+  const activeTab = searchParams.get("tab") ?? (canViewSystemDicts ? "roles" : "widget-templates");
+  const rawOrigin = searchParams.get("origin");
+  const origin: TabKind = !canViewSystemDicts
+    ? "user"
+    : rawOrigin === "system" || rawOrigin === "user"
+      ? rawOrigin
+      : "all";
+  const dictSearch = searchParams.get("q") ?? "";
+
   const [newDictOpen, setNewDictOpen] = useState(false);
   const [newDictForm] = Form.useForm();
   const qc = useQueryClient();
+  const { token } = theme.useToken();
+  const screens = Grid.useBreakpoint();
+  const isCompactNav = !screens.xl;
+  const { rows: platformRows } = useSystemDict("platforms");
+  const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  // Fetch the workspace's per-workspace dictionaries so each becomes
-  // its own tab in the left sidebar. The previous version lumped them
-  // all into a single "custom" tab that opened a second split-pane —
-  // PER-124 unifies the layout so the sidebar is the only navigation.
+  const setDictSearch = useCallback(
+    (nextQ: string) => {
+      setSearchParams(
+        (prev) => {
+          const copy = new URLSearchParams(prev);
+          if (!nextQ) copy.delete("q");
+          else copy.set("q", nextQ);
+          return copy;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const setTabAndOrigin = useCallback(
+    (nextTab?: string, nextOrigin?: TabKind) => {
+      setSearchParams((prev) => {
+        const copy = new URLSearchParams(prev);
+        const tabVal = nextTab ?? copy.get("tab") ?? "roles";
+        const origVal = nextOrigin ?? ((copy.get("origin") as TabKind) || "all");
+        copy.set("tab", tabVal);
+        if (!origVal || origVal === "all") {
+          copy.delete("origin");
+        } else {
+          copy.set("origin", origVal);
+        }
+        return copy;
+      });
+    },
+    [setSearchParams],
+  );
+
+  const handleTabChange = useCallback(
+    (key: string) => {
+      setTabAndOrigin(key, undefined);
+    },
+    [setTabAndOrigin],
+  );
+
+  const handleOriginChange = useCallback(
+    (nextOrigin: TabKind) => {
+      setTabAndOrigin(undefined, nextOrigin);
+    },
+    [setTabAndOrigin],
+  );
+
+  const platformSelectOptions = useMemo(
+    () =>
+      platformRows.length > 0
+        ? platformRows.map((p) => ({ value: p.code, label: p.name }))
+        : [
+            { value: "ios", label: "iOS" },
+            { value: "android", label: "Android" },
+            { value: "desktop", label: isEn ? "Desktop" : "Десктоп" },
+            { value: "web", label: isEn ? "Web" : "Веб" },
+          ],
+    [isEn, platformRows],
+  );
+  const platformNameByCode = useMemo(() => {
+    const m = new Map<string, string>([
+      ["ios", "iOS"],
+      ["android", "Android"],
+      ["desktop", isEn ? "Desktop" : "Десктоп"],
+      ["web", isEn ? "Web" : "Веб"],
+    ]);
+    for (const p of platformRows) {
+      if (p.code && p.name) m.set(p.code, p.name);
+    }
+    return m;
+  }, [isEn, platformRows]);
+  const platformFilters = useMemo(
+    () => platformSelectOptions.map((p) => ({ text: p.label, value: p.value })),
+    [platformSelectOptions],
+  );
+
   const customDictsQ = useQuery({
     queryKey: ["custom-dicts", ws?.id ?? "none"],
     queryFn: () => (ws ? listCustomDictionaries(ws.id) : Promise.resolve([])),
@@ -85,98 +295,110 @@ export function Dictionaries() {
   const createDictM = useMutation({
     mutationFn: createCustomDictionary,
     onSuccess: (d) => {
-      notify.success("Справочник создан");
+      notify.success(t("dictionaries.dictCreated"));
       qc.invalidateQueries({ queryKey: ["custom-dicts"] });
       setNewDictOpen(false);
       newDictForm.resetFields();
-      // Jump to the freshly created tab so the user can immediately
-      // start adding items.
-      setSearchParams({ tab: `custom-${d.id}` });
+      setTabAndOrigin(`custom-${d.id}`, origin === "system" ? "all" : origin);
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
+  const categoryIconSelectOptions = useMemo(
+    () =>
+      APP_CATEGORY_ICON_OPTIONS.map(({ value, label, Icon }) => ({
+        value,
+        label: (
+          <Space size={8}>
+            <Icon />
+            <span>{label}</span>
+          </Space>
+        ),
+      })),
+    [],
+  );
+
   const allTabs: TabDef[] = useMemo(() => {
-    const systemTabs: TabDef[] = [
+    const rawSystemTabs: Omit<TabDef, "textLabel">[] = [
       {
         key: "roles",
-        label: "Роли",
+        label: t("dictionaries.tabs.roles"),
         icon: <TeamOutlined />,
         origin: "system",
-        content: <DictRolesTab />,
+        content: <LazyDictRolesTab />,
       },
       {
         key: "workspaces",
-        label: "Рабочие пространства",
+        label: t("dictionaries.tabs.workspaces"),
         icon: <AppstoreOutlined />,
         origin: "system",
-        content: <DictWorkspacesTab />,
+        content: <LazyDictWorkspacesTab />,
       },
       {
         key: "attributes",
-        label: "Атрибуты",
+        label: t("dictionaries.tabs.attributes"),
         icon: <TagsOutlined />,
         origin: "system",
-        content: <DictAttributesTab />,
+        content: <LazyDictAttributesTab />,
       },
       {
         key: "notification-types",
-        label: "Типы уведомлений",
+        label: t("dictionaries.tabs.notificationTypes"),
         icon: <BellOutlined />,
         origin: "system",
-        content: <DictNotificationTypesTab />,
+        content: <LazyDictNotificationTypesTab />,
       },
       {
         key: "platforms",
-        label: "Платформы",
+        label: t("dictionaries.tabs.platforms"),
         icon: <ClusterOutlined />,
         origin: "system",
         content: (
-          <RefDictTab
+          <LazyRefDictTab
             kind="platforms"
             tableKey="ref.platforms"
-            createLabel="Создать платформу"
-            fields={[{ name: "sort_order", label: "Порядок", type: "number" }]}
+            createLabel={t("dictionaries.meta.createPlatform")}
+            fields={[
+              {
+                name: "sort_order",
+                label: t("dictionaries.meta.sortOrder"),
+                type: "number",
+              },
+            ]}
           />
         ),
       },
       {
         key: "os-versions",
-        label: "Версии ОС",
+        label: t("dictionaries.tabs.osVersions"),
         icon: <ApartmentOutlined />,
         origin: "system",
         content: (
-          <RefDictTab
+          <LazyRefDictTab
             kind="os-versions"
             tableKey="ref.os-versions"
-            createLabel="Создать версию ОС"
+            createLabel={t("dictionaries.meta.createOsVersion")}
             fields={[
               {
                 name: "platform_code",
-                label: "Платформа",
+                label: t("dictionaries.meta.platform"),
                 type: "select",
                 required: true,
-                options: [
-                  { value: "ios", label: "iOS" },
-                  { value: "android", label: "Android" },
-                  { value: "desktop", label: "Desktop" },
-                  { value: "web", label: "Web" },
-                ],
+                options: platformSelectOptions,
               },
             ]}
             extraColumns={[
               {
                 key: "platform_code",
-                title: "Платформа",
+                title: t("dictionaries.meta.platform"),
                 dataIndex: "platform_code",
-                width: 120,
-                filters: [
-                  { text: "iOS", value: "ios" },
-                  { text: "Android", value: "android" },
-                  { text: "Desktop", value: "desktop" },
-                  { text: "Web", value: "web" },
-                ],
+                width: 114,
+                filters: platformFilters,
                 onFilter: (v, r) => r.platform_code === v,
+                render: (v: unknown) => {
+                  const code = String(v ?? "");
+                  return platformNameByCode.get(code) ?? (code || "—");
+                },
               },
             ]}
           />
@@ -184,87 +406,103 @@ export function Dictionaries() {
       },
       {
         key: "device-types",
-        label: "Типы устройств",
+        label: t("dictionaries.tabs.deviceTypes"),
         icon: <MobileOutlined />,
         origin: "system",
         content: (
-          <RefDictTab
+          <LazyRefDictTab
             kind="device-types"
             tableKey="ref.device-types"
-            createLabel="Создать устройство"
+            createLabel={t("dictionaries.meta.createDevice")}
             fields={[
               {
                 name: "platform_code",
-                label: "Платформа",
+                label: t("dictionaries.meta.platform"),
                 type: "select",
                 required: true,
-                options: [
-                  { value: "ios", label: "iOS" },
-                  { value: "android", label: "Android" },
-                  { value: "desktop", label: "Desktop" },
-                  { value: "web", label: "Web" },
-                ],
+                options: platformSelectOptions,
               },
             ]}
             extraColumns={[
               {
                 key: "platform_code",
-                title: "Платформа",
+                title: t("dictionaries.meta.platform"),
                 dataIndex: "platform_code",
-                width: 120,
-                filters: [
-                  { text: "iOS", value: "ios" },
-                  { text: "Android", value: "android" },
-                  { text: "Desktop", value: "desktop" },
-                  { text: "Web", value: "web" },
-                ],
+                width: 114,
+                filters: platformFilters,
                 onFilter: (v, r) => r.platform_code === v,
+                render: (v: unknown) => {
+                  const code = String(v ?? "");
+                  return platformNameByCode.get(code) ?? (code || "—");
+                },
               },
             ]}
           />
         ),
       },
       {
+        key: "simulators",
+        label: t("dictionaries.tabs.simulators"),
+        icon: <TabletOutlined />,
+        origin: "system",
+        content: <LazyAdminDevices embedded />,
+      },
+      {
         key: "action-types",
-        label: "Типы действий",
+        label: t("dictionaries.tabs.actionTypes"),
         icon: <ThunderboltOutlined />,
         origin: "system",
         content: (
-          <RefDictTab
+          <LazyRefDictTab
             kind="action-types"
             tableKey="ref.action-types"
-            createLabel="Создать действие"
+            createLabel={t("dictionaries.meta.createAction")}
             fields={[
-              { name: "description", label: "Описание" },
+              { name: "description", label: t("dictionaries.meta.description") },
               {
                 name: "platform_scope",
-                label: "Где доступно",
+                label: t("dictionaries.meta.whereAvailable"),
                 type: "select",
                 required: true,
                 defaultValue: "universal",
                 options: [
-                  { value: "universal", label: "Везде" },
-                  { value: "ios", label: "Только iOS" },
-                  { value: "android", label: "Только Android" },
-                  { value: "desktop", label: "Только Desktop" },
-                  { value: "web", label: "Только Web" },
+                  { value: "universal", label: t("dictionaries.meta.everywhere") },
+                  ...platformSelectOptions.map((p) => ({
+                    value: p.value,
+                    label: t("dictionaries.meta.onlyPlatform", { platform: p.label }),
+                  })),
                 ],
               },
             ]}
             extraColumns={[
               {
+                key: "description",
+                title: t("dictionaries.meta.description"),
+                dataIndex: "description",
+                minWidth: 200,
+                ellipsis: { showTitle: true },
+              },
+              {
                 key: "platform_scope",
-                title: "Где",
+                title: t("dictionaries.meta.whereShort"),
                 dataIndex: "platform_scope",
-                width: 130,
+                width: 126,
+                ellipsis: { showTitle: true },
                 filters: [
-                  { text: "Везде", value: "universal" },
-                  { text: "iOS", value: "ios" },
-                  { text: "Android", value: "android" },
-                  { text: "Desktop", value: "desktop" },
-                  { text: "Web", value: "web" },
+                  { text: t("dictionaries.meta.everywhere"), value: "universal" },
+                  ...platformFilters,
                 ],
                 onFilter: (v, r) => r.platform_scope === v,
+                render: (v: unknown) => {
+                  const scope = String(v ?? "");
+                  if (!scope || scope === "universal") {
+                    return t("dictionaries.meta.everywhere");
+                  }
+                  const pName = platformNameByCode.get(scope);
+                  return pName
+                    ? t("dictionaries.meta.onlyPlatform", { platform: pName })
+                    : scope;
+                },
               },
             ]}
           />
@@ -272,46 +510,55 @@ export function Dictionaries() {
       },
       {
         key: "test-data-types",
-        label: "Типы тестовых данных",
+        label: t("dictionaries.tabs.testDataTypes"),
         icon: <DatabaseOutlined />,
         origin: "system",
         content: (
-          <RefDictTab
+          <LazyRefDictTab
             kind="test-data-types"
             tableKey="ref.test-data-types"
-            createLabel="Создать тип"
+            createLabel={t("dictionaries.meta.createType")}
             fields={[]}
           />
         ),
       },
       {
         key: "app-categories",
-        label: "Категории приложений",
+        label: t("dictionaries.tabs.appCategories"),
         icon: <AppstoreAddOutlined />,
         origin: "system",
         content: (
-          <RefDictTab
+          <LazyRefDictTab
             kind="app-categories"
             tableKey="ref.app-categories"
-            createLabel="Создать категорию"
-            allowDeleteSystem
+            createLabel={t("dictionaries.meta.createCategory")}
             fields={[
-              { name: "icon", label: "Иконка", type: "emoji" },
-              { name: "sort_order", label: "Порядок", type: "number" },
+              {
+                name: "icon",
+                label: t("dictionaries.meta.icon"),
+                type: "select",
+                defaultValue: "AppstoreAdd",
+                options: categoryIconSelectOptions,
+              },
+              {
+                name: "sort_order",
+                label: t("dictionaries.meta.sortOrder"),
+                type: "number",
+              },
             ]}
             extraColumns={[
               {
                 key: "icon",
-                title: "Иконка",
+                title: t("dictionaries.meta.icon"),
                 dataIndex: "icon",
-                width: 80,
-                render: (v: unknown) => (typeof v === "string" ? v : ""),
+                width: 72,
+                render: (v: unknown, rec: RefRow) => renderAppCategoryIcon(v, rec.code),
               },
               {
                 key: "sort_order",
-                title: "Порядок",
+                title: t("dictionaries.meta.sortOrder"),
                 dataIndex: "sort_order",
-                width: 100,
+                width: 96,
                 sorter: (a: { sort_order?: number }, b: { sort_order?: number }) =>
                   (a.sort_order ?? 0) - (b.sort_order ?? 0),
               },
@@ -320,112 +567,298 @@ export function Dictionaries() {
         ),
       },
       {
+        key: "defect-statuses",
+        label: t("dictionaries.tabs.defectStatuses", {
+          defaultValue: isEn ? "Defect Statuses" : "Статусы дефектов",
+        }),
+        icon: <FlagOutlined />,
+        origin: "system",
+        content: (
+          <LazyDefectRefDictTab
+            kind="defect-statuses"
+            itemNoun={t("dictionaries.meta.nounDefectStatus", {
+              defaultValue: isEn ? "Defect status" : "Статус дефекта",
+            })}
+            hint={t("dictionaries.meta.hintDefectStatus", {
+              defaultValue: isEn
+                ? "Lifecycle status order used during defect triage and fix verification."
+                : "Порядок статусов жизненного цикла дефектов при триаже и проверке исправлений.",
+            })}
+          />
+        ),
+      },
+      {
         key: "defect-priorities",
-        label: "Приоритеты дефектов",
+        label: t("dictionaries.tabs.defectPriorities"),
         icon: <FireOutlined />,
         origin: "system",
         content: (
-          <DefectRefDictTab
+          <LazyDefectRefDictTab
             kind="defect-priorities"
-            itemNoun="приоритет"
-            hint="Насколько срочно чинить дефект. Перетащите строки, чтобы изменить порядок (сверху — наивысший приоритет)."
+            itemNoun={t("dictionaries.meta.nounPriority")}
+            hint={t("dictionaries.meta.hintPriority")}
           />
         ),
       },
       {
         key: "defect-severities",
-        label: "Серьёзности дефектов",
+        label: t("dictionaries.tabs.defectSeverities"),
         icon: <BugOutlined />,
         origin: "system",
         content: (
-          <DefectRefDictTab
+          <LazyDefectRefDictTab
             kind="defect-severities"
-            itemNoun="серьёзность"
-            hint="Насколько критичен сам дефект. Перетащите строки, чтобы изменить порядок (сверху — самые тяжёлые)."
+            itemNoun={t("dictionaries.meta.nounSeverity")}
+            hint={t("dictionaries.meta.hintSeverity")}
+          />
+        ),
+      },
+      {
+        key: "defect-kinds",
+        label: t("dictionaries.tabs.defectKinds"),
+        icon: <TagsOutlined />,
+        origin: "system",
+        content: (
+          <LazyDefectRefDictTab
+            kind="defect-kinds"
+            itemNoun={t("dictionaries.meta.nounKind")}
+            hint={t("dictionaries.meta.hintKind")}
+          />
+        ),
+      },
+      {
+        key: "exploration-modes",
+        label: t("dictionaries.tabs.explorationModes"),
+        icon: <CompassOutlined />,
+        origin: "system",
+        content: (
+          <LazyDefectRefDictTab
+            kind="exploration-modes"
+            itemNoun={t("dictionaries.meta.nounMode")}
+            hint={t("dictionaries.meta.hintMode")}
+          />
+        ),
+      },
+      {
+        key: "run-statuses",
+        label: t("dictionaries.tabs.runStatuses"),
+        icon: <CheckCircleOutlined />,
+        origin: "system",
+        content: (
+          <LazyDefectRefDictTab
+            kind="run-statuses"
+            itemNoun={t("dictionaries.meta.nounRunStatus")}
+            hint={t("dictionaries.meta.hintRunStatus")}
+          />
+        ),
+      },
+      {
+        key: "app-statuses",
+        label: t("dictionaries.tabs.appStatuses"),
+        icon: <AuditOutlined />,
+        origin: "system",
+        content: (
+          <LazyDefectRefDictTab
+            kind="app-statuses"
+            itemNoun={t("dictionaries.meta.nounAppStatus")}
+            hint={t("dictionaries.meta.hintAppStatus")}
+          />
+        ),
+      },
+      {
+        key: "llm-providers",
+        label: t("dictionaries.tabs.llmProviders"),
+        icon: <ApiOutlined />,
+        origin: "system",
+        content: (
+          <LazyDefectRefDictTab
+            kind="llm-providers"
+            itemNoun={t("dictionaries.meta.nounProvider")}
+            hint={t("dictionaries.meta.hintProvider")}
           />
         ),
       },
       {
         key: "scenario-shapes",
-        label: "Фигуры сценариев",
+        label: t("dictionaries.tabs.scenarioShapes"),
         icon: <DeploymentUnitOutlined />,
         origin: "system",
-        content: <AdminScenarioShapes embedded />,
+        content: <LazyAdminScenarioShapes embedded />,
       },
     ];
+    const systemTabs: TabDef[] = rawSystemTabs.map((tb) => ({
+      ...tb,
+      textLabel: typeof tb.label === "string" ? tb.label : tb.key,
+    }));
 
-    // PER-121: workspace-scoped tabs — widgets live in the user
-    // section because their content depends on the current workspace.
     const widgetTabs: TabDef[] = ws
       ? [
           {
             key: "widget-templates",
+            textLabel: t("dictionaries.tabs.widgetTemplates"),
             label: (
               <Space size={6}>
-                Шаблоны виджетов
-                <Tag color="default" style={{ marginRight: 0 }}>
-                  пользовательский
+                {t("dictionaries.tabs.widgetTemplates")}
+                <Tag
+                  color="default"
+                  style={{ marginRight: 0, fontSize: 11, paddingInline: 5, whiteSpace: "nowrap" }}
+                >
+                  {t("dictionaries.userTag")}
                 </Tag>
               </Space>
             ),
             icon: <AppstoreAddOutlined />,
             origin: "user",
-            content: <WidgetTemplatesPage embedded />,
+            content: <LazyWidgetTemplatesPage embedded />,
           },
           {
             key: "widget-packages",
+            textLabel: t("dictionaries.tabs.widgetPackages"),
             label: (
               <Space size={6}>
-                Пакеты виджетов
-                <Tag color="default" style={{ marginRight: 0 }}>
-                  пользовательский
+                {t("dictionaries.tabs.widgetPackages")}
+                <Tag
+                  color="default"
+                  style={{ marginRight: 0, fontSize: 11, paddingInline: 5, whiteSpace: "nowrap" }}
+                >
+                  {t("dictionaries.userTag")}
                 </Tag>
               </Space>
             ),
             icon: <BuildOutlined />,
             origin: "user",
-            content: <WidgetPackagesPage embedded />,
+            content: <LazyWidgetPackagesPage embedded />,
           },
         ]
       : [];
 
-    // PER-124: every per-workspace dictionary becomes its own sidebar
-    // entry. Bookmark icon + small "пользовательский" tag so the user
-    // can tell them apart from system dictionaries at a glance.
     const customTabs: TabDef[] = (customDictsQ.data ?? []).map((d) => ({
       key: `custom-${d.id}`,
+      textLabel: d.name,
       label: (
         <Space size={6}>
           {d.name}
-          <Tag color="default" style={{ marginRight: 0 }}>
-            пользовательский
+          <Tag
+            color="default"
+            style={{ marginRight: 0, fontSize: 11, paddingInline: 5, whiteSpace: "nowrap" }}
+          >
+            {t("dictionaries.userTag")}
           </Tag>
         </Space>
       ),
       icon: <BookOutlined />,
       origin: "user",
       content: (
-        <CustomDictionaryItemsView
+        <LazyCustomDictionaryItemsView
           dict={d}
           onDictDeleted={() => {
-            // After deletion, go back to a known-safe tab.
-            setSearchParams({ tab: "roles" });
+            setTabAndOrigin("roles", origin === "user" ? "all" : origin);
           }}
         />
       ),
     }));
 
-    return [...systemTabs, ...widgetTabs, ...customTabs];
-  }, [customDictsQ.data, setSearchParams, ws]);
+    return canViewSystemDicts
+      ? [...systemTabs, ...widgetTabs, ...customTabs]
+      : [...widgetTabs, ...customTabs];
+  }, [
+    canViewSystemDicts,
+    categoryIconSelectOptions,
+    customDictsQ.data,
+    isEn,
+    origin,
+    platformFilters,
+    platformNameByCode,
+    platformSelectOptions,
+    setTabAndOrigin,
+    t,
+    ws,
+  ]);
 
   const visibleTabs = useMemo(
-    () => (origin === "all" ? allTabs : allTabs.filter((t) => t.origin === origin)),
+    () => (origin === "all" ? allTabs : allTabs.filter((tb) => tb.origin === origin)),
     [origin, allTabs],
   );
 
+  useEffect(() => {
+    if (visibleTabs.length > 0 && !visibleTabs.some((tb) => tb.key === activeTab)) {
+      if (activeTab.startsWith("custom-") && customDictsQ.isLoading) {
+        return;
+      }
+      handleTabChange(visibleTabs[0].key);
+    }
+  }, [visibleTabs, activeTab, handleTabChange, customDictsQ.isLoading]);
+
+  const activeTabItem = useMemo(
+    () => visibleTabs.find((tb) => tb.key === activeTab) ?? visibleTabs[0] ?? null,
+    [visibleTabs, activeTab],
+  );
+
+  const normalizedSearch = dictSearch.trim().toLowerCase();
+  const filteredTabs = useMemo(
+    () =>
+      normalizedSearch
+        ? visibleTabs.filter(
+            (tb) =>
+              tb.textLabel.toLowerCase().includes(normalizedSearch) ||
+              tb.key.toLowerCase().includes(normalizedSearch),
+          )
+        : visibleTabs,
+    [visibleTabs, normalizedSearch],
+  );
+
+  const groupedSelectOptions = useMemo(() => {
+    const toOption = (tb: TabDef) => ({
+      value: tb.key,
+      searchText: `${tb.textLabel} ${tb.key}`,
+      label: (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          {tb.icon}
+          <span>{tb.label}</span>
+        </span>
+      ),
+    });
+    const sysOpts = filteredTabs.filter((tb) => tb.origin === "system").map(toOption);
+    const userOpts = filteredTabs.filter((tb) => tb.origin === "user").map(toOption);
+    const groups: { label: string; options: ReturnType<typeof toOption>[] }[] = [];
+    if (sysOpts.length > 0) {
+      groups.push({
+        label: t("dictionaries.groupSystem", { count: sysOpts.length }),
+        options: sysOpts,
+      });
+    }
+    if (userOpts.length > 0) {
+      groups.push({
+        label: t("dictionaries.groupUser", { count: userOpts.length }),
+        options: userOpts,
+      });
+    }
+    return groups;
+  }, [filteredTabs, t]);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
+    if (filteredTabs.length === 0) return;
+    let nextIdx = -1;
+    if (e.key === "ArrowDown") {
+      nextIdx = (currentIdx + 1) % filteredTabs.length;
+    } else if (e.key === "ArrowUp") {
+      nextIdx = (currentIdx - 1 + filteredTabs.length) % filteredTabs.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = filteredTabs.length - 1;
+    }
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      const nextTab = filteredTabs[nextIdx];
+      handleTabChange(nextTab.key);
+      tabButtonRefs.current[nextTab.key]?.focus();
+    }
+  };
+
   function openCreateCustomDict() {
     if (!ws) {
-      notify.error("Выберите рабочее пространство");
+      notify.error(t("dictionaries.selectWorkspaceToast"));
       return;
     }
     newDictForm.resetFields();
@@ -445,135 +878,333 @@ export function Dictionaries() {
     });
   }
 
+  const newDictBtnLabel = t("dictionaries.newBtn").replace(/^\+\s*/, "");
+
   return (
     <>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 16,
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <Typography.Title level={3} style={{ margin: 0 }}>
-          Справочники
-        </Typography.Title>
-        <Space size="middle">
-          <Segmented
-            value={origin}
-            onChange={(v) => setOrigin(v as TabKind)}
-            options={[
-              { label: "Все", value: "all" },
-              { label: "Системные", value: "system" },
-              { label: "Пользовательские", value: "user" },
-            ]}
-          />
-          {/* "+ Новый" always visible — only enabled when a workspace
-              is selected, because per-workspace dictionaries don't
-              exist outside one. The button is intentionally placed
-              next to the origin filter so it reads as a top-level
-              action, not a per-tab one. */}
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={openCreateCustomDict}
-            disabled={!ws}
-          >
-            Новый
-          </Button>
-        </Space>
-      </div>
+      <PageHeader
+        title={t("dictionaries.title")}
+        subtitle={t("dictionaries.subtitle")}
+        actions={
+          <Space size="middle" wrap>
+            {canViewSystemDicts && (
+              <Segmented
+                value={origin}
+                onChange={(v) => handleOriginChange(v as TabKind)}
+                options={[
+                  { label: t("dictionaries.originAll"), value: "all" },
+                  { label: t("dictionaries.originSystem"), value: "system" },
+                  { label: t("dictionaries.originUser"), value: "user" },
+                ]}
+              />
+            )}
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={openCreateCustomDict}
+              disabled={!ws}
+            >
+              {newDictBtnLabel}
+            </Button>
+          </Space>
+        }
+      />
 
       {!ws && (
         <Alert
           style={{ marginBottom: 12 }}
           type="info"
           showIcon
-          message="Выберите рабочее пространство в переключателе сверху, чтобы видеть и создавать пользовательские справочники"
+          title={t("dictionaries.selectWorkspaceAlert")}
         />
       )}
 
-      {/* Vertical tabs — there are too many to scan horizontally.
-          ``tabPosition="left"`` puts them as a sidebar inside the page
-          so the user can pick one without scrolling. Both system and
-          per-workspace dictionaries share this single list. */}
-      <Tabs
-        tabPosition="left"
-        style={{ minHeight: 500 }}
-        activeKey={activeTab}
-        onChange={(key) => setSearchParams({ tab: key })}
-        items={visibleTabs.map((t) => ({
-          key: t.key,
-          label: (
-            <span>
-              {t.icon} {t.label}
-            </span>
-          ),
-          children: t.content,
-        }))}
+      <QueryErrorAlert
+        error={customDictsQ.error}
+        onRetry={() => customDictsQ.refetch()}
       />
 
-      {/* Drawer for creating a new per-workspace dictionary. Mirrors
-          the Drawer from WorkspaceDictionaries.tsx so admins coming
-          from the old page see the same form. */}
+      {isCompactNav ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 8,
+              padding: "10px 12px",
+              borderRadius: token.borderRadiusLG,
+              border: `1px solid ${token.colorBorderSecondary}`,
+              background: token.colorBgContainer,
+              width: "100%",
+              boxSizing: "border-box",
+            }}
+          >
+            <Input
+              allowClear
+              prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+              placeholder={t("dictionaries.searchPlaceholder")}
+              aria-label={t("dictionaries.searchAria")}
+              value={dictSearch}
+              onChange={(e) => setDictSearch(e.target.value)}
+              style={{ flex: "1 1 170px", minWidth: 140 }}
+            />
+            <Select
+              value={activeTabItem?.key}
+              onChange={handleTabChange}
+              placeholder={t("dictionaries.selectPlaceholder")}
+              aria-label={t("dictionaries.selectAria")}
+              options={groupedSelectOptions}
+              showSearch={{
+                filterOption: (input, option) =>
+                  String((option as any)?.searchText ?? "")
+                    .toLowerCase()
+                    .includes(input.toLowerCase()),
+              }}
+              labelRender={({ value }) => {
+                const found = allTabs.find((tb) => tb.key === String(value));
+                return found ? (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    {found.icon}
+                    <span>{found.textLabel}</span>
+                  </span>
+                ) : (
+                  String(value ?? "")
+                );
+              }}
+              notFoundContent={t("dictionaries.notFoundByQuery")}
+              style={{ flex: "2 1 240px", minWidth: 200 }}
+            />
+            <Badge
+              count={filteredTabs.length}
+              showZero
+              overflowCount={999}
+              color={token.colorPrimary}
+              title={t("dictionaries.countTitle", { count: filteredTabs.length })}
+            />
+          </div>
+
+          <div style={{ minWidth: 0, width: "100%" }}>
+            {activeTabItem ? (
+              <div
+                key={activeTabItem.key}
+                id={`ta-dict-panel-${activeTabItem.key}`}
+                role="tabpanel"
+                aria-label={activeTabItem.textLabel}
+                style={{ minWidth: 0, width: "100%" }}
+              >
+                <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+                  {activeTabItem.content}
+                </Suspense>
+              </div>
+            ) : (
+              <EmptyState title={t("dictionaries.emptyCategory")} />
+            )}
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            display: "flex",
+            gap: 16,
+            alignItems: "flex-start",
+            minHeight: 500,
+          }}
+        >
+          <div
+            style={{
+              width: 232,
+              flexShrink: 0,
+              maxHeight: "calc(100vh - 185px)",
+              overflowY: "auto",
+              padding: 6,
+              borderRadius: token.borderRadiusLG,
+              border: `1px solid ${token.colorBorderSecondary}`,
+              background: token.colorBgContainer,
+            }}
+          >
+            <div style={{ padding: "2px 2px 6px" }}>
+              <Input
+                size="small"
+                allowClear
+                prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+                placeholder={t("dictionaries.searchPlaceholder")}
+                aria-label={t("dictionaries.searchAria")}
+                value={dictSearch}
+                onChange={(e) => setDictSearch(e.target.value)}
+              />
+            </div>
+            {filteredTabs.length === 0 ? (
+              <EmptyState compact title={t("dictionaries.emptyList")} />
+            ) : (
+              <div
+                role="tablist"
+                aria-orientation="vertical"
+                aria-label={t("dictionaries.title")}
+              >
+                {filteredTabs.map((tb, idx) => {
+                  const isActive = activeTabItem?.key === tb.key;
+                  const isFocusable =
+                    isActive ||
+                    (!filteredTabs.some((ft) => ft.key === activeTabItem?.key) && idx === 0);
+                  return (
+                    <button
+                      key={tb.key}
+                      id={`ta-dict-tab-${tb.key}`}
+                      ref={(el) => {
+                        tabButtonRefs.current[tb.key] = el;
+                      }}
+                      type="button"
+                      role="tab"
+                      tabIndex={isFocusable ? 0 : -1}
+                      aria-selected={isActive}
+                      aria-controls={`ta-dict-panel-${tb.key}`}
+                      className={`ta-dict-nav-item${isActive ? " is-active" : ""}`}
+                      onClick={() => handleTabChange(tb.key)}
+                      onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                      onMouseEnter={(e) => {
+                        if (!isActive) {
+                          e.currentTarget.style.background = token.colorFillTertiary;
+                        }
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.background = isActive
+                          ? token.colorPrimaryBg
+                          : "transparent";
+                      }}
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "8px 10px",
+                        marginBottom: 2,
+                        border: "none",
+                        borderLeft: isActive
+                          ? `3px solid ${token.colorPrimary}`
+                          : "3px solid transparent",
+                        borderRadius: token.borderRadiusSM,
+                        background: isActive ? token.colorPrimaryBg : "transparent",
+                        color: isActive ? token.colorPrimary : token.colorText,
+                        fontWeight: isActive ? 600 : 400,
+                        fontSize: 13,
+                        lineHeight: 1.35,
+                        textAlign: "left",
+                        cursor: "pointer",
+                        transition: "background 0.15s ease, color 0.15s ease",
+                      }}
+                    >
+                      <span
+                        style={{
+                          flexShrink: 0,
+                          display: "inline-flex",
+                          alignItems: "center",
+                        }}
+                      >
+                        {tb.icon}
+                      </span>
+                      <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>
+                        {tb.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {activeTabItem ? (
+              <div
+                key={activeTabItem.key}
+                id={`ta-dict-panel-${activeTabItem.key}`}
+                role="tabpanel"
+                aria-labelledby={`ta-dict-tab-${activeTabItem.key}`}
+                style={{ minWidth: 0, width: "100%" }}
+              >
+                <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+                  {activeTabItem.content}
+                </Suspense>
+              </div>
+            ) : (
+              <EmptyState title={t("dictionaries.emptyCategory")} />
+            )}
+          </div>
+        </div>
+      )}
+
       <Drawer
-        title="Новый справочник"
+        title={t("dictionaries.newDictTitle")}
         open={newDictOpen}
         onClose={() => setNewDictOpen(false)}
-        width={480}
-        extra={
-          <Button
-            type="primary"
-            loading={createDictM.isPending}
-            onClick={() => newDictForm.submit()}
-          >
-            Создать
-          </Button>
+        size={480}
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={() => setNewDictOpen(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="primary"
+              loading={createDictM.isPending}
+              onClick={() => newDictForm.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
       >
         <Form form={newDictForm} layout="vertical" onFinish={submitNewDict}>
           <Form.Item
             name="code"
-            label="Код"
+            label={t("dictionaries.common.code")}
             rules={[
-              { required: true, message: "Обязательно" },
+              { required: true, message: t("dictionaries.common.requiredMsg") },
               {
                 pattern: /^[a-z][a-z0-9_]*$/,
-                message: "Только a-z, 0-9, _",
+                message: t("dictionaries.common.codePatternMsg"),
               },
             ]}
           >
-            <Input placeholder="cities" />
+            <Input
+              autoFocus
+              placeholder={t("dictionaries.workspaceDicts.codePlaceholder")}
+            />
           </Form.Item>
-          <Form.Item name="name" label="Название" rules={[{ required: true }]}>
-            <Input placeholder="Города" />
+          <Form.Item
+            name="name"
+            label={t("dictionaries.common.name")}
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+          >
+            <Input placeholder={t("dictionaries.workspaceDicts.namePlaceholder")} />
           </Form.Item>
-          <Form.Item name="description" label="Описание">
+          <Form.Item name="description" label={t("dictionaries.common.description")}>
             <Input.TextArea rows={2} />
           </Form.Item>
           <Form.Item
             name="kind"
-            label="Тип справочника"
+            label={t("dictionaries.workspaceDicts.kindLabel")}
             rules={[{ required: true }]}
           >
             <Radio.Group>
               <Radio value="linear">
-                <UnorderedListOutlined /> Линейный (плоский список)
+                <UnorderedListOutlined />{" "}
+                {t("dictionaries.workspaceDicts.kindLinearLong")}
               </Radio>
               <Radio value="hierarchical">
-                <ApartmentOutlined /> Иерархический (с группами)
+                <ApartmentOutlined />{" "}
+                {t("dictionaries.workspaceDicts.kindHierarchicalLong")}
               </Radio>
             </Radio.Group>
           </Form.Item>
           <Form.Item
             name="is_restricted"
             valuePropName="checked"
-            extra="Когда включено — доступ только тем, кому явно выдан"
+            extra={t("dictionaries.workspaceDicts.restrictedExtra")}
           >
             <Checkbox>
-              <LockOutlined /> Ограничить доступ (персональные права)
+              <LockOutlined /> {t("dictionaries.workspaceDicts.restrictedCheckbox")}
             </Checkbox>
           </Form.Item>
         </Form>

@@ -1,11 +1,9 @@
 import { Menu, theme } from "antd";
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 
 /**
  * Floating context menu rendered next to a graph node on right-click
- * (PER-42). Stays UI-only — actual menu items are injected by the
- * page that hosts the graph (RunResults), so different pages can
- * expose different actions on the same renderer.
+ * (PER-42). Manages keyboard focus on open and restores focus on Escape.
  */
 
 export interface NodeContextMenuItem {
@@ -27,26 +25,88 @@ interface Props {
 
 export function NodeContextMenu({ anchor, screenHash, items, onClose }: Props) {
   const { token } = theme.useToken();
-  // Pinned to the viewport so it doesn't follow scroll — same as
-  // native context menus. Z-index above antd Drawer (1000 default)
-  // so right-click still works when a drawer is open.
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (items.length === 0) return;
+
+    previousFocusRef.current =
+      typeof document !== "undefined"
+        ? (document.activeElement as HTMLElement | null)
+        : null;
+
+    const rafId = requestAnimationFrame(() => {
+      const firstItem = menuRef.current?.querySelector<HTMLElement>(
+        '[role="menuitem"]:not([aria-disabled="true"]), li.ant-menu-item:not(.ant-menu-item-disabled)',
+      );
+      if (firstItem) {
+        firstItem.focus();
+      } else {
+        menuRef.current?.focus();
+      }
+    });
+
+    const handleMouseDown = (ev: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(ev.target as Node)) {
+        onClose();
+      }
+    };
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const prev = previousFocusRef.current;
+        onClose();
+        requestAnimationFrame(() => {
+          prev?.focus?.();
+        });
+      }
+    };
+    const handleViewportChange = () => {
+      onClose();
+    };
+
+    document.addEventListener("mousedown", handleMouseDown, true);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleViewportChange, true);
+    window.addEventListener("resize", handleViewportChange);
+    window.addEventListener("wheel", handleViewportChange, { passive: true });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      document.removeEventListener("mousedown", handleMouseDown, true);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleViewportChange, true);
+      window.removeEventListener("resize", handleViewportChange);
+      window.removeEventListener("wheel", handleViewportChange);
+    };
+  }, [items.length, onClose]);
+
+  if (items.length === 0) return null;
+
+  const maxLeft =
+    typeof window !== "undefined" ? Math.max(8, window.innerWidth - 220) : anchor.x;
+  const maxTop =
+    typeof window !== "undefined" ? Math.max(8, window.innerHeight - 160) : anchor.y;
+
   const style: CSSProperties = {
     position: "fixed",
-    top: anchor.y,
-    left: anchor.x,
+    top: Math.max(8, Math.min(anchor.y, maxTop)),
+    left: Math.max(8, Math.min(anchor.x, maxLeft)),
     zIndex: 1100,
     boxShadow: token.boxShadowSecondary,
     borderRadius: 6,
+    border: `1px solid ${token.colorBorderSecondary}`,
     background: token.colorBgElevated,
+    overflow: "hidden",
+    outline: "none",
   };
 
-  // Empty items list = render nothing (renderer can pass [] when the
-  // host page doesn't want a menu).
-  if (items.length === 0) return null;
-
   return (
-    <div style={style} onClick={onClose}>
+    <div ref={menuRef} tabIndex={-1} style={style}>
       <Menu
+        selectable={false}
         items={items.map((it) => ({
           key: it.key,
           label: it.label,

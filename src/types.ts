@@ -405,10 +405,14 @@ export interface ThemeModeTokens {
   colorLink?: string | null;
   /** Link under hover. */
   colorLinkHover?: string | null;
-  /** Card / table / modal surface. */
+  /** Card / table surface. */
   colorBgContainer?: string | null;
   /** Page wash behind cards. */
   colorBgLayout?: string | null;
+  /** Elevated surface — modals, drawers, dropdown menus (4-tier dark elevation). */
+  colorBgElevated?: string | null;
+  /** Spotlight surface — tooltips, popovers (4-tier dark elevation). */
+  colorBgSpotlight?: string | null;
   /** Sidebar panel background. */
   sidebarBg?: string | null;
   /** Sidebar item on hover. */
@@ -594,6 +598,7 @@ export interface ReleaseNoteSummary {
   version: string;
   title: string;
   excerpt: string | null;
+  body_md?: string;
   released_at: string;
   is_published: boolean;
   dismissed: boolean;
@@ -765,6 +770,7 @@ export interface Run {
   llm_model_id?: string | null;
   status: RunStatus;
   max_steps: number;
+  parallel_workers?: number;
   c_puct: number;
   rollout_depth: number;
   created_at: string;
@@ -774,11 +780,29 @@ export interface Run {
   stats_json: Record<string, unknown> | null;
   // V2 auto-provisioning fields
   device_type: string | null;
+  test_data_ids?: string[] | null;
   os_version: string | null;
   // PER-40 / PER-41: replay metadata. NULL on regular runs.
   replay_of?: string | null;
   started_from_screen_hash?: string | null;
   app_file_path: string | null;
+  baseline_udid?: string | null;
+  save_baseline_name?: string | null;
+  auth_scenario_id?: string | null;
+}
+
+export interface BaselineSnapshotRead {
+  id: string;
+  workspace_id: string | null;
+  name: string;
+  bundle_id: string;
+  platform: string;
+  simulator_udid: string;
+  device_type: string | null;
+  os_version: string | null;
+  source_run_id: string | null;
+  created_by_user_id: string | null;
+  created_at: string;
 }
 
 export interface RunCreate {
@@ -1290,9 +1314,14 @@ export interface RunCreateV2 {
    */
   llm_model_id?: string | null;
   max_steps?: number;
+  parallel_workers?: number;
   c_puct?: number;
   rollout_depth?: number;
   scenario_ids?: string[];
+  auth_scenario_id?: string | null;
+  baseline_udid?: string | null;
+  save_baseline_name?: string | null;
+  test_data_ids?: string[];
   pbt_enabled?: boolean;
   workspace_id?: string | null;
   /** attribute_id → value. Backend writes to AttributeValue rows. */

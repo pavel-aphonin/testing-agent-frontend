@@ -1,9 +1,13 @@
-import { Button, List, Tag, Typography } from "antd";
+import { SearchOutlined } from "@ant-design/icons";
+import { Button, Tag, Typography, theme } from "antd";
+import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 
+import { useActionLabel, useSystemDict } from "@/hooks/useSystemDictionaries";
 import type { RunStatus } from "@/types";
+import { useTagColorProps } from "@/utils/tagColor";
 
 /**
  * Shared event shape — matches what RunProgress builds from snapshot
@@ -15,7 +19,8 @@ export interface TimelineEvent {
     | "screen_discovered"
     | "edge_discovered"
     | "log"
-    | "error";
+    | "error"
+    | string;
   step_idx?: number | null;
   timestamp?: string | null;
   // status_change
@@ -28,20 +33,35 @@ export interface TimelineEvent {
   source_screen_hash?: string;
   target_screen_hash?: string;
   action_type?: string;
-  action_details?: { element?: string | null; value?: string | null } | null;
-  // log / error
+  action_details?: {
+    element?: string | null;
+    value?: string | null;
+    target_label?: string | null;
+    target_test_id?: string | null;
+    input_text?: string | null;
+    [key: string]: unknown;
+  } | null;
+  // log / error / scenario.*
   message?: string;
+  action?: string;
+  element_label?: string | null;
+  reason?: string | null;
 }
 
-const STATUS_COLOR: Record<RunStatus, string> = {
+const STATUS_COLOR: Record<string, string> = {
   pending: "default",
-  running: "processing",
+  queued: "default",
+  starting: "processing",
+  booting: "processing",
+  installing: "processing",
+  running: "default",
   completed: "success",
   failed: "error",
   cancelled: "warning",
 };
 
-const PAGE_SIZE = 50;
+const DEFAULT_MAX_RENDERED = 250;
+const RAW_SHA_RE = /\b[a-f0-9]{24,64}\b/gi;
 
 interface Props {
   events: TimelineEvent[];
@@ -50,78 +70,147 @@ interface Props {
   autoScroll?: boolean;
   /** Empty-state text. */
   emptyText: string;
+  /** Optional lookup from screen_id_hash → human screen name. */
+  screenNames?: Map<string, string>;
 }
 
-/**
- * Virtualised events feed for the run progress / results page.
- *
- * Three behaviours from Pavel's brief:
- * 1. Pagination — initially show the last PAGE_SIZE events. A "Посмотреть
- *    предыдущие" button at the top loads the previous PAGE_SIZE.
- * 2. Virtualisation — react-virtuoso renders only the visible window.
- *    Without it 1000+ events freeze the page on scroll.
- * 3. Auto-scroll — when new events arrive AND we're already at the
- *    bottom, follow them. If the user scrolled up to read history,
- *    don't yank them back.
- */
-export function EventsTimeline({ events, language, autoScroll = true, emptyText }: Props) {
-  const { t } = useTranslation();
-  // How many of the most recent events to show. We keep an offset from the
-  // END of the array (so when new live events arrive, the offset stays
-  // anchored to "the latest").
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+function normalizeActionDetail(
+  actionType?: string | null,
+  details?: Record<string, unknown> | null,
+): unknown {
+  if (!details) return undefined;
+  const code = (actionType ?? "").trim().toLowerCase();
+  const el =
+    (typeof details.label === "string" && details.label.trim()) ||
+    (typeof details.element_label === "string" && details.element_label.trim()) ||
+    (typeof details.element === "string" && details.element.trim()) ||
+    (typeof details.target_label === "string" && details.target_label.trim()) ||
+    (typeof details.target_test_id === "string" && details.target_test_id.trim()) ||
+    (typeof details.target === "string" && details.target.trim()) ||
+    "";
+  const val =
+    (typeof details.value === "string" && details.value.trim()) ||
+    (typeof details.input_text === "string" && details.input_text.trim()) ||
+    (typeof details.text === "string" && details.text.trim()) ||
+    "";
+  if ((code === "input" || code === "type") && val) {
+    return { ...details, label: val };
+  }
+  return { ...details, label: el || val };
+}
 
-  // Pre-filter: drop events that render as empty rows in the timeline.
-  // EventLine returns null for screen_discovered with is_new=false (visit
-  // count bumps), but the Virtuoso row wrapper still showed the timestamp
-  // + an empty body — Pavel saw "two шаг 14 entries, one blank".
+function humanizeLogHashes(
+  text: string,
+  screenNames?: Map<string, string>,
+  isEn = false,
+): string {
+  return text.replace(RAW_SHA_RE, (hash) => {
+    const known = screenNames?.get(hash) ?? screenNames?.get(hash.toLowerCase());
+    if (!known) return hash.slice(0, 8);
+    return isEn ? `"${known}"` : `«${known}»`;
+  });
+}
+
+function renderTextWithoutMagnifierEmoji(text: string): React.ReactNode {
+  if (!text.includes("🔍")) return text;
+  const parts = text.split("🔍");
+  return parts.map((part, idx) => (
+    <span key={idx}>
+      {idx > 0 && <SearchOutlined style={{ marginRight: 4 }} />}
+      {part}
+    </span>
+  ));
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function EventsTimeline({
+  events,
+  language,
+  autoScroll = true,
+  emptyText,
+  screenNames,
+}: Props) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const statusesDict = useSystemDict("run-statuses");
+  const { formatAction } = useActionLabel();
+  const tagColorProps = useTagColorProps();
+  const isEn = language.toLowerCase().startsWith("en");
+
+  const [showAll, setShowAll] = useState(false);
+
   const renderableEvents = useMemo(() => {
+    const RENDERED_TYPES = new Set([
+      "status_change",
+      "screen_discovered",
+      "edge_discovered",
+      "log",
+      "error",
+      "scenario.step_failed",
+    ]);
     return events.filter((e) => {
+      if (!RENDERED_TYPES.has(e.type)) return false;
       if (e.type === "screen_discovered" && e.is_new === false) return false;
+      if (e.type === "log" && !e.message) return false;
       return true;
     });
   }, [events]);
 
   const visibleEvents = useMemo(() => {
-    if (renderableEvents.length <= visibleCount) return renderableEvents;
-    return renderableEvents.slice(renderableEvents.length - visibleCount);
-  }, [renderableEvents, visibleCount]);
+    if (showAll || renderableEvents.length <= DEFAULT_MAX_RENDERED) {
+      return renderableEvents;
+    }
+    return renderableEvents.slice(renderableEvents.length - DEFAULT_MAX_RENDERED);
+  }, [renderableEvents, showAll]);
 
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
   const atBottomRef = useRef(true);
 
-  // Auto-scroll when new events arrive AND user hasn't scrolled away.
   useEffect(() => {
     if (!autoScroll) return;
     if (atBottomRef.current && visibleEvents.length > 0) {
       virtuosoRef.current?.scrollToIndex({
         index: visibleEvents.length - 1,
-        behavior: "smooth",
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
       });
     }
   }, [visibleEvents.length, autoScroll]);
 
   if (renderableEvents.length === 0) {
     return (
-      // PER-67: AntD secondary text token works in both themes
-      <Typography.Paragraph type="secondary" style={{ padding: 24, textAlign: "center", margin: 0 }}>
+      <Typography.Paragraph
+        type="secondary"
+        style={{ padding: 24, textAlign: "center", margin: 0 }}
+      >
         {emptyText}
       </Typography.Paragraph>
     );
   }
 
-  const hasMore = visibleCount < renderableEvents.length;
+  const isCapped = !showAll && renderableEvents.length > DEFAULT_MAX_RENDERED;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      {hasMore && (
-        <div style={{ padding: 8, borderBottom: "1px solid #f0f0f0", textAlign: "center" }}>
+      {isCapped && (
+        <div
+          style={{
+            padding: "6px 10px",
+            borderBottom: `1px solid ${token.colorSplit}`,
+            textAlign: "center",
+          }}
+        >
           <Button
             size="small"
             type="link"
-            onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+            onClick={() => setShowAll(true)}
           >
-            {t("events.loadPrevious", { count: renderableEvents.length - visibleCount })}
+            {t("events.showAll", { count: renderableEvents.length })}
           </Button>
         </div>
       )}
@@ -131,7 +220,20 @@ export function EventsTimeline({ events, language, autoScroll = true, emptyText 
         atBottomStateChange={(atBottom) => {
           atBottomRef.current = atBottom;
         }}
-        itemContent={(_, e) => <EventRow event={e} language={language} t={t} />}
+        itemContent={(_, e) => (
+          <EventRow
+            event={e}
+            language={language}
+            isEn={isEn}
+            t={t}
+            borderColor={token.colorSplit}
+            errorColor={token.colorError}
+            statusesByCode={statusesDict.byCode}
+            tagColorProps={tagColorProps}
+            formatAction={formatAction}
+            screenNames={screenNames}
+          />
+        )}
         style={{ flex: 1, minHeight: 0 }}
       />
     </div>
@@ -139,115 +241,214 @@ export function EventsTimeline({ events, language, autoScroll = true, emptyText 
 }
 
 function EventRow({
-  event, language, t,
+  event,
+  language,
+  isEn,
+  t,
+  borderColor,
+  errorColor,
+  statusesByCode,
+  tagColorProps,
+  formatAction,
+  screenNames,
 }: {
   event: TimelineEvent;
   language: string;
+  isEn: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
+  borderColor: string;
+  errorColor: string;
+  statusesByCode: Map<string, { name: string; color?: string | null }>;
+  tagColorProps: ReturnType<typeof useTagColorProps>;
+  formatAction: (actionType?: string | null, actionDetail?: unknown) => string;
+  screenNames?: Map<string, string>;
 }) {
   const time = fmtTime(event.timestamp, language);
   return (
-    <List.Item style={{ padding: "8px 12px", borderBottom: "1px solid #fafafa" }}>
+    <div
+      style={{
+        padding: "8px 14px",
+        borderBottom: `1px solid ${borderColor}`,
+      }}
+    >
       <div style={{ width: "100%" }}>
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          {time} · {t("events.stepLabel", { idx: event.step_idx ?? 0 })}
+          {time ? `${time} · ` : ""}
+          {t("events.stepLabel", { idx: event.step_idx ?? 0 })}
         </Typography.Text>
-        <br />
-        <EventLine event={event} t={t} />
+        <div style={{ marginTop: 2, fontSize: 13 }}>
+          <EventLine
+            event={event}
+            isEn={isEn}
+            t={t}
+            errorColor={errorColor}
+            statusesByCode={statusesByCode}
+            tagColorProps={tagColorProps}
+            formatAction={formatAction}
+            screenNames={screenNames}
+          />
+        </div>
       </div>
-    </List.Item>
+    </div>
   );
 }
 
 function fmtTime(iso: string | null | undefined, lang: string): string {
   if (!iso) return "";
   const d = new Date(iso);
-  if (lang.startsWith("ru")) return d.toLocaleTimeString("ru-RU", { hour12: false });
-  return d.toLocaleTimeString();
+  if (Number.isNaN(d.getTime())) return "";
+  if (lang.startsWith("ru")) {
+    return d.toLocaleTimeString("ru-RU", { hour12: false });
+  }
+  return d.toLocaleTimeString("en-US", { hour12: false });
 }
 
 function EventLine({
-  event, t,
+  event,
+  isEn,
+  t,
+  errorColor,
+  statusesByCode,
+  tagColorProps,
+  formatAction,
+  screenNames,
 }: {
   event: TimelineEvent;
+  isEn: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
+  errorColor: string;
+  statusesByCode: Map<string, { name: string; color?: string | null }>;
+  tagColorProps: ReturnType<typeof useTagColorProps>;
+  formatAction: (actionType?: string | null, actionDetail?: unknown) => string;
+  screenNames?: Map<string, string>;
 }) {
   switch (event.type) {
     case "status_change": {
-      // PER-45: was inline ternary on Russian strings — now driven by
-      // i18n so the language switcher reaches the live log too.
-      const statusKey = event.new_status as RunStatus | undefined;
-      const label = statusKey && ["running", "completed", "failed", "cancelled"].includes(statusKey)
-        ? t(`events.status.${statusKey}`)
-        : (event.new_status ?? "");
+      const statusKey = String(event.new_status ?? "");
+      // Historical start event: NEVER render a live "Выполняется / Running" status badge
+      // that looks frozen after completion or cancellation — render "Запуск начат / Run started".
+      if (statusKey === "running") {
+        return (
+          <span>
+            <Tag {...tagColorProps("geekblue", { margin: 0 })}>
+              {t("events.runStarted")}
+            </Tag>
+          </span>
+        );
+      }
+      const dictRef = statusesByCode.get(statusKey);
+      const label =
+        dictRef?.name ??
+        t(`events.status.${statusKey}`, {
+          defaultValue: t(`runStatus.${statusKey}`, {
+            defaultValue: statusKey,
+          }),
+        });
       return (
         <span>
-          <Tag color={STATUS_COLOR[event.new_status as RunStatus]}>{label}</Tag>
+          <Tag
+            {...tagColorProps(
+              dictRef?.color ?? STATUS_COLOR[statusKey] ?? "default",
+              { margin: 0 },
+            )}
+          >
+            {label}
+          </Tag>
         </span>
       );
     }
     case "screen_discovered": {
-      // Only emit a UI line for genuinely new screens.
       if (event.is_new === false) return null;
-      return <span>{t("events.screenDiscovered", { name: event.screen_name })}</span>;
+      const displayName =
+        (event.screen_id_hash && screenNames?.get(event.screen_id_hash)) ||
+        event.screen_name ||
+        (event.screen_id_hash
+          ? event.screen_id_hash.slice(0, 8)
+          : t("events.screenFallback"));
+      const rawText = t("events.screenDiscovered", { name: displayName }).replace(
+        /^🔍\s*/,
+        "",
+      );
+      return (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <SearchOutlined style={{ flexShrink: 0 }} />
+          <span>{rawText}</span>
+        </span>
+      );
     }
     case "edge_discovered": {
-      const details = event.action_details ?? {};
-      const label = details.element || undefined;
-      const value = details.value || undefined;
-      const moved = event.source_screen_hash !== event.target_screen_hash;
-      const transition = moved ? ` ${t("events.actions.transition")}` : "";
+      const details = (event.action_details ?? null) as Record<
+        string,
+        unknown
+      > | null;
+      const formatted = formatAction(
+        event.action_type,
+        normalizeActionDetail(event.action_type, details),
+      );
+      const code = (event.action_type ?? "").trim().toLowerCase();
+      const el =
+        details &&
+        ((typeof details.element === "string" && details.element.trim()) ||
+          (typeof details.target_label === "string" &&
+            details.target_label.trim()) ||
+          "");
+      const val =
+        details &&
+        ((typeof details.value === "string" && details.value.trim()) ||
+          (typeof details.input_text === "string" &&
+            details.input_text.trim()) ||
+          "");
+      const withField =
+        (code === "input" || code === "type") && val && el && el !== val
+          ? t("events.inField", { action: formatted, field: el })
+          : formatted;
 
-      if (event.action_type === "input") {
-        const truncated =
-          value && value.length > 40 ? value.slice(0, 37) + "…" : value;
-        return (
-          <span>
-            {t("events.actions.input")}{" "}
-            {truncated
-              ? <code>«{truncated}»</code>
-              : t("events.actions.fallbackInputValue")}
-            {label
-              ? <> {t("events.actions.inputTo")} <strong>«{label}»</strong></>
-              : ` ${t("events.actions.fallbackInputField")}`}
-            {transition}
-          </span>
-        );
-      }
-      if (event.action_type === "tap") {
-        return (
-          <span>
-            {t("events.actions.tap")}{" "}
-            {label
-              ? <strong>«{label}»</strong>
-              : t("events.actions.fallbackTapLabel")}
-            {transition}
-          </span>
-        );
-      }
-      if (event.action_type === "swipe") {
-        return (
-          <span>
-            {t("events.actions.swipe")}{value ? ` ${value}` : ""}
-            {label ? <> {t("events.actions.swipeOn")} <strong>«{label}»</strong></> : ""}
-          </span>
-        );
-      }
+      const moved =
+        Boolean(event.source_screen_hash) &&
+        Boolean(event.target_screen_hash) &&
+        event.source_screen_hash !== event.target_screen_hash;
+      const targetName =
+        moved && event.target_screen_hash
+          ? screenNames?.get(event.target_screen_hash) ??
+            event.target_screen_hash.slice(0, 8)
+          : null;
+
       return (
         <span>
-          {event.action_type} {label ? <strong>«{label}»</strong> : ""}
-          {value ? <code> «{value}»</code> : ""}
-          {moved ? ` ${t("events.actions.transitionGeneric")}` : ""}
+          {withField}
+          {targetName && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {isEn ? ` → "${targetName}"` : ` → «${targetName}»`}
+            </Typography.Text>
+          )}
         </span>
       );
     }
     case "log":
-      return <span>{event.message}</span>;
-    case "error":
       return (
-        <span style={{ color: "#cf1322" }}>
-          ⚠ {event.message ?? t("events.errorFallback")}
+        <span>
+          {event.message
+            ? renderTextWithoutMagnifierEmoji(
+                humanizeLogHashes(event.message, screenNames, isEn),
+              )
+            : ""}
         </span>
       );
+    case "error":
+    case "scenario.step_failed":
+      return (
+        <span style={{ color: errorColor }}>
+          ⚠{" "}
+          {renderTextWithoutMagnifierEmoji(
+            humanizeLogHashes(
+              event.message ?? event.reason ?? t("events.errorFallback"),
+              screenNames,
+              isEn,
+            ),
+          )}
+        </span>
+      );
+    default:
+      return null;
   }
 }

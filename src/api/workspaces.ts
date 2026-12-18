@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, resolveApiBaseUrl } from "./client";
 import type { WorkspaceBrief, WorkspaceRead, WorkspaceMemberRead } from "@/types";
 
 export async function myWorkspaces(): Promise<WorkspaceBrief[]> {
@@ -25,6 +25,22 @@ export async function updateWorkspace(
   payload: { name?: string; description?: string },
 ): Promise<WorkspaceRead> {
   const res = await apiClient.patch(`/api/workspaces/${id}`, payload);
+  return res.data;
+}
+
+export interface InviteCandidateRead {
+  id: string;
+  email: string;
+  full_name?: string | null;
+}
+
+export async function listInviteCandidates(
+  wsId: string,
+  q?: string,
+): Promise<InviteCandidateRead[]> {
+  const params: Record<string, string> = {};
+  if (q && q.trim()) params.q = q.trim();
+  const res = await apiClient.get(`/api/workspaces/${wsId}/invite-candidates`, { params });
   return res.data;
 }
 
@@ -80,6 +96,6 @@ export async function uploadWorkspaceLogo(
 
 export function workspaceLogoUrl(wsId: string, hasLogo: boolean | string | null): string | null {
   if (!hasLogo) return null;
-  const base = import.meta.env.VITE_API_BASE_URL ?? "";
+  const base = resolveApiBaseUrl();
   return `${base}/api/workspaces/${wsId}/logo`;
 }

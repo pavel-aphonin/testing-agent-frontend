@@ -43,15 +43,27 @@
     "passwordPlaceholder": "Your password"
   },
   "nav": {
+    "groupWorkspace": "Workspace",
+    "groupAdmin": "Administration",
+    "dashboard": "Dashboard",
     "runs": "Runs",
     "settings": "Settings",
     "profile": "Profile",
-    "llmModels": "LLM models",
+    "llmModels": "AI models",
+    "moduleAssignments": "Module assignments",
+    "systemPrompts": "System prompts",
     "knowledgeBase": "Knowledge base",
     "scenarios": "Scenarios",
     "users": "Users",
     "testData": "Test data",
-    "dictionaries": "Dictionaries"
+    "dictionaries": "Dictionaries",
+    "workspaceDictionaries": "Workspace dictionaries",
+    "workspaceMembers": "Workspace members",
+    "workspaceApps": "Workspace apps",
+    "appsStore": "App store",
+    "adminApps": "App moderation",
+    "feedback": "Feedback",
+    "help": "Help"
   },
   "runs": {
     "title": "Runs",
@@ -65,6 +77,7 @@
       "screens": "Screens",
       "edges": "Edges",
       "started": "Started",
+      "finished": "Finished",
       "duration": "Duration"
     },
     "viewLive": "View live progress",
@@ -530,9 +543,12 @@
     }
   },
   "roles": {
-    "viewer": "viewer",
-    "tester": "tester",
-    "admin": "admin"
+    "viewer": "Viewer",
+    "tester": "Tester",
+    "qa_engineer": "QA Engineer",
+    "developer": "Developer",
+    "moderator": "Moderator",
+    "admin": "Administrator"
   },
   "runStatus": {
     "pending": "pending",

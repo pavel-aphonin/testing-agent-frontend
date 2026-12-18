@@ -1,16 +1,20 @@
-import { useEffect, useRef } from "react";
-import { useTranslation } from "react-i18next";
-import { theme } from "antd";
+import { theme as antdTheme } from "antd";
 import cytoscape, { type Core } from "cytoscape";
 // @ts-expect-error — cytoscape-dagre ships its own types but they don't
 // re-export the default for use as a Cytoscape extension.
 import dagre from "cytoscape-dagre";
+import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 
+import { useActionLabel } from "@/hooks/useSystemDictionaries";
 import type {
   NodeOverlayStyle,
   RunEdgeSummary,
   RunScreenSummary,
 } from "@/types";
+
+import { formatGraphEdgeLabel } from "./graphTextUtils";
+import { blendOverlayBg, resolveOverlayHex } from "./overlay";
 
 cytoscape.use(dagre);
 
@@ -27,13 +31,26 @@ interface Props {
 }
 
 export function GraphCytoscape({
-  screens, edges, height = 520,
-  onNodeClick, onNodeContextMenu, overlayByHash,
+  screens,
+  edges,
+  height = 520,
+  onNodeClick,
+  onNodeContextMenu,
+  overlayByHash,
 }: Props) {
   const { t } = useTranslation();
-  const { token } = theme.useToken();
+  const { token } = antdTheme.useToken();
+  const surfaceColor = resolveOverlayHex(
+    token.colorBgElevated,
+    token.colorBgContainer,
+  );
+  const { formatAction } = useActionLabel();
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
+  const onNodeClickRef = useRef(onNodeClick);
+  const onNodeContextMenuRef = useRef(onNodeContextMenu);
+  onNodeClickRef.current = onNodeClick;
+  onNodeContextMenuRef.current = onNodeContextMenu;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -46,16 +63,16 @@ export function GraphCytoscape({
       return {
         data: {
           id: `s${i}`,
-          // PER-39: badge appears as a suffix in the label since
-          // cytoscape doesn't have a first-class badge primitive
-          // and overlays would require a node-html plugin.
           label: overlay?.badgeText
             ? `${s.name || s.screen_id_hash.slice(0, 10)} [${overlay.badgeText}]`
-            : (s.name || s.screen_id_hash.slice(0, 10)),
+            : s.name || s.screen_id_hash.slice(0, 10),
           visits: s.visit_count,
-          // Inline-style fields read by per-element selectors below.
-          bg: overlay?.bgColor ?? token.colorBgContainer,
-          border: overlay?.borderColor ?? token.colorBorder,
+          bg: overlay?.bgColor
+            ? blendOverlayBg(overlay.bgColor, surfaceColor)
+            : surfaceColor,
+          border: overlay?.borderColor
+            ? resolveOverlayHex(overlay.borderColor)
+            : token.colorBorderSecondary,
           borderWidth: overlay?.borderColor ? 2 : 1,
         },
       };
@@ -71,7 +88,7 @@ export function GraphCytoscape({
           id: `e${i}`,
           source: a,
           target: b,
-          label: e.action_type,
+          label: formatGraphEdgeLabel(e, formatAction),
           success: e.success ? 1 : 0,
         },
       });
@@ -89,7 +106,6 @@ export function GraphCytoscape({
         {
           selector: "node",
           style: {
-            // PER-39: read overlay-driven values from per-element data.
             "background-color": "data(bg)",
             "border-width": "data(borderWidth)",
             "border-color": "data(border)",
@@ -116,7 +132,7 @@ export function GraphCytoscape({
             "curve-style": "bezier",
             label: "data(label)",
             "font-size": 9,
-            "text-background-color": token.colorBgContainer,
+            "text-background-color": token.colorBgElevated,
             "text-background-opacity": 1,
             "text-background-padding": "2px",
             color: token.colorTextSecondary,
@@ -133,11 +149,10 @@ export function GraphCytoscape({
       ],
       layout: {
         name: "dagre",
-        // dagre options
         // @ts-expect-error — extension props not in the base typedef
         rankDir: "LR",
-        nodeSep: 40,
-        rankSep: 80,
+        nodeSep: 75,
+        rankSep: 135,
         fit: true,
         padding: 20,
       },
@@ -145,21 +160,25 @@ export function GraphCytoscape({
 
     cyRef.current = cy;
 
-    // PER-42: bridge cytoscape's tap / cxttap events to the parent.
-    // Cytoscape uses ``data.id`` ("s0", "s1") internally — translate
-    // back to the original screen_id_hash via the screens array.
     const handleTap = (evt: cytoscape.EventObject) => {
       const idx = parseInt(String(evt.target.id()).slice(1), 10);
       const hash = screens[idx]?.screen_id_hash;
-      if (hash) onNodeClick?.(hash);
+      if (hash) onNodeClickRef.current?.(hash);
     };
     const handleContextTap = (evt: cytoscape.EventObject) => {
       const idx = parseInt(String(evt.target.id()).slice(1), 10);
       const hash = screens[idx]?.screen_id_hash;
       if (!hash) return;
-      const orig = (evt.originalEvent ?? {}) as { clientX?: number; clientY?: number; preventDefault?: () => void };
+      const orig = (evt.originalEvent ?? {}) as {
+        clientX?: number;
+        clientY?: number;
+        preventDefault?: () => void;
+      };
       orig.preventDefault?.();
-      onNodeContextMenu?.(hash, { x: orig.clientX ?? 0, y: orig.clientY ?? 0 });
+      onNodeContextMenuRef.current?.(hash, {
+        x: orig.clientX ?? 0,
+        y: orig.clientY ?? 0,
+      });
     };
     cy.on("tap", "node", handleTap);
     cy.on("cxttap", "node", handleContextTap);
@@ -170,7 +189,14 @@ export function GraphCytoscape({
       cy.destroy();
       cyRef.current = null;
     };
-  }, [screens, edges, onNodeClick, onNodeContextMenu, overlayByHash, token]);
+  }, [
+    screens,
+    edges,
+    overlayByHash,
+    formatAction,
+    token,
+    surfaceColor,
+  ]);
 
   if (screens.length === 0) {
     return (
@@ -194,10 +220,12 @@ export function GraphCytoscape({
       ref={containerRef}
       style={{
         height,
-        background: token.colorFillQuaternary,
+        background: token.colorBgContainer,
         border: `1px solid ${token.colorBorderSecondary}`,
         borderRadius: 4,
       }}
     />
   );
 }
+
+export default GraphCytoscape;

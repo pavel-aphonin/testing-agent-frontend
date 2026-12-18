@@ -1,10 +1,11 @@
 import { CloseOutlined } from "@ant-design/icons";
 import { useMutation } from "@tanstack/react-query";
-import { Alert, Modal, Spin } from "antd";
+import { Alert, Modal, Skeleton } from "antd";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
-import { apiClient } from "@/api/client";
 import { bundleFileUrl } from "@/api/apps";
+import { apiClient, resolveApiBaseUrl } from "@/api/client";
 import type { AppInstallationRead } from "@/types";
 
 interface Props {
@@ -21,40 +22,52 @@ interface Props {
  * the iframe signals it's ready.
  */
 export function AppRunner({ installation, slotPath, onClose, contextData }: Props) {
+  const { t } = useTranslation();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
 
   const tokenM = useMutation({
-    mutationFn: async () => {
-      if (!installation) throw new Error("No installation");
+    mutationFn: async (inst: AppInstallationRead) => {
       const res = await apiClient.post(
-        `/api/workspaces/${installation.workspace_id}/apps/${installation.id}/token`,
+        `/api/workspaces/${inst.workspace_id}/apps/${inst.id}/token`,
       );
       return res.data as { token: string };
     },
   });
 
-  // Re-issue token whenever the runner opens for a different installation
+  // Reset stale token immediately and re-issue whenever the runner opens for a different installation
   useEffect(() => {
+    setTokenError(null);
+    tokenM.reset();
     if (installation && slotPath) {
-      setTokenError(null);
-      tokenM.mutate(undefined, {
-        onError: (e: any) =>
-          setTokenError(e?.response?.data?.detail ?? "Не удалось получить токен"),
+      tokenM.mutate(installation, {
+        onError: (e: unknown) => {
+          const detail = (
+            e as { response?: { data?: { detail?: string } } }
+          )?.response?.data?.detail;
+          setTokenError(
+            detail ||
+              t("appRunner.tokenError", {
+                defaultValue: "Не удалось получить токен приложения",
+              }),
+          );
+        },
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [installation?.id, slotPath]);
 
-  // Listen for the "markov.ready" handshake and reply with bootstrap
+  // Listen for the "markov.ready" handshake ONLY from our mounted iframe and reply with bootstrap
   useEffect(() => {
     function onMessage(ev: MessageEvent) {
+      if (ev.source !== iframeRef.current?.contentWindow) return;
       if (!ev.data || ev.data.type !== "markov.ready") return;
       if (!iframeRef.current || !tokenM.data?.token) return;
       iframeRef.current.contentWindow?.postMessage(
         {
           type: "markov.bootstrap",
           token: tokenM.data.token,
-          apiBase: import.meta.env.VITE_API_BASE_URL ?? "",
+          apiBase: resolveApiBaseUrl(),
           context: contextData ?? {},
         },
         "*",
@@ -62,33 +75,37 @@ export function AppRunner({ installation, slotPath, onClose, contextData }: Prop
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [tokenM.data?.token]);
+  }, [tokenM.data?.token, contextData]);
 
   if (!installation || !slotPath) return null;
 
   const version = installation.version?.version;
   const code = installation.package?.code;
-  const iframeSrc = version && code
-    ? bundleFileUrl(code, version, slotPath)
-    : "";
+  const iframeSrc = version && code ? bundleFileUrl(code, version, slotPath) : "";
+  const appTitle =
+    installation.package?.name ??
+    t("appRunner.defaultTitle", { defaultValue: "Приложение" });
+  const iframeTitle =
+    installation.package?.name ??
+    t("appRunner.iframeTitle", { defaultValue: "Встроенное приложение" });
 
   return (
     <Modal
       open
       onCancel={onClose}
       footer={null}
-      width="80vw"
+      width="min(80vw, calc(100vw - 32px))"
       style={{ top: 40 }}
-      title={installation.package?.name ?? "Приложение"}
+      title={appTitle}
       closeIcon={<CloseOutlined />}
       styles={{ body: { padding: 0, height: "80vh" } }}
     >
       {tokenError && (
-        <Alert type="error" message={tokenError} style={{ margin: 16 }} showIcon />
+        <Alert type="error" title={tokenError} style={{ margin: 16 }} showIcon />
       )}
       {tokenM.isPending && (
-        <div style={{ textAlign: "center", padding: 64 }}>
-          <Spin />
+        <div style={{ padding: 24 }}>
+          <Skeleton active paragraph={{ rows: 6 }} />
         </div>
       )}
       {tokenM.data?.token && !tokenError && (
@@ -96,8 +113,8 @@ export function AppRunner({ installation, slotPath, onClose, contextData }: Prop
           ref={iframeRef}
           src={iframeSrc}
           style={{ width: "100%", height: "100%", border: 0 }}
-          sandbox="allow-scripts allow-forms allow-popups allow-same-origin"
-          title={installation.package?.name ?? "app"}
+          sandbox="allow-scripts allow-forms allow-popups"
+          title={iframeTitle}
         />
       )}
     </Modal>

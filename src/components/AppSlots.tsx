@@ -1,31 +1,35 @@
-import * as Icons from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Tooltip } from "antd";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 
 import { listInstallations } from "@/api/apps";
-import { AppRunner } from "@/components/AppRunner";
 import { useWorkspaceStore } from "@/store/workspace";
 import type { AppInstallationRead } from "@/types";
+import { resolveDynamicIcon } from "@/utils/dynamicIcons";
+
+const LazyAppRunner = lazy(() =>
+  import("@/components/AppRunner").then((m) => ({ default: m.AppRunner })),
+);
 
 interface Props {
   slot: "sidebar" | "top_bar" | "corner" | "run_actions" | string;
   /** Only used for the corner slot — fixed positioning. */
   fixed?: boolean;
   /** Extra key/values passed to the iframe on bootstrap.
-   *  Example: { run_id: "..." } on the run-results page. */
+   *  Example: `{ run_id: "..." }` on the run-results page. */
   contextData?: Record<string, unknown>;
 }
 
 /**
- * Renders buttons for every enabled installation whose manifest.ui_slots
- * contains an entry matching ``slot``. Click → opens the iframe modal.
+ * Renders buttons for every enabled installation whose `manifest.ui_slots`
+ * contains an entry matching `slot`. Click → opens the lazy-loaded iframe modal.
  *
  * Keeps its own modal state so multiple slot hosts on one page don't
  * trip over each other.
  */
 export function AppSlots({ slot, fixed = false, contextData }: Props) {
   const ws = useWorkspaceStore((s) => s.current);
+  const [runnerMounted, setRunnerMounted] = useState(false);
   const [active, setActive] = useState<{
     inst: AppInstallationRead;
     path: string;
@@ -37,9 +41,6 @@ export function AppSlots({ slot, fixed = false, contextData }: Props) {
     enabled: Boolean(ws),
   });
 
-  // Per-user visibility: one day a user might want to hide an app from
-  // the top bar or corner button but keep the sidebar entry. We check a
-  // dedicated `hidden_from_<slot>` key so it's opt-in per slot region.
   const entries = (installedQ.data ?? [])
     .filter((i) => i.is_enabled)
     .filter((i) => !i.user_prefs?.[`hidden_from_${slot}`])
@@ -53,16 +54,24 @@ export function AppSlots({ slot, fixed = false, contextData }: Props) {
   if (entries.length === 0) return null;
 
   const Buttons = entries.map(({ inst, slot: s }) => {
-    const IconComp = (Icons as any)[`${s.icon ?? ""}`] ?? null;
+    const IconComp = s.icon ? resolveDynamicIcon(s.icon) : null;
+    const ariaLabel = s.label || inst.package?.name || "App";
     const btn = (
       <Button
         key={`${inst.id}:${s.slot}`}
         type={slot === "corner" ? "primary" : "text"}
         shape={slot === "corner" ? "round" : "default"}
         icon={IconComp ? <IconComp /> : null}
-        onClick={() => setActive({ inst, path: s.path || "frontend/index.html" })}
-        // PER-67: theme-aware colour for the top-bar plug-in button label
-        style={slot === "top_bar" ? { opacity: 0.7 } : undefined}
+        aria-label={ariaLabel}
+        onClick={() => {
+          setRunnerMounted(true);
+          setActive({ inst, path: s.path || "frontend/index.html" });
+        }}
+        style={
+          slot === "top_bar"
+            ? { minHeight: 32, minWidth: 32 }
+            : { minHeight: 32, minWidth: 32 }
+        }
       >
         {s.label}
       </Button>
@@ -77,6 +86,17 @@ export function AppSlots({ slot, fixed = false, contextData }: Props) {
       </Tooltip>
     );
   });
+
+  const runnerNode = runnerMounted ? (
+    <Suspense fallback={null}>
+      <LazyAppRunner
+        installation={active?.inst ?? null}
+        slotPath={active?.path ?? null}
+        contextData={contextData}
+        onClose={() => setActive(null)}
+      />
+    </Suspense>
+  ) : null;
 
   if (fixed && slot === "corner") {
     return (
@@ -94,12 +114,7 @@ export function AppSlots({ slot, fixed = false, contextData }: Props) {
         >
           {Buttons}
         </div>
-        <AppRunner
-          installation={active?.inst ?? null}
-          slotPath={active?.path ?? null}
-          contextData={contextData}
-          onClose={() => setActive(null)}
-        />
+        {runnerNode}
       </>
     );
   }
@@ -107,11 +122,7 @@ export function AppSlots({ slot, fixed = false, contextData }: Props) {
   return (
     <>
       {Buttons}
-      <AppRunner
-        installation={active?.inst ?? null}
-        slotPath={active?.path ?? null}
-        onClose={() => setActive(null)}
-      />
+      {runnerNode}
     </>
   );
 }

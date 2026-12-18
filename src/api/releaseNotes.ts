@@ -31,3 +31,39 @@ export async function dismissReleaseNote(noteId: string): Promise<void> {
 export async function dismissAllReleaseNotes(): Promise<void> {
   await apiClient.post("/api/release-notes/dismiss-all");
 }
+
+export interface ReleaseNoteCreatePayload {
+  version: string;
+  title: string;
+  excerpt?: string | null;
+  body_md: string;
+  released_at: string;
+  is_published?: boolean;
+}
+
+export interface ReleaseNoteUpdatePayload {
+  title?: string;
+  excerpt?: string | null;
+  body_md?: string;
+  released_at?: string;
+  is_published?: boolean;
+}
+
+export async function createReleaseNote(
+  payload: ReleaseNoteCreatePayload,
+): Promise<ReleaseNoteFull> {
+  const r = await apiClient.post("/api/admin/release-notes", payload);
+  return r.data;
+}
+
+export async function updateReleaseNote(
+  noteId: string,
+  payload: ReleaseNoteUpdatePayload,
+): Promise<ReleaseNoteFull> {
+  const r = await apiClient.patch(`/api/admin/release-notes/${noteId}`, payload);
+  return r.data;
+}
+
+export async function deleteReleaseNote(noteId: string): Promise<void> {
+  await apiClient.delete(`/api/admin/release-notes/${noteId}`);
+}

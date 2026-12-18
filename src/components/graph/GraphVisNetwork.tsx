@@ -1,15 +1,18 @@
+import { theme as antdTheme } from "antd";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { theme } from "antd";
-import { Network, type Edge, type Node } from "vis-network";
-import { DataSet } from "vis-network/standalone";
+import type { Edge, Node } from "vis-network";
+import { DataSet, Network } from "vis-network/standalone";
 import "vis-network/styles/vis-network.css";
 
+import { useActionLabel } from "@/hooks/useSystemDictionaries";
 import type {
   NodeOverlayStyle,
   RunEdgeSummary,
   RunScreenSummary,
 } from "@/types";
+
+import { formatGraphEdgeLabel } from "./graphTextUtils";
 
 interface Props {
   screens: RunScreenSummary[];
@@ -24,13 +27,22 @@ interface Props {
 }
 
 export function GraphVisNetwork({
-  screens, edges, height = 520,
-  onNodeClick, onNodeContextMenu, overlayByHash,
+  screens,
+  edges,
+  height = 520,
+  onNodeClick,
+  onNodeContextMenu,
+  overlayByHash,
 }: Props) {
   const { t } = useTranslation();
-  const { token } = theme.useToken();
+  const { token } = antdTheme.useToken();
+  const { formatAction } = useActionLabel();
   const containerRef = useRef<HTMLDivElement>(null);
   const networkRef = useRef<Network | null>(null);
+  const onNodeClickRef = useRef(onNodeClick);
+  const onNodeContextMenuRef = useRef(onNodeContextMenu);
+  onNodeClickRef.current = onNodeClick;
+  onNodeContextMenuRef.current = onNodeContextMenu;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -44,15 +56,14 @@ export function GraphVisNetwork({
         const baseLabel = `${s.name || s.screen_id_hash.slice(0, 10)}\n${t("graph.visits", { count: s.visit_count })}`;
         return {
           id: `s${i}`,
-          // PER-39: badge inlined into label — vis-network has no
-          // first-class badge. Suffix is short enough not to break
-          // the box layout.
-          label: overlay?.badgeText ? `${baseLabel}\n[${overlay.badgeText}]` : baseLabel,
+          label: overlay?.badgeText
+            ? `${baseLabel}\n[${overlay.badgeText}]`
+            : baseLabel,
           shape: "box",
           font: { size: 12, multi: false, color: token.colorText },
           color: {
-            background: overlay?.bgColor ?? token.colorBgContainer,
-            border: overlay?.borderColor ?? token.colorBorder,
+            background: overlay?.bgColor ?? token.colorBgElevated,
+            border: overlay?.borderColor ?? token.colorBorderSecondary,
           },
           borderWidth: overlay?.borderColor ? 2 : 1,
           margin: { top: 8, right: 12, bottom: 8, left: 12 },
@@ -66,14 +77,15 @@ export function GraphVisNetwork({
       const a = idFor.get(e.source_screen_hash);
       const b = idFor.get(e.target_screen_hash);
       if (!a || !b) return;
-      const key = `${a}-${b}-${e.action_type}-${e.success}`;
+      const edgeLabel = formatGraphEdgeLabel(e, formatAction);
+      const key = `${a}-${b}-${e.action_type}-${edgeLabel}-${e.success}`;
       if (seen.has(key)) return;
       seen.add(key);
       edgeList.push({
         id: `e${i}`,
         from: a,
         to: b,
-        label: e.action_type,
+        label: edgeLabel,
         font: { size: 10, color: token.colorTextSecondary, strokeWidth: 0 },
         color: { color: e.success ? token.colorPrimary : token.colorError },
         width: e.success ? 1.5 : 2,
@@ -107,41 +119,47 @@ export function GraphVisNetwork({
 
     networkRef.current = network;
 
-    // PER-42: bridge vis-network click / oncontext events to parent.
-    // ``params.nodes[0]`` is "s0"-style id; translate to screen_id_hash.
-    const hashFromVisId = (visId: string | number | undefined): string | undefined => {
+    const hashFromVisId = (
+      visId: string | number | undefined,
+    ): string | undefined => {
       if (typeof visId !== "string") return undefined;
       const idx = parseInt(visId.slice(1), 10);
       return screens[idx]?.screen_id_hash;
     };
     network.on("click", (params: { nodes?: string[] }) => {
       const hash = hashFromVisId(params.nodes?.[0]);
-      if (hash) onNodeClick?.(hash);
+      if (hash) onNodeClickRef.current?.(hash);
     });
-    network.on("oncontext", (params: {
-      nodes?: string[];
-      pointer: { DOM: { x: number; y: number } };
-      event: Event;
-    }) => {
-      const hash = hashFromVisId(params.nodes?.[0]);
-      if (!hash) return;
-      // vis-network synthesises its own event — preventDefault stops
-      // the native browser context menu so ours can render.
-      params.event.preventDefault?.();
-      // ``DOM`` coords are relative to the canvas; the parent expects
-      // viewport coords. Container's bounding rect bridges the gap.
-      const rect = containerRef.current?.getBoundingClientRect();
-      onNodeContextMenu?.(hash, {
-        x: (rect?.left ?? 0) + params.pointer.DOM.x,
-        y: (rect?.top ?? 0) + params.pointer.DOM.y,
-      });
-    });
+    network.on(
+      "oncontext",
+      (params: {
+        nodes?: string[];
+        pointer: { DOM: { x: number; y: number } };
+        event: Event;
+      }) => {
+        const hash = hashFromVisId(params.nodes?.[0]);
+        if (!hash) return;
+        params.event.preventDefault?.();
+        const rect = containerRef.current?.getBoundingClientRect();
+        onNodeContextMenuRef.current?.(hash, {
+          x: (rect?.left ?? 0) + params.pointer.DOM.x,
+          y: (rect?.top ?? 0) + params.pointer.DOM.y,
+        });
+      },
+    );
 
     return () => {
       network.destroy();
       networkRef.current = null;
     };
-  }, [screens, edges, onNodeClick, onNodeContextMenu, overlayByHash, t, token]);
+  }, [
+    screens,
+    edges,
+    overlayByHash,
+    formatAction,
+    t,
+    token,
+  ]);
 
   if (screens.length === 0) {
     return (
@@ -165,10 +183,12 @@ export function GraphVisNetwork({
       ref={containerRef}
       style={{
         height,
-        background: token.colorFillQuaternary,
+        background: token.colorBgContainer,
         border: `1px solid ${token.colorBorderSecondary}`,
         borderRadius: 4,
       }}
     />
   );
 }
+
+export default GraphVisNetwork;

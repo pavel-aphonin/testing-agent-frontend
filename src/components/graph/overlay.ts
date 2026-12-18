@@ -19,24 +19,37 @@ import type {
  *  the UI. Colours roughly map to the priority-Tag colours used in
  *  DefectsPanel. */
 const PRIORITY_COLOR: Record<string, string> = {
-  P0: "#cf1322", // red-7
-  P1: "#fa8c16", // orange-6
-  P2: "#faad14", // gold-6
-  P3: "#bfbfbf", // gray-6
+  urgent: "#cf1322", // red-7
+  high: "#fa8c16", // orange-6
+  medium: "#faad14", // gold-6
+  low: "#bfbfbf", // gray-6
+  P0: "#cf1322",
+  P1: "#fa8c16",
+  P2: "#faad14",
+  P3: "#bfbfbf",
 };
 
-const PRIORITY_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const PRIORITY_RANK: Record<string, number> = {
+  urgent: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  P0: 0,
+  P1: 1,
+  P2: 2,
+  P3: 3,
+};
 
 export interface DefectAggregate {
   total: number;
-  /** Most critical priority code present (lowest rank wins). */
-  worst: "P0" | "P1" | "P2" | "P3";
-  /** {P0: 2, P1: 1, ...} — used for tooltips / future drill-downs. */
+  /** Most critical priority code present (lowest sort_order wins). */
+  worst: string;
+  worstColor: string;
+  worstOrder: number;
   byPriority: Record<string, number>;
 }
 
-/** Group defects by screen and compute the aggregate used by the
- *  "defects" overlay + by ScreenDetailDrawer if it wants the same. */
+/** Group defects by screen using dynamic dictionary priority sort_order + color. */
 export function aggregateDefectsByScreen(
   defects: DefectRead[],
 ): Map<string, DefectAggregate> {
@@ -44,37 +57,101 @@ export function aggregateDefectsByScreen(
   for (const d of defects) {
     if (!d.screen_id_hash) continue;
     const prev = out.get(d.screen_id_hash);
-    const byPriority = prev?.byPriority ?? { P0: 0, P1: 0, P2: 0, P3: 0 };
-    byPriority[d.priority] = (byPriority[d.priority] ?? 0) + 1;
-    const worst = (() => {
-      const candidates = (prev ? [prev.worst, d.priority] : [d.priority]) as (
-        | "P0" | "P1" | "P2" | "P3"
-      )[];
-      candidates.sort((a, b) => PRIORITY_RANK[a]! - PRIORITY_RANK[b]!);
-      return candidates[0]!;
-    })();
+    const code = d.priority_ref?.code ?? d.priority;
+    const order = d.priority_ref?.sort_order ?? PRIORITY_RANK[code] ?? 99;
+    const color = d.priority_ref?.color ?? PRIORITY_COLOR[code] ?? "#cf1322";
+    const byPriority = { ...(prev?.byPriority ?? {}) };
+    byPriority[code] = (byPriority[code] ?? 0) + 1;
+    const isWorse = !prev || order < prev.worstOrder;
     out.set(d.screen_id_hash, {
       total: (prev?.total ?? 0) + 1,
-      worst,
+      worst: isWorse ? code : prev.worst,
+      worstColor: isWorse ? color : prev.worstColor,
+      worstOrder: isWorse ? order : prev.worstOrder,
       byPriority,
     });
   }
   return out;
 }
 
-/** Defects overlay — colour the node by the priority of its worst
- *  defect, badge with total count. Screens without defects stay
- *  neutral (no override) so the contrast is loud. */
+const PRESET_COLOR_HEX: Record<string, string> = {
+  red: "#cf1322",
+  error: "#cf1322",
+  volcano: "#d4380d",
+  orange: "#fa8c16",
+  warning: "#fa8c16",
+  gold: "#faad14",
+  yellow: "#faad14",
+  lime: "#7cb305",
+  green: "#52c41a",
+  success: "#52c41a",
+  cyan: "#13c2c2",
+  blue: "#1677ff",
+  processing: "#1677ff",
+  geekblue: "#2f54eb",
+  purple: "#722ed1",
+  magenta: "#eb2f96",
+  pink: "#eb2f96",
+  gray: "#8c8c8c",
+  grey: "#8c8c8c",
+  default: "#8c8c8c",
+};
+
+/** Resolve #RRGGBB, #RGB, or preset color name into canonical #rrggbb hex. */
+export function resolveOverlayHex(
+  color: string | null | undefined,
+  fallback = "#cf1322",
+): string {
+  if (!color) return fallback;
+  const trimmed = color.trim().toLowerCase();
+  if (PRESET_COLOR_HEX[trimmed]) return PRESET_COLOR_HEX[trimmed]!;
+  const m6 = /^#([0-9a-f]{6})$/i.exec(trimmed);
+  if (m6) return `#${m6[1]}`;
+  const m3 = /^#([0-9a-f]{3})$/i.exec(trimmed);
+  if (m3) {
+    const [r, g, b] = m3[1]!.split("");
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  return fallback;
+}
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = resolveOverlayHex(hex, "#ffffff").slice(1);
+  const n = parseInt(clean, 16);
+  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+}
+
+/**
+ * Compute WCAG 2.2 AA high-contrast badge foreground color:
+ * `#111113` on light amber/orange/gray fills, `#ffffff` on dark red/green/blue fills.
+ */
+export function getAccessibleBadgeTextColor(
+  bgColor: string | null | undefined,
+): "#111113" | "#ffffff" {
+  const [r, g, b] = parseHexRgb(resolveOverlayHex(bgColor, "#cf1322"));
+  const toLinear = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum =
+    0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  const whiteContrast = 1.05 / (lum + 0.05);
+  const darkContrast = (lum + 0.05) / 0.0556;
+  return whiteContrast >= darkContrast ? "#ffffff" : "#111113";
+}
+
+/** Defects overlay — colour the node by the dictionary colour of its worst
+ *  defect, badge with total count. */
 export function defectsOverlay(
   defects: DefectRead[],
 ): Map<string, NodeOverlayStyle> {
   const agg = aggregateDefectsByScreen(defects);
   const out = new Map<string, NodeOverlayStyle>();
   for (const [hash, a] of agg) {
-    const color = PRIORITY_COLOR[a.worst] ?? "#cf1322";
+    const color = resolveOverlayHex(a.worstColor, "#cf1322");
     out.set(hash, {
       borderColor: color,
-      bgColor: hexAlpha(color, 0.1),
+      bgColor: hexAlpha(color, 0.12),
       badgeText: String(a.total),
       badgeColor: color,
     });
@@ -144,16 +221,16 @@ export function diffOverlay(
   if (!diff) return out;
   for (const s of diff.screens_added) {
     out.set(s.hash, {
-      borderColor: "#52c41a",
+      borderColor: "#237804",
       bgColor: hexAlpha("#52c41a", 0.12),
       badgeText: "+",
-      badgeColor: "#52c41a",
+      badgeColor: "#237804",
     });
   }
   for (const s of diff.screens_removed) {
     out.set(s.hash, {
-      borderColor: "#bfbfbf",
-      bgColor: "#f5f5f5",
+      borderColor: "#8c8c8c",
+      bgColor: hexAlpha("#8c8c8c", 0.16),
       badgeText: "−",
       badgeColor: "#8c8c8c",
     });
@@ -161,16 +238,49 @@ export function diffOverlay(
   return out;
 }
 
-/** Append an alpha channel to a #RRGGBB hex. Returns rgba() string
- *  because hex8 isn't well supported in older browsers and AntD's
- *  inline-style consumers prefer rgba anyway. */
-function hexAlpha(hex: string, alpha: number): string {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return hex;
-  const n = parseInt(m[1]!, 16);
-  const r = (n >> 16) & 0xff;
-  const g = (n >> 8) & 0xff;
-  const b = n & 0xff;
+/** Append an alpha channel to a #RRGGBB, #RGB, or preset color name.
+ *  Returns rgba() string for ReactFlow / DOM inline styles. */
+export function hexAlpha(color: string, alpha: number): string {
+  const [r, g, b] = parseHexRgb(color);
   const a = Math.max(0, Math.min(1, alpha));
   return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+}
+
+/** Blend an overlay bgColor (`rgba(r, g, b, a)`, `#RRGGBB`, `#RGB`, or preset name)
+ *  against the theme's solid node surface (`#1f1f1f` in dark, `#ffffff` in light).
+ *  Cytoscape.js ignores alpha in `"background-color": "rgba(...)"`, so pre-blending
+ *  yields a crisp, readable 12% tint behind `token.colorText` without neon fills. */
+export function blendOverlayBg(
+  bgOrColor: string | undefined,
+  surfaceHex: string,
+  fallbackAlpha = 0.12,
+): string {
+  const [sr, sg, sb] = parseHexRgb(surfaceHex);
+  if (!bgOrColor) return resolveOverlayHex(surfaceHex, "#ffffff");
+
+  let r = sr;
+  let g = sg;
+  let b = sb;
+  let a = fallbackAlpha;
+
+  const rgbaMatch =
+    /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/i.exec(
+      bgOrColor.trim(),
+    );
+  if (rgbaMatch) {
+    r = Number(rgbaMatch[1]);
+    g = Number(rgbaMatch[2]);
+    b = Number(rgbaMatch[3]);
+    a = rgbaMatch[4] !== undefined ? Number(rgbaMatch[4]) : 1;
+  } else {
+    [r, g, b] = parseHexRgb(bgOrColor);
+  }
+
+  const clampedA = Math.max(0, Math.min(1, a));
+  const br = Math.round(r * clampedA + sr * (1 - clampedA));
+  const bg = Math.round(g * clampedA + sg * (1 - clampedA));
+  const bb = Math.round(b * clampedA + sb * (1 - clampedA));
+  const toHex = (v: number) =>
+    Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0");
+  return `#${toHex(br)}${toHex(bg)}${toHex(bb)}`;
 }

@@ -1,20 +1,20 @@
+import { message, notification } from "antd";
 import type { NotificationInstance } from "antd/es/notification/interface";
+import i18next from "i18next";
 
 /**
- * Global notification helpers.
- *
- * AntD's static `notification.success(...)` API does NOT inherit the
- * ConfigProvider theme — it always renders in the default light theme,
- * which looks broken on a dark page. To get themed notifications we
- * have to use the `useNotification()` hook and route every call through
- * its returned api instance. The hook lives inside React state, but
- * non-React code (axios interceptors, mutation handlers) needs to call
- * `notify.error(...)` too — so we keep a module-level reference and
- * register it once from `<NotifyHost>` mounted at the app root.
- *
- * Until the host has registered, calls fall back to the static API so
- * very early errors still surface (just unthemed).
+ * Global notification helpers (Ant Design v6 compatible: uses `title` instead
+ * of deprecated `message`, offsets floating toasts below the 56px top bar,
+ * localizes default fallback titles via i18n, and safely normalizes structured
+ * FastAPI error payloads so they never crash React).
  */
+
+try {
+  notification.config({ top: 68 });
+  message.config({ top: 68 });
+} catch {
+  // Ignore config errors in headless / non-DOM test environments
+}
 
 let instance: NotificationInstance | null = null;
 
@@ -22,17 +22,66 @@ export function setNotificationInstance(api: NotificationInstance | null): void 
   instance = api;
 }
 
-async function fallback(
+function defaultTitle(
+  key: "success" | "error" | "warning" | "info",
+  ruFallback: string,
+): string {
+  if (i18next.isInitialized) {
+    return i18next.t(`notify.${key}`, { defaultValue: ruFallback });
+  }
+  return ruFallback;
+}
+
+export function normalizeNotifyText(
+  value: unknown,
+  fallbackText = defaultTitle("error", "Ошибка"),
+): string {
+  if (value === null || value === undefined) return fallbackText;
+  if (typeof value === "string") return value.trim() || fallbackText;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) {
+    const parts = value
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const obj = item as Record<string, unknown>;
+          if (typeof obj.msg === "string") {
+            const loc = Array.isArray(obj.loc)
+              ? obj.loc.filter((x) => x !== "body").join(".")
+              : "";
+            return loc ? `${loc}: ${obj.msg}` : obj.msg;
+          }
+          if (typeof obj.message === "string") return obj.message;
+        }
+        return "";
+      })
+      .filter(Boolean);
+    return parts.length > 0 ? parts.join("; ") : fallbackText;
+  }
+  if (typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.message === "string" && obj.message.trim()) return obj.message;
+    if (typeof obj.detail === "string" && obj.detail.trim()) return obj.detail;
+    if (obj.detail && typeof obj.detail === "object") {
+      return normalizeNotifyText(obj.detail, fallbackText);
+    }
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return fallbackText;
+    }
+  }
+  return fallbackText;
+}
+
+function fallback(
   level: "success" | "error" | "warning" | "info",
   title: string,
   description?: string,
   duration?: number,
-): Promise<void> {
-  // Lazy import to avoid pulling antd's static notification into the
-  // hot path when the hook-based instance is already registered.
-  const { notification } = await import("antd");
+): void {
   notification[level]({
-    message: title,
+    title,
     description,
     placement: "topRight",
     duration,
@@ -40,32 +89,62 @@ async function fallback(
 }
 
 export const notify = {
-  success(title: string, description?: string): void {
+  success(title: unknown, description?: unknown): void {
+    const t = normalizeNotifyText(title, defaultTitle("success", "Успешно"));
+    const d =
+      description !== undefined
+        ? normalizeNotifyText(description, "") || undefined
+        : undefined;
     if (instance) {
-      instance.success({ message: title, description, placement: "topRight" });
+      instance.success({ title: t, description: d, placement: "topRight" });
     } else {
-      void fallback("success", title, description);
+      fallback("success", t, d);
     }
   },
-  error(title: string, description?: string): void {
+  error(title: unknown, description?: unknown): void {
+    const t = normalizeNotifyText(title, defaultTitle("error", "Ошибка"));
+    const d =
+      description !== undefined
+        ? normalizeNotifyText(description, "") || undefined
+        : undefined;
     if (instance) {
-      instance.error({ message: title, description, placement: "topRight", duration: 6 });
+      instance.error({
+        title: t,
+        description: d,
+        placement: "topRight",
+        duration: 6,
+      });
     } else {
-      void fallback("error", title, description, 6);
+      fallback("error", t, d, 6);
     }
   },
-  warning(title: string, description?: string): void {
+  warning(title: unknown, description?: unknown): void {
+    const t = normalizeNotifyText(title, defaultTitle("warning", "Внимание"));
+    const d =
+      description !== undefined
+        ? normalizeNotifyText(description, "") || undefined
+        : undefined;
     if (instance) {
-      instance.warning({ message: title, description, placement: "topRight", duration: 5 });
+      instance.warning({
+        title: t,
+        description: d,
+        placement: "topRight",
+        duration: 5,
+      });
     } else {
-      void fallback("warning", title, description, 5);
+      fallback("warning", t, d, 5);
     }
   },
-  info(title: string, description?: string): void {
+  info(title: unknown, description?: unknown): void {
+    const t = normalizeNotifyText(title, defaultTitle("info", "Информация"));
+    const d =
+      description !== undefined
+        ? normalizeNotifyText(description, "") || undefined
+        : undefined;
     if (instance) {
-      instance.info({ message: title, description, placement: "topRight" });
+      instance.info({ title: t, description: d, placement: "topRight" });
     } else {
-      void fallback("info", title, description);
+      fallback("info", t, d);
     }
   },
 };

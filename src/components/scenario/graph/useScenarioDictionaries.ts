@@ -1,28 +1,21 @@
 /**
- * Pulls scenario-step option lists from the workspace's custom
- * dictionaries.
- *
- * Two well-known dictionary codes are recognised — admins can create
- * either through the regular Workspace → Dictionaries UI:
- *
- *   * ``scenario_actions`` — list of action verbs (codes are stable
- *     identifiers like ``tap``, the display name is whatever the
- *     admin puts into the dict item's name field).
- *   * ``ui_elements`` — common element labels (button names, field
- *     names…) used as autocomplete suggestions in action nodes.
- *
- * If a dictionary doesn't exist for the active workspace, the editor
- * falls back to its hard-coded defaults silently — no error, no UI
- * change. This keeps the editor functional for fresh workspaces and
- * lets admins add a dictionary when they're ready.
+ * Pulls scenario-step option lists and shape definitions from:
+ *   1. Workspace custom dictionaries (`scenario_actions`, `ui_elements`),
+ *   2. System dictionary `action-types` (`useSystemDict("action-types", true)`),
+ *   3. System scenario shapes (`/api/scenario-shapes`).
  */
 
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   listCustomDictionaries,
   listDictionaryItems,
 } from "@/api/customDictionaries";
+import { listScenarioShapes } from "@/api/scenarioShapes";
+import { useSystemDict } from "@/hooks/useSystemDictionaries";
+import type { ScenarioShapeRead } from "@/types";
 
 export interface DictItem {
   /** Stable id used in the saved scenario payload. */
@@ -34,26 +27,26 @@ export interface DictItem {
 const ACTIONS_CODE = "scenario_actions";
 const ELEMENTS_CODE = "ui_elements";
 
-/** Fallback hard-coded action verbs — must match worker's _dispatch.
- *  Includes the same labels the GraphEditor used before this hook. */
+/** Fallback hard-coded action verbs — must match worker's _dispatch. */
 export const FALLBACK_ACTIONS: DictItem[] = [
-  { value: "tap", label: "👆 Нажать" },
-  { value: "input", label: "⌨️ Ввести" },
-  { value: "swipe", label: "👉 Свайп" },
-  { value: "wait", label: "⏳ Ждать" },
-  { value: "assert", label: "✅ Проверить" },
-  { value: "back", label: "↩ Назад" },
+  { value: "tap", label: "Нажать" },
+  { value: "input", label: "Ввести текст" },
+  { value: "swipe", label: "Свайп" },
+  { value: "wait", label: "Подождать" },
+  { value: "assert", label: "Проверить" },
+  { value: "back", label: "Назад" },
 ];
 
-/**
- * React Query-backed hook. Returns the option lists + a flag telling
- * the UI whether the source is the dictionary or the fallback so it
- * can show a small hint nudging admins toward Workspace → Dictionaries.
- *
- * Workspace id is required — without it we can't look up dicts. When
- * undefined the hook returns the fallback synchronously.
- */
 export function useScenarioDictionaries(workspaceId: string | null | undefined) {
+  const { t } = useTranslation();
+  const sysActions = useSystemDict("action-types", true);
+
+  const shapesQ = useQuery({
+    queryKey: ["scenario-shapes"],
+    queryFn: listScenarioShapes,
+    staleTime: 60_000,
+  });
+
   const dictsQ = useQuery({
     queryKey: ["custom-dicts-for-scenarios", workspaceId ?? "none"],
     queryFn: () => listCustomDictionaries(workspaceId!),
@@ -77,30 +70,87 @@ export function useScenarioDictionaries(workspaceId: string | null | undefined) 
     staleTime: 60_000,
   });
 
-  const fromActions = (actionsItemsQ.data ?? [])
-    .filter((it) => !it.is_group)
-    .map<DictItem>((it) => ({
-      value: it.code ?? it.id,
-      label: it.name || it.code || it.id,
-    }));
+  const fromActions = useMemo(
+    () =>
+      (actionsItemsQ.data ?? [])
+        .filter((it) => !it.is_group)
+        .map<DictItem>((it) => ({
+          value: it.code ?? it.id,
+          label: it.name || it.code || it.id,
+        })),
+    [actionsItemsQ.data],
+  );
 
-  const fromElements = (elementsItemsQ.data ?? [])
-    .filter((it) => !it.is_group)
-    .map<DictItem>((it) => ({
-      value: it.code ?? it.name,
-      label: it.name || it.code || "",
-    }));
+  const fromSystemActions = useMemo(
+    () =>
+      sysActions.rows.map<DictItem>((r) => ({
+        value: r.code,
+        label: r.name,
+      })),
+    [sysActions.rows],
+  );
+
+  const fromElements = useMemo(
+    () =>
+      (elementsItemsQ.data ?? [])
+        .filter((it) => !it.is_group)
+        .map<DictItem>((it) => ({
+          value: it.code ?? it.name,
+          label: it.name || it.code || "",
+        })),
+    [elementsItemsQ.data],
+  );
+
+  const shapes = useMemo<ScenarioShapeRead[]>(() => shapesQ.data ?? [], [shapesQ.data]);
+
+  const shapesByCode = useMemo(() => {
+    const m = new Map<string, ScenarioShapeRead>();
+    for (const s of shapes) m.set(s.code, s);
+    return m;
+  }, [shapes]);
+
+  const shapesByCategory = useMemo(() => {
+    const m = new Map<string, ScenarioShapeRead>();
+    for (const s of shapes) {
+      if (!m.has(s.category) || s.is_builtin) {
+        m.set(s.category, s);
+      }
+    }
+    return m;
+  }, [shapes]);
+
+  const localizedFallbackActions = useMemo<DictItem[]>(
+    () => [
+      { value: "tap", label: t("scenarios.constructor.actions.tap", { defaultValue: "Нажать" }) },
+      { value: "input", label: t("scenarios.constructor.actions.input", { defaultValue: "Ввести текст" }) },
+      { value: "swipe", label: t("scenarios.constructor.actions.swipe", { defaultValue: "Свайп" }) },
+      { value: "wait", label: t("scenarios.constructor.actions.wait", { defaultValue: "Подождать" }) },
+      { value: "assert", label: t("scenarios.constructor.actions.assert", { defaultValue: "Проверить" }) },
+      { value: "back", label: t("scenarios.constructor.actions.back", { defaultValue: "Назад" }) },
+    ],
+    [t],
+  );
+
+  const actions =
+    fromActions.length > 0
+      ? fromActions
+      : fromSystemActions.length > 0
+        ? fromSystemActions
+        : localizedFallbackActions;
 
   return {
-    /** Final action list — dictionary if filled, fallback otherwise. */
-    actions: fromActions.length > 0 ? fromActions : FALLBACK_ACTIONS,
-    /** Element-label suggestions — empty list if no dict + no items. */
+    actions,
     elements: fromElements,
-    /** Did we actually find the dicts? Surfaced for the editor's hint. */
+    shapes,
+    shapesByCode,
+    shapesByCategory,
     hasActionsDict: fromActions.length > 0,
     hasElementsDict: fromElements.length > 0,
-    /** Loading flag for any of the underlying queries. */
     isLoading:
-      dictsQ.isLoading || actionsItemsQ.isLoading || elementsItemsQ.isLoading,
+      dictsQ.isLoading ||
+      actionsItemsQ.isLoading ||
+      elementsItemsQ.isLoading ||
+      sysActions.isLoading ||
+      shapesQ.isLoading,
   };
 }

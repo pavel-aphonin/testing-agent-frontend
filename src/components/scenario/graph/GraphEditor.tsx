@@ -1,37 +1,17 @@
 /**
- * Scenario graph editor — built on React Flow's stock primitives,
- * no visual customisations.
- *
- * What's in here:
- *   * The vanilla "Add Node on Edge Drop" pattern from RF's docs
- *     (drag from a node's handle, release in empty space → a new
- *     node + a connecting edge appear).
- *   * A two-way bridge to our v2 scenario graph format: ``value``
- *     coming in is converted to RF nodes/edges, every change goes
- *     back through ``onChange`` as a fresh v2 graph.
- *   * Click on a node → drawer where the user picks the node's
- *     semantic type (action / decision / wait / screen check /
- *     sub-scenario / start / end) and edits its fields.
- *   * Click on an edge → drawer with the edge condition / label.
- *
- * What's NOT in here on purpose:
- *   * No custom shape components — every node renders as RF's
- *     default rectangle. Semantic type lives in ``data._category``,
- *     not in geometry.
- *   * No CSS overrides on handles or edges.
- *   * No floating shape picker, no sidebar palette. The vanilla
- *     drag-to-create flow is enough; richer pickers can come back
- *     later once the baseline is rock solid.
+ * Scenario visual graph editor powered by React Flow + theme-aware custom
+ * node shapes (`nodes.tsx`), system/workspace dictionaries
+ * (`useScenarioDictionaries.ts`), and Dagre auto-layout.
  */
 
+import { ApartmentOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import {
   addEdge,
   Background,
   ConnectionMode,
   Controls,
-  Handle,
+  MarkerType,
   MiniMap,
-  Position,
   ReactFlow,
   ReactFlowProvider,
   useEdgesState,
@@ -39,38 +19,46 @@ import {
   useReactFlow,
   type Edge,
   type Node,
-  type NodeProps,
+  type NodeChange,
   type OnConnect,
   type OnConnectEnd,
   type OnConnectStart,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
+  AutoComplete,
   Button,
   Drawer,
   Form,
   Input,
   InputNumber,
+  Popconfirm,
   Select,
   Space,
   Switch,
   Typography,
+  theme,
 } from "antd";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import dagre from "dagre";
+import type { TFunction } from "i18next";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
-import { listScenarioShapes } from "@/api/scenarioShapes";
-import { useQuery } from "@tanstack/react-query";
+import { VarAutocompleteInput } from "@/components/VarAutocompleteInput";
+import { useResolvedTheme } from "@/hooks/useResolvedTheme";
+import i18n from "@/i18n";
+import type { ScenarioShapeRead } from "@/types";
 
+import { SCENARIO_NODE_TYPES } from "./nodes";
 import {
-  ACTION_VERBS,
   newNodeId,
   type GraphEdge,
   type GraphNode,
   type GraphNodeType,
+  type GraphPosition,
   type ScenarioGraphV2,
 } from "./types";
-
-// ──────────────────────────────────────────────────────────────────────
+import { useScenarioDictionaries, type DictItem } from "./useScenarioDictionaries";
 
 interface Props {
   value: ScenarioGraphV2;
@@ -82,201 +70,102 @@ interface Props {
   height?: number;
 }
 
-// Internal category attached to each RF node's data so we know what
-// semantic type the worker should treat it as. Default category for
-// freshly-dropped nodes is "action" — that's the most common case
-// and the drawer lets the user change it immediately.
 const DEFAULT_CATEGORY: GraphNodeType = "action";
 
-const CATEGORY_OPTIONS = [
-  { value: "start", label: "Начало" },
-  { value: "end", label: "Конец" },
-  { value: "action", label: "Действие" },
-  // PER-110: high-level NL instruction; the worker runs an inner
-  // LLM loop until the goal is reported as achieved.
-  { value: "goal", label: "Цель" },
-  { value: "decision", label: "Условие" },
-  { value: "wait", label: "Пауза" },
-  { value: "screen_check", label: "Проверка экрана" },
-  { value: "sub_scenario", label: "Связанный сценарий" },
-  { value: "loop_back", label: "Возврат" },
-  { value: "group", label: "Группа" },
+const CATEGORY_KEYS: GraphNodeType[] = [
+  "start",
+  "end",
+  "action",
+  "goal",
+  "decision",
+  "wait",
+  "screen_check",
+  "sub_scenario",
+  "loop_back",
+  "group",
 ];
 
-// ──────────────────────────────────────────────────────────────────────
-// Bisect step 4: full set of category shapes.
-//
-// Step 3 proved one custom shape works with useNodesState; now we
-// extend to every category. Each shape is a plain ``<div>`` with
-// stock ``<Handle>`` children — no CSS overrides on the handles
-// themselves. Top handle = target, bottom = source, matching the
-// vanilla "Add Node on Edge Drop" example. Start nodes have only
-// a source (nothing flows in), end nodes have only a target.
-//
-// All shapes share two base style blocks so visual tweaks stay in
-// one place; per-category overrides are limited to background +
-// border-radius. Sizes are intentionally close to React Flow's
-// default rectangle so the canvas feel doesn't shift.
+const FIT_VIEW_OPTIONS = { padding: 0.22, maxZoom: 1.0 } as const;
 
-const CARD_BASE: CSSProperties = {
-  minWidth: 130,
-  minHeight: 40,
-  padding: "8px 14px",
-  borderRadius: 6,
-  color: "#fff",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  fontWeight: 500,
-  fontSize: 13,
-  textAlign: "center",
-  lineHeight: 1.25,
-};
+const X_GAP = 360;
+const Y_GAP = 210;
+const LAYOUT_CARD_W = 280;
+const LAYOUT_CARD_H = 150;
 
-const CIRCLE_BASE: CSSProperties = {
-  width: 86,
-  height: 86,
-  borderRadius: "50%",
-  color: "#fff",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  fontWeight: 600,
-  fontSize: 13,
-  textAlign: "center",
-  padding: 6,
-  lineHeight: 1.2,
-};
-
-// Four-sided handles, one per side. With ConnectionMode.Loose the
-// user can drag from any of them — RF's strict source-vs-target
-// gating is off, so we just need each handle to be on the canvas
-// for the gesture to start. Distinct IDs let edges remember which
-// side they came out of so re-renders don't snap them back to the
-// top/bottom default.
-//
-// ``hasIn`` / ``hasOut`` toggle the target / source pairs as a
-// whole. Start nodes pass hasIn={false} (nothing flows in), end
-// nodes pass hasOut={false} (nothing flows out). Everything else
-// gets the full four.
-function SideHandles({
-  hasIn = true,
-  hasOut = true,
-}: {
-  hasIn?: boolean;
-  hasOut?: boolean;
-}) {
-  return (
-    <>
-      {hasIn && <Handle type="target" id="t" position={Position.Top} />}
-      {hasIn && <Handle type="target" id="l" position={Position.Left} />}
-      {hasOut && <Handle type="source" id="b" position={Position.Bottom} />}
-      {hasOut && <Handle type="source" id="r" position={Position.Right} />}
-    </>
-  );
+function hasNodeOverlap(ns: GraphNode[] | undefined): boolean {
+  const items = (ns ?? []).filter((n) => n.type !== "group");
+  if (items.length <= 1) return false;
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i]?.position;
+      const b = items[j]?.position;
+      if (!a || !b) continue;
+      // Only auto-layout unpositioned / stacked legacy nodes (e.g. both at 0,0);
+      // preserve user-saved layouts where compact Start/End pills sit near Goal cards.
+      if (Math.abs(a.x - b.x) < 12 && Math.abs(a.y - b.y) < 12) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
-function StartNodeCircle({ data }: NodeProps) {
-  return (
-    <div style={{ ...CIRCLE_BASE, background: "#52c41a" }}>
-      <SideHandles hasIn={false} />
-      {(data?.label as string) ?? "Начало"}
-    </div>
-  );
+/** Lay out scenario nodes cleanly with guaranteed >= 340px horizontal and >= 200px vertical spacing. */
+function autoLayoutNodes(graph: ScenarioGraphV2): ScenarioGraphV2 {
+  const rawNodes = graph.nodes ?? [];
+  const execNodes = rawNodes.filter((n) => n.type !== "group");
+  if (execNodes.length <= 1) return graph;
+
+  const xs = execNodes.map((n) => n.position?.x ?? 0);
+  const ys = execNodes.map((n) => n.position?.y ?? 0);
+  const spanX = Math.max(...xs) - Math.min(...xs);
+  const spanY = Math.max(...ys) - Math.min(...ys);
+  const rankdir: "LR" | "TB" = spanX > spanY ? "LR" : "TB";
+
+  const g = new dagre.graphlib.Graph();
+  g.setDefaultEdgeLabel(() => ({}));
+  g.setGraph({
+    rankdir,
+    nodesep: rankdir === "LR" ? Y_GAP - LAYOUT_CARD_H : X_GAP - LAYOUT_CARD_W,
+    ranksep: rankdir === "LR" ? X_GAP - LAYOUT_CARD_W : Y_GAP - LAYOUT_CARD_H,
+    marginx: 40,
+    marginy: 40,
+  });
+
+  for (const n of execNodes) {
+    g.setNode(n.id, { width: LAYOUT_CARD_W, height: LAYOUT_CARD_H });
+  }
+  for (const e of graph.edges ?? []) {
+    if (
+      e.source !== e.target &&
+      !e.data?.loop &&
+      g.hasNode(e.source) &&
+      g.hasNode(e.target)
+    ) {
+      g.setEdge(e.source, e.target);
+    }
+  }
+
+  dagre.layout(g);
+
+  const nextNodes = rawNodes.map((n) => {
+    if (n.type === "group") return n;
+    const pos = g.node(n.id);
+    if (!pos) return n;
+    return {
+      ...n,
+      position: {
+        x: Math.round(pos.x),
+        y: Math.round(pos.y - LAYOUT_CARD_H / 2),
+      },
+    };
+  });
+
+  return {
+    ...graph,
+    nodes: nextNodes,
+  };
 }
-
-function EndNodeCircle({ data }: NodeProps) {
-  return (
-    <div style={{ ...CIRCLE_BASE, background: "#f5222d" }}>
-      <SideHandles hasOut={false} />
-      {(data?.label as string) ?? "Конец"}
-    </div>
-  );
-}
-
-function ActionNodeCard({ data }: NodeProps) {
-  return (
-    <div style={{ ...CARD_BASE, background: "#1677ff" }}>
-      <SideHandles />
-      {(data?.label as string) ?? "Действие"}
-    </div>
-  );
-}
-
-function DecisionNodeCard({ data }: NodeProps) {
-  return (
-    <div style={{ ...CARD_BASE, background: "#fa8c16", borderRadius: 24 }}>
-      <SideHandles />
-      {(data?.label as string) ?? "Условие"}
-    </div>
-  );
-}
-
-function WaitNodeCard({ data }: NodeProps) {
-  return (
-    <div style={{ ...CARD_BASE, background: "#8c8c8c", borderRadius: 999 }}>
-      <SideHandles />
-      {(data?.label as string) ?? "Пауза"}
-    </div>
-  );
-}
-
-function ScreenCheckNodeCard({ data }: NodeProps) {
-  return (
-    <div style={{ ...CARD_BASE, background: "#722ed1" }}>
-      <SideHandles />
-      {(data?.label as string) ?? "Проверка экрана"}
-    </div>
-  );
-}
-
-function SubScenarioNodeCard({ data }: NodeProps) {
-  return (
-    <div style={{ ...CARD_BASE, background: "#13c2c2" }}>
-      <SideHandles />
-      {(data?.label as string) ?? "Связанный сценарий"}
-    </div>
-  );
-}
-
-function LoopBackNodeCard({ data }: NodeProps) {
-  return (
-    <div style={{ ...CARD_BASE, background: "#d4b106", borderRadius: 24 }}>
-      <SideHandles />
-      {(data?.label as string) ?? "Возврат"}
-    </div>
-  );
-}
-
-function GroupNodeCard({ data }: NodeProps) {
-  return (
-    <div
-      style={{
-        ...CARD_BASE,
-        background: "transparent",
-        color: "#595959",
-        border: "1px dashed #bfbfbf",
-      }}
-    >
-      <SideHandles />
-      {(data?.label as string) ?? "Группа"}
-    </div>
-  );
-}
-
-const SCENARIO_NODE_TYPES = {
-  start: StartNodeCircle,
-  end: EndNodeCircle,
-  action: ActionNodeCard,
-  decision: DecisionNodeCard,
-  wait: WaitNodeCard,
-  screen_check: ScreenCheckNodeCard,
-  sub_scenario: SubScenarioNodeCard,
-  loop_back: LoopBackNodeCard,
-  group: GroupNodeCard,
-};
-
-// ──────────────────────────────────────────────────────────────────────
 
 export function GraphEditor(props: Props) {
   return (
@@ -292,45 +181,164 @@ function GraphEditorInner({
   variables,
   allScenarios,
   currentScenarioId,
-  height = 640,
+  workspaceId,
+  height = 580,
 }: Props) {
+  const { t } = useTranslation();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const connectingNodeId = useRef<string | null>(null);
-  const { screenToFlowPosition } = useReactFlow();
+  const normalizedScenarioKeyRef = useRef<string | null>(null);
+  const { screenToFlowPosition, fitView } = useReactFlow();
+  const resolvedTheme = useResolvedTheme();
+  const { token } = theme.useToken();
+  const isDark = resolvedTheme === "dark";
 
-  // ── v2 graph → RF state ────────────────────────────────────────
-  //
-  // The editor owns its own RF state internally. Whenever it
-  // changes, we emit a fresh v2 graph up to the parent so the
-  // parent's dirty-flag knows the scenario has unsaved edits. The
-  // tricky bit is that the parent typically re-renders with a NEW
-  // identity for ``value`` after the emit (its own setState), and
-  // a naive useEffect on ``value`` would re-hydrate the editor
-  // from that echoed value — triggering another emit — triggering
-  // another echo — infinite loop, and the visible nodes flicker.
-  //
-  // We break the loop by JSON-comparing the parent's value against
-  // what we last emitted. If they match, the new value is just our
-  // own echo — skip the re-hydrate. If they differ, it's a real
-  // external change (parent loaded a different scenario, JSON tab
-  // pasted a different graph, etc.) — re-hydrate.
-  const initial = useMemo(() => v2ToRf(value), [value]);
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node>(initial.nodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initial.edges);
+  const {
+    actions: actionVerbOptions,
+    elements: elementOptions,
+    shapes,
+    shapesByCode,
+    shapesByCategory,
+  } = useScenarioDictionaries(workspaceId);
 
-  const lastEmittedJsonRef = useRef<string>(JSON.stringify(value));
+  const categoryOptions = useMemo(
+    () =>
+      CATEGORY_KEYS.map((k) => ({
+        value: k,
+        label: t(`scenarios.graph.categories.${k}`),
+      })),
+    [t],
+  );
+
+  const edgeColor = isDark ? "#bfbfbf" : "#8c8c8c";
+
+  const defaultEdgeOptions = useMemo(
+    () => ({
+      style: { stroke: edgeColor, strokeWidth: 2 },
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: edgeColor,
+        width: 18,
+        height: 18,
+      },
+    }),
+    [edgeColor],
+  );
+
+  const initial = useMemo(
+    () => {
+      const normalized = hasNodeOverlap(value.nodes)
+        ? autoLayoutNodes(value)
+        : value;
+      if (normalized.nodes.length > 0) {
+        normalizedScenarioKeyRef.current = currentScenarioId ?? "__loaded__";
+      }
+      return {
+        normalized,
+        rf: v2ToRf(normalized, shapesByCode, shapesByCategory, t),
+      };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [nodes, setNodes, rawOnNodesChange] = useNodesState<Node>(initial.rf.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initial.rf.edges);
+
+  const onNodesChange = useCallback(
+    (changes: NodeChange<Node>[]) => {
+      const draggedIds = new Set<string>();
+      for (const c of changes) {
+        if (c.type === "position" && c.dragging) {
+          draggedIds.add(c.id);
+        }
+      }
+      if (draggedIds.size > 0) {
+        setNodes((nds) =>
+          nds.map((n) => {
+            if (!draggedIds.has(n.id)) return n;
+            const d = (n.data ?? {}) as Record<string, unknown>;
+            if (!("_rawPosition" in d)) return n;
+            const rest = { ...d };
+            delete rest._rawPosition;
+            return { ...n, data: rest };
+          }),
+        );
+      }
+      rawOnNodesChange(changes);
+    },
+    [rawOnNodesChange, setNodes],
+  );
+
+  const lastEmittedJsonRef = useRef<string>(
+    JSON.stringify(rfToV2(initial.rf.nodes, initial.rf.edges, initial.normalized.version)),
+  );
 
   useEffect(() => {
     const incomingJson = JSON.stringify(value);
     if (incomingJson === lastEmittedJsonRef.current) return;
-    lastEmittedJsonRef.current = incomingJson;
-    const next = v2ToRf(value);
+
+    const scenarioKey = currentScenarioId ?? "__loaded__";
+    const isInitialLoadForScenario =
+      (value.nodes?.length ?? 0) > 0 &&
+      normalizedScenarioKeyRef.current !== scenarioKey;
+
+    let targetGraph = value;
+    if (isInitialLoadForScenario) {
+      normalizedScenarioKeyRef.current = scenarioKey;
+      if (hasNodeOverlap(value.nodes)) {
+        targetGraph = autoLayoutNodes(value);
+      }
+    }
+
+    const next = v2ToRf(targetGraph, shapesByCode, shapesByCategory, t);
+    lastEmittedJsonRef.current = JSON.stringify(
+      rfToV2(next.nodes, next.edges, targetGraph.version),
+    );
     setNodes(next.nodes);
     setEdges(next.edges);
-  }, [value, setNodes, setEdges]);
 
-  // Skip the very first emit (the editor just mounted with the
-  // initial value — no real change yet).
+    if (isInitialLoadForScenario) {
+      requestAnimationFrame(() => {
+        fitView(FIT_VIEW_OPTIONS);
+      });
+    }
+  }, [
+    value,
+    currentScenarioId,
+    shapesByCode,
+    shapesByCategory,
+    setNodes,
+    setEdges,
+    fitView,
+  ]);
+
+  // Apply loaded shape colours/icons to existing nodes once `/api/scenario-shapes` resolves
+  useEffect(() => {
+    if (shapes.length === 0) return;
+    setNodes((nds) =>
+      nds.map((n) => {
+        const d = (n.data ?? {}) as Record<string, unknown>;
+        const cat = (d._category as GraphNodeType) ?? "action";
+        const shapeCode = d._shapeCode as string | undefined;
+        const shape =
+          (shapeCode ? shapesByCode.get(shapeCode) : undefined) ??
+          shapesByCategory.get(cat);
+        if (!shape) return n;
+        if (d._shapeColor === shape.color && d._shapeIcon === (shape.icon ?? undefined)) {
+          return n;
+        }
+        return {
+          ...n,
+          data: {
+            ...d,
+            _shapeColor: shape.color,
+            _shapeIcon: shape.icon ?? undefined,
+          },
+        };
+      }),
+    );
+  }, [shapes, shapesByCode, shapesByCategory, setNodes]);
+
   const isFirstEmitRef = useRef(true);
   useEffect(() => {
     if (isFirstEmitRef.current) {
@@ -339,40 +347,115 @@ function GraphEditorInner({
     }
     const next = rfToV2(nodes, edges, value.version);
     const json = JSON.stringify(next);
-    if (json === lastEmittedJsonRef.current) return; // nothing new
+    if (json === lastEmittedJsonRef.current) return;
     lastEmittedJsonRef.current = json;
     onChange(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges]);
 
-  // ── Selection + drawers ────────────────────────────────────────
+  const styledEdges = useMemo(
+    () =>
+      edges.map((e) => ({
+        ...e,
+        style: {
+          stroke: Boolean((e.data as { loop?: boolean } | undefined)?.loop)
+            ? "#faad14"
+            : edgeColor,
+          strokeWidth: 2,
+          ...(Boolean((e.data as { loop?: boolean } | undefined)?.loop)
+            ? { strokeDasharray: "6 4" }
+            : {}),
+        },
+        labelStyle: {
+          fill: isDark ? "#f0f0f0" : "#262626",
+          fontWeight: 500,
+          fontSize: 12,
+        },
+        labelBgStyle: {
+          fill: isDark ? "#262626" : "#ffffff",
+          fillOpacity: 0.92,
+        },
+        labelBgPadding: [6, 3] as [number, number],
+        labelBgBorderRadius: 4,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: Boolean((e.data as { loop?: boolean } | undefined)?.loop)
+            ? "#faad14"
+            : edgeColor,
+          width: 18,
+          height: 18,
+        },
+      })),
+    [edges, edgeColor, isDark],
+  );
+
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
-  // ── Add a fresh node at the canvas centre ──────────────────────
-  // The vanilla "drag from an existing node" pattern is the main
-  // way to grow the graph, but there has to be something to drag
-  // FROM. New scenarios start empty, so we expose one button that
-  // drops a node at the centre of the visible canvas. Selecting
-  // the new node immediately opens the drawer so the user can
-  // change its type and fill fields.
-  const addNodeAtCenter = useCallback(() => {
-    const rect = wrapperRef.current?.getBoundingClientRect();
-    const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-    const cy = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
-    const position = screenToFlowPosition({ x: cx, y: cy });
+  const addNodeAfterRightmost = useCallback(() => {
     const id = newNodeId("n");
-    const newNode: Node = {
-      id,
-      position,
-      type: DEFAULT_CATEGORY,
-      data: { label: "Новый шаг", _category: DEFAULT_CATEGORY },
-    };
-    setNodes((nds) => nds.concat(newNode));
-    setSelectedNodeId(id);
-  }, [screenToFlowPosition, setNodes]);
+    const defaultShape = shapesByCategory.get(DEFAULT_CATEGORY);
+    setNodes((nds) => {
+      const nonEnd = nds.filter((n) => n.type !== "end" && n.type !== "group");
+      const refNodes =
+        nonEnd.length > 0 ? nonEnd : nds.filter((n) => n.type !== "group");
 
-  // ── Vanilla "Add Node on Edge Drop" handlers ───────────────────
+      let pos = { x: 240, y: 120 };
+      if (refNodes.length > 0) {
+        const maxX = Math.max(...refNodes.map((n) => n.position?.x ?? 0));
+        const avgY = Math.round(
+          refNodes.reduce((sum, n) => sum + (n.position?.y ?? 0), 0) /
+            refNodes.length,
+        );
+        pos = { x: maxX + 340, y: avgY };
+      }
+
+      let guard = 0;
+      while (
+        guard < 12 &&
+        nds.some(
+          (existing) =>
+            existing.type !== "group" &&
+            Math.abs((existing.position?.x ?? 0) - pos.x) < 270 &&
+            Math.abs((existing.position?.y ?? 0) - pos.y) < 150,
+        )
+      ) {
+        pos = { x: pos.x, y: pos.y + 200 };
+        guard++;
+      }
+
+      const newNode: Node = {
+        id,
+        position: pos,
+        type: DEFAULT_CATEGORY,
+        data: {
+          label: t("scenarios.graph.newStep", { defaultValue: "Новый шаг" }),
+          action: defaultShape?.action_code || "tap",
+          _category: DEFAULT_CATEGORY,
+          _shapeColor: defaultShape?.color,
+          _shapeIcon: defaultShape?.icon ?? undefined,
+        },
+      };
+      return nds.concat(newNode);
+    });
+    setSelectedNodeId(id);
+    requestAnimationFrame(() => {
+      fitView({ ...FIT_VIEW_OPTIONS, duration: 220 });
+    });
+  }, [setNodes, shapesByCategory, fitView, t]);
+
+  const handleAutoLayout = useCallback(() => {
+    if (nodes.length === 0) return;
+    const currentV2 = rfToV2(nodes, edges, value.version, true);
+    const laidOut = autoLayoutNodes(currentV2);
+    const nextRf = v2ToRf(laidOut, shapesByCode, shapesByCategory, t);
+    setNodes(nextRf.nodes);
+    setEdges(nextRf.edges);
+    requestAnimationFrame(() => {
+      fitView({ ...FIT_VIEW_OPTIONS, duration: 240 });
+    });
+  }, [nodes, edges, value.version, shapesByCode, shapesByCategory, setNodes, setEdges, fitView, t]);
+
   const onConnect: OnConnect = useCallback(
     (params) => {
       connectingNodeId.current = null;
@@ -392,11 +475,18 @@ function GraphEditorInner({
       const { clientX, clientY } =
         "changedTouches" in event ? event.changedTouches[0] : event;
       const position = screenToFlowPosition({ x: clientX, y: clientY });
+      const defaultShape = shapesByCategory.get(DEFAULT_CATEGORY);
       const newNode: Node = {
         id,
         position,
         type: DEFAULT_CATEGORY,
-        data: { label: "Новый шаг", _category: DEFAULT_CATEGORY },
+        data: {
+          label: t("scenarios.graph.newStep", { defaultValue: "Новый шаг" }),
+          action: defaultShape?.action_code || "tap",
+          _category: DEFAULT_CATEGORY,
+          _shapeColor: defaultShape?.color,
+          _shapeIcon: defaultShape?.icon ?? undefined,
+        },
       };
       setNodes((nds) => nds.concat(newNode));
       if (connectingNodeId.current) {
@@ -405,17 +495,16 @@ function GraphEditorInner({
             id: `e_${connectingNodeId.current}_${id}_${Math.random().toString(36).slice(2, 6)}`,
             source: connectingNodeId.current!,
             target: id,
+            sourceHandle: "b",
+            targetHandle: "t",
           }),
         );
       }
-      // Open the drawer right away so the user can pick a category /
-      // fill in fields without a separate click.
       setSelectedNodeId(id);
     },
-    [screenToFlowPosition, setNodes, setEdges],
+    [screenToFlowPosition, setNodes, setEdges, shapesByCategory, t],
   );
 
-  // ── Edit drawer plumbing ───────────────────────────────────────
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null;
   const selectedEdge = edges.find((e) => e.id === selectedEdgeId) ?? null;
 
@@ -424,20 +513,23 @@ function GraphEditorInner({
     setNodes((nds) =>
       nds.map((n) => {
         if (n.id !== selectedNodeId) return n;
-        const nextData = { ...n.data, ...patch };
-        // If the user switched category in the drawer, also swap
-        // the RF type so the new shape renders immediately. Falling
-        // back to ``undefined`` keeps RF on its default rectangle
-        // for categories we haven't registered a shape for.
+        const nextData: Record<string, unknown> = { ...n.data, ...patch };
         let nextType = n.type;
         if ("_category" in patch) {
-          const cat = String(patch._category);
-          nextType = cat in SCENARIO_NODE_TYPES ? cat : undefined;
+          const cat = String(patch._category) as GraphNodeType;
+          nextType = cat in SCENARIO_NODE_TYPES ? cat : "action";
+          const matchedShape =
+            (typeof nextData._shapeCode === "string"
+              ? shapesByCode.get(nextData._shapeCode)
+              : undefined) ?? shapesByCategory.get(cat);
+          nextData._shapeColor = matchedShape?.color;
+          nextData._shapeIcon = matchedShape?.icon ?? undefined;
         }
         return { ...n, type: nextType, data: nextData };
       }),
     );
   };
+
   const deleteSelectedNode = () => {
     if (!selectedNodeId) return;
     setNodes((nds) => nds.filter((n) => n.id !== selectedNodeId));
@@ -463,6 +555,7 @@ function GraphEditorInner({
       ),
     );
   };
+
   const deleteSelectedEdge = () => {
     if (!selectedEdgeId) return;
     setEdges((eds) => eds.filter((e) => e.id !== selectedEdgeId));
@@ -471,17 +564,34 @@ function GraphEditorInner({
 
   return (
     <>
-      {/* Minimal toolbar — just the "add node" button + a hint
-          reminding the user about drag-from-handle. */}
-      <Space style={{ marginBottom: 8 }}>
-        <Button onClick={addNodeAtCenter}>+ Добавить узел</Button>
+      <Space wrap style={{ marginBottom: 8 }}>
+        <Button size="small" icon={<PlusOutlined />} onClick={addNodeAfterRightmost}>
+          {t("scenarios.graph.addNode")}
+        </Button>
+        <Button
+          size="small"
+          icon={<ApartmentOutlined />}
+          onClick={handleAutoLayout}
+          disabled={nodes.length === 0}
+        >
+          {t("scenarios.graph.autoLayout")}
+        </Button>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          Или потяните мышью от точки на любом узле — там, где
-          отпустите, появится следующий узел.
+          {t("scenarios.graph.dragHint")}
         </Typography.Text>
       </Space>
 
-      <div ref={wrapperRef} style={{ width: "100%", height, position: "relative" }}>
+      <div
+        ref={wrapperRef}
+        style={{
+          width: "100%",
+          height,
+          position: "relative",
+          borderRadius: 10,
+          border: `1px solid ${token.colorBorderSecondary}`,
+          overflow: "hidden",
+        }}
+      >
         {nodes.length === 0 && (
           <div
             style={{
@@ -499,21 +609,23 @@ function GraphEditorInner({
                 pointerEvents: "auto",
                 padding: 24,
                 borderRadius: 12,
-                border: "1px dashed currentColor",
+                border: `1px dashed ${token.colorBorder}`,
+                background: token.colorBgContainer,
                 textAlign: "center",
-                opacity: 0.85,
               }}
             >
-              <div style={{ marginBottom: 12 }}>Холст пуст</div>
-              <Button type="primary" onClick={addNodeAtCenter}>
-                Добавить первый узел
+              <div style={{ marginBottom: 12 }}>{t("scenarios.graph.emptyCanvas")}</div>
+              <Button type="primary" icon={<PlusOutlined />} onClick={addNodeAfterRightmost}>
+                {t("scenarios.graph.addFirstNode")}
               </Button>
             </div>
           </div>
         )}
         <ReactFlow
           nodes={nodes}
-          edges={edges}
+          edges={styledEdges}
+          defaultEdgeOptions={defaultEdgeOptions}
+          colorMode={resolvedTheme}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
@@ -528,31 +640,95 @@ function GraphEditorInner({
             setSelectedNodeId(null);
           }}
           fitView
-          fitViewOptions={{ padding: 2 }}
+          fitViewOptions={FIT_VIEW_OPTIONS}
+          proOptions={{ hideAttribution: true }}
           nodeOrigin={[0.5, 0]}
           nodeTypes={SCENARIO_NODE_TYPES}
-          // Bisect step 5: any handle can initiate a connection,
-          // not just source handles. Lets the user grab the top
-          // handle of a card and drag a connection upward without
-          // RF refusing the gesture because top is typed
-          // ``target``. The vanilla "Add Node on Edge Drop" pattern
-          // continues to work because connectionState.isValid
-          // still reflects whether the drop landed on a compatible
-          // node.
           connectionMode={ConnectionMode.Loose}
         >
           <Background />
           <Controls />
-          {nodes.length > 0 && <MiniMap pannable zoomable />}
+          {nodes.length > 0 && (
+            <MiniMap
+              pannable
+              zoomable
+              position="bottom-right"
+              nodeStrokeWidth={3}
+              nodeBorderRadius={5}
+              style={{
+                width: 150,
+                height: 100,
+                margin: 10,
+                backgroundColor: isDark ? "#181c24" : "#eef2f8",
+                border: `1px solid ${isDark ? "#363d4d" : "#b8c4d4"}`,
+                borderRadius: 8,
+                boxShadow: isDark
+                  ? "0 2px 8px rgba(0, 0, 0, 0.45)"
+                  : "0 2px 8px rgba(15, 23, 42, 0.12)",
+                ["--xy-minimap-background-color" as string]: isDark
+                  ? "#181c24"
+                  : "#eef2f8",
+              }}
+              maskColor={
+                isDark ? "rgba(0, 0, 0, 0.55)" : "rgba(15, 23, 42, 0.16)"
+              }
+              maskStrokeColor={
+                isDark ? "rgba(255, 255, 255, 0.28)" : "rgba(15, 23, 42, 0.28)"
+              }
+              maskStrokeWidth={1}
+              nodeColor={(n) => {
+                const cat =
+                  (n.data as { _category?: string } | undefined)?._category ??
+                  n.type;
+                if (cat === "start") return isDark ? "#73d13d" : "#237804";
+                if (cat === "end") return isDark ? "#ff7875" : "#cf1322";
+                if (cat === "goal") return token.colorPrimary;
+                if (cat === "decision") return isDark ? "#ffc53d" : "#d48806";
+                return isDark ? "#4096ff" : "#1677ff";
+              }}
+              nodeStrokeColor={(n) => {
+                const cat =
+                  (n.data as { _category?: string } | undefined)?._category ??
+                  n.type;
+                if (cat === "start") return isDark ? "#d9f7be" : "#135200";
+                if (cat === "end") return isDark ? "#ffccc7" : "#820014";
+                if (cat === "goal") return token.colorPrimaryActive;
+                if (cat === "decision") return isDark ? "#fff1b8" : "#613400";
+                return isDark ? "#bae0ff" : "#002c8c";
+              }}
+            />
+          )}
         </ReactFlow>
       </div>
 
       <Drawer
         open={selectedNode !== null}
         onClose={() => setSelectedNodeId(null)}
-        title={selectedNode ? "Узел сценария" : ""}
-        width={420}
+        title={selectedNode ? t("scenarios.graph.nodeDrawerTitle") : ""}
+        size="min(440px, 100vw)"
+        styles={{
+          wrapper: { maxWidth: "100vw" },
+          body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
+        }}
         destroyOnHidden
+        footer={
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <Popconfirm
+              title={t("scenarios.graph.deleteNodeConfirm")}
+              onConfirm={deleteSelectedNode}
+              okText={t("common.delete")}
+              cancelText={t("common.cancel")}
+              okButtonProps={{ danger: true }}
+            >
+              <Button danger icon={<DeleteOutlined />}>
+                {t("scenarios.graph.deleteNode")}
+              </Button>
+            </Popconfirm>
+            <Button type="default" onClick={() => setSelectedNodeId(null)}>
+              {t("common.close")}
+            </Button>
+          </div>
+        }
       >
         {selectedNode && (
           <NodeForm
@@ -560,8 +736,11 @@ function GraphEditorInner({
             variables={variables}
             allScenarios={allScenarios}
             currentScenarioId={currentScenarioId}
+            actionVerbOptions={actionVerbOptions}
+            elementOptions={elementOptions}
+            shapes={shapes}
+            categoryOptions={categoryOptions}
             onChange={updateSelectedNodeData}
-            onDelete={deleteSelectedNode}
           />
         )}
       </Drawer>
@@ -569,15 +748,36 @@ function GraphEditorInner({
       <Drawer
         open={selectedEdge !== null}
         onClose={() => setSelectedEdgeId(null)}
-        title="Стрелка (переход)"
-        width={420}
+        title={t("scenarios.graph.edgeDrawerTitle")}
+        size="min(420px, 100vw)"
+        styles={{
+          wrapper: { maxWidth: "100vw" },
+          body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
+        }}
         destroyOnHidden
+        footer={
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <Popconfirm
+              title={t("scenarios.graph.deleteEdgeConfirm")}
+              onConfirm={deleteSelectedEdge}
+              okText={t("common.delete")}
+              cancelText={t("common.cancel")}
+              okButtonProps={{ danger: true }}
+            >
+              <Button danger icon={<DeleteOutlined />}>
+                {t("scenarios.graph.deleteEdge")}
+              </Button>
+            </Popconfirm>
+            <Button type="default" onClick={() => setSelectedEdgeId(null)}>
+              {t("common.close")}
+            </Button>
+          </div>
+        }
       >
         {selectedEdge && (
           <EdgeForm
             edge={selectedEdge}
             onChange={updateSelectedEdgeData}
-            onDelete={deleteSelectedEdge}
           />
         )}
       </Drawer>
@@ -590,34 +790,109 @@ function GraphEditorInner({
 
 function NodeForm({
   node,
-  variables,
+  variables = [],
   allScenarios,
   currentScenarioId,
+  actionVerbOptions,
+  elementOptions,
+  shapes,
+  categoryOptions,
   onChange,
-  onDelete,
 }: {
   node: Node;
   variables?: { key: string; value?: string }[];
   allScenarios?: { id: string; title: string }[];
   currentScenarioId?: string;
+  actionVerbOptions: DictItem[];
+  elementOptions: DictItem[];
+  shapes: ScenarioShapeRead[];
+  categoryOptions: { value: GraphNodeType; label: string }[];
   onChange: (patch: Record<string, unknown>) => void;
-  onDelete: () => void;
 }) {
-  // ``data._category`` carries the semantic type; the rest of ``data``
-  // is the per-type payload (action, element_label, value, etc.)
+  const { t } = useTranslation();
   const d = (node.data ?? {}) as Record<string, unknown>;
   const category = (d._category as GraphNodeType) ?? "action";
 
+  const customShapes = useMemo(
+    () => shapes.filter((s) => !s.is_builtin),
+    [shapes],
+  );
+
+  const selectedCustomShape = useMemo(
+    () =>
+      typeof d._shapeCode === "string"
+        ? shapes.find((s) => s.code === d._shapeCode) ?? null
+        : null,
+    [d._shapeCode, shapes],
+  );
+
+  const swipeOptions = useMemo(
+    () => [
+      { value: "up", label: t("scenarios.constructor.swipeDirections.up") },
+      { value: "down", label: t("scenarios.constructor.swipeDirections.down") },
+      { value: "left", label: t("scenarios.constructor.swipeDirections.left") },
+      { value: "right", label: t("scenarios.constructor.swipeDirections.right") },
+    ],
+    [t],
+  );
+
+  const filteredElementOptions = useMemo(() => {
+    const q = String((d.element_label as string) ?? "")
+      .trim()
+      .toLowerCase();
+    if (!q) return elementOptions;
+    return elementOptions.filter((opt) =>
+      opt.label.toLowerCase().includes(q),
+    );
+  }, [d.element_label, elementOptions]);
+
   return (
     <Form layout="vertical">
-      <Form.Item label="Тип узла">
+      <Form.Item label={t("scenarios.graph.nodeType")}>
         <Select
           value={category}
-          options={CATEGORY_OPTIONS}
-          onChange={(v) => onChange({ _category: v })}
+          options={categoryOptions}
+          onChange={(v) => onChange({ _category: v, _shapeCode: undefined })}
         />
       </Form.Item>
-      <Form.Item label="Подпись (видна на холсте)">
+
+      {customShapes.length > 0 && (
+        <Form.Item
+          label={t("scenarios.graph.shapeTemplate")}
+          extra={t("scenarios.graph.shapeTemplateExtra")}
+        >
+          <Select
+            allowClear
+            placeholder={t("scenarios.graph.standardShape")}
+            value={(d._shapeCode as string) ?? undefined}
+            options={customShapes.map((s) => ({
+              value: s.code,
+              label: `${s.name} (${categoryOptions.find((c) => c.value === s.category)?.label ?? s.category})`,
+            }))}
+            onChange={(code) => {
+              if (!code) {
+                onChange({ _shapeCode: undefined });
+                return;
+              }
+              const sh = shapes.find((s) => s.code === code);
+              if (!sh) return;
+              onChange({
+                _shapeCode: sh.code,
+                _category: sh.category,
+                _shapeColor: sh.color,
+                _shapeIcon: sh.icon ?? undefined,
+                ...(sh.action_code ? { action: sh.action_code } : {}),
+                label:
+                  d.label && d.label !== "Новый шаг" && d.label !== "New step"
+                    ? d.label
+                    : sh.name,
+              });
+            }}
+          />
+        </Form.Item>
+      )}
+
+      <Form.Item label={t("scenarios.graph.canvasLabel")}>
         <Input
           value={(d.label as string) ?? ""}
           onChange={(e) => onChange({ label: e.target.value })}
@@ -626,35 +901,59 @@ function NodeForm({
 
       {category === "action" && (
         <>
-          <Form.Item label="Действие">
+          <Form.Item label={t("scenarios.graph.actionLabel")}>
             <Select
               value={(d.action as string) ?? "tap"}
-              options={ACTION_VERBS}
+              options={actionVerbOptions}
               onChange={(v) => onChange({ action: v })}
             />
           </Form.Item>
-          <Form.Item label="Элемент">
-            <Input
-              value={(d.element_label as string) ?? ""}
-              onChange={(e) => onChange({ element_label: e.target.value })}
-              placeholder="Кнопка, поле, переключатель…"
-            />
+          <Form.Item label={t("scenarios.graph.elementLabel")}>
+            {elementOptions.length > 0 ? (
+              <AutoComplete
+                value={(d.element_label as string) ?? ""}
+                options={filteredElementOptions}
+                onChange={(v) => onChange({ element_label: v })}
+              >
+                <Input placeholder={t("scenarios.graph.elementPlaceholder")} />
+              </AutoComplete>
+            ) : (
+              <Input
+                value={(d.element_label as string) ?? ""}
+                onChange={(e) => onChange({ element_label: e.target.value })}
+                placeholder={t("scenarios.graph.elementPlaceholder")}
+              />
+            )}
           </Form.Item>
-          <Form.Item label="Значение">
-            <Input
-              value={(d.value as string) ?? ""}
-              onChange={(e) => onChange({ value: e.target.value })}
-              placeholder="Текст или {{test_data.key}}"
-            />
+          <Form.Item label={t("scenarios.graph.valueLabel")}>
+            {d.action === "swipe" ? (
+              <Select
+                allowClear
+                placeholder={t("scenarios.graph.selectDirection")}
+                value={(d.value as string) || undefined}
+                onChange={(v) => onChange({ value: v ?? "" })}
+                options={swipeOptions}
+              />
+            ) : (
+              <VarAutocompleteInput
+                variables={variables}
+                value={(d.value as string) ?? ""}
+                onChange={(v) => onChange({ value: v })}
+                placeholder={t("scenarios.graph.valuePlaceholder")}
+              />
+            )}
           </Form.Item>
-          <Form.Item label="Ожидаемый результат">
+          <Form.Item
+            label={t("scenarios.graph.expectedResultLabel")}
+            tooltip={t("scenarios.graph.expectedResultTooltip")}
+          >
             <Input.TextArea
               rows={2}
               value={(d.expected_result as string) ?? ""}
               onChange={(e) => onChange({ expected_result: e.target.value })}
             />
           </Form.Item>
-          <Form.Item label="Описание экрана">
+          <Form.Item label={t("scenarios.graph.screenDescLabel")}>
             <Input.TextArea
               rows={2}
               value={(d.screen_description as string) ?? ""}
@@ -665,7 +964,7 @@ function NodeForm({
       )}
 
       {category === "wait" && (
-        <Form.Item label="Длительность (мс)">
+        <Form.Item label={t("scenarios.graph.durationMsLabel")}>
           <InputNumber
             min={100}
             max={60_000}
@@ -677,7 +976,7 @@ function NodeForm({
       )}
 
       {category === "screen_check" && (
-        <Form.Item label="Описание экрана">
+        <Form.Item label={t("scenarios.graph.screenDescLabel")}>
           <Input.TextArea
             rows={3}
             value={(d.screen_description as string) ?? ""}
@@ -686,32 +985,31 @@ function NodeForm({
         </Form.Item>
       )}
 
-      {/* PER-110: high-level goal — three free-form fields. */}
       {category === "goal" && (
         <>
           <Form.Item
-            label="Что должен сделать агент"
-            tooltip="Опишите цель шага на естественном языке. Например: «Авторизуйся email/password из тестовых данных», «Сделай перевод 100 ₽ на счёт X», «Проверь, что баланс уменьшился на сумму перевода»."
+            label={t("scenarios.graph.goalDescLabel")}
+            tooltip={t("scenarios.graph.goalDescTooltip")}
           >
             <Input.TextArea
               rows={4}
               value={(d.description as string) ?? ""}
               onChange={(e) => onChange({ description: e.target.value })}
-              placeholder="Авторизуйся с {{test_data.email}} и {{test_data.password}}"
+              placeholder={t("scenarios.graph.goalDescPlaceholder")}
             />
           </Form.Item>
           <Form.Item
-            label="Признак достижения цели (опционально)"
-            tooltip="Описание экрана/состояния, которое подтверждает успех. Если задано, агент сверит финальный экран с этим описанием через LLM."
+            label={t("scenarios.graph.goalOutcomeLabel")}
+            tooltip={t("scenarios.graph.goalOutcomeTooltip")}
           >
             <Input.TextArea
               rows={2}
               value={(d.expected_outcome as string) ?? ""}
               onChange={(e) => onChange({ expected_outcome: e.target.value })}
-              placeholder="Открылся главный экран с балансом и кнопкой «Перевод»"
+              placeholder={t("scenarios.graph.goalOutcomePlaceholder")}
             />
           </Form.Item>
-          <Form.Item label="Лимит шагов">
+          <Form.Item label={t("scenarios.graph.maxStepsLabel")}>
             <InputNumber
               min={1}
               max={50}
@@ -724,7 +1022,7 @@ function NodeForm({
       )}
 
       {category === "loop_back" && (
-        <Form.Item label="Максимум итераций">
+        <Form.Item label={t("scenarios.graph.maxIterationsLabel")}>
           <InputNumber
             min={1}
             max={1000}
@@ -736,15 +1034,14 @@ function NodeForm({
       )}
 
       {category === "sub_scenario" && (
-        <Form.Item label="Сценарий">
+        <Form.Item label={t("scenarios.graph.linkedScenarioLabel")}>
           <Select
-            showSearch
             allowClear
             value={(d.linked_scenario_id as string) ?? null}
             options={(allScenarios ?? [])
               .filter((s) => s.id !== currentScenarioId)
               .map((s) => ({ value: s.id, label: s.title }))}
-            optionFilterProp="label"
+            showSearch={{ optionFilterProp: "label" }}
             onChange={(v) =>
               onChange({
                 linked_scenario_id: v ?? undefined,
@@ -756,19 +1053,61 @@ function NodeForm({
         </Form.Item>
       )}
 
-      {variables && variables.length > 0 && (
+      {selectedCustomShape &&
+        (selectedCustomShape.attributes ?? [])
+          .filter(
+            (attr) =>
+              ![
+                "action",
+                "element_label",
+                "value",
+                "expected_result",
+                "screen_description",
+                "description",
+                "expected_outcome",
+                "max_steps",
+                "ms",
+                "max_iterations",
+                "linked_scenario_id",
+                "label",
+              ].includes(attr.key),
+          )
+          .map((attr) => (
+            <Form.Item key={attr.key} label={attr.label}>
+              {attr.type === "number" ? (
+                <InputNumber
+                  style={{ width: "100%" }}
+                  value={(d[attr.key] as number) ?? (attr.default as number) ?? undefined}
+                  onChange={(v) => onChange({ [attr.key]: v ?? undefined })}
+                />
+              ) : attr.type === "boolean" ? (
+                <Switch
+                  checked={Boolean(d[attr.key] ?? attr.default)}
+                  onChange={(checked) => onChange({ [attr.key]: checked })}
+                />
+              ) : attr.multiline ? (
+                <Input.TextArea
+                  rows={2}
+                  value={(d[attr.key] as string) ?? (attr.default as string) ?? ""}
+                  onChange={(e) => onChange({ [attr.key]: e.target.value })}
+                />
+              ) : (
+                <VarAutocompleteInput
+                  variables={variables}
+                  value={(d[attr.key] as string) ?? (attr.default as string) ?? ""}
+                  onChange={(v) => onChange({ [attr.key]: v })}
+                />
+              )}
+            </Form.Item>
+          ))}
+
+      {variables.length > 0 && (
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          Переменные:{" "}
+          {t("scenarios.graph.variablesPrefix")}{" "}
           {variables.slice(0, 6).map((v) => `{{${v.key}}}`).join(", ")}
           {variables.length > 6 ? ", …" : ""}
         </Typography.Text>
       )}
-
-      <Form.Item style={{ marginTop: 24 }}>
-        <Button danger onClick={onDelete}>
-          Удалить узел
-        </Button>
-      </Form.Item>
     </Form>
   );
 }
@@ -779,18 +1118,18 @@ function NodeForm({
 function EdgeForm({
   edge,
   onChange,
-  onDelete,
 }: {
   edge: Edge;
   onChange: (patch: Record<string, unknown>) => void;
-  onDelete: () => void;
 }) {
+  const { t } = useTranslation();
   const d = (edge.data ?? {}) as Record<string, unknown>;
+
   return (
     <Form layout="vertical">
       <Form.Item
-        label="Условие"
-        extra="Опционально. Если задано, агент пойдёт по этой стрелке только когда выражение истинно."
+        label={t("scenarios.graph.conditionLabel")}
+        extra={t("scenarios.graph.conditionExtra")}
       >
         <Input.TextArea
           rows={2}
@@ -800,7 +1139,7 @@ function EdgeForm({
           style={{ fontFamily: "monospace" }}
         />
       </Form.Item>
-      <Form.Item label="Подпись">
+      <Form.Item label={t("scenarios.graph.edgeLabel")}>
         <Input
           value={
             (typeof edge.label === "string" ? edge.label : (d.label as string)) ?? ""
@@ -808,29 +1147,26 @@ function EdgeForm({
           onChange={(e) => onChange({ label: e.target.value })}
         />
       </Form.Item>
-      <Form.Item label="Это обратное ребро (цикл)">
-        <Space>
+      <Form.Item label={t("scenarios.graph.isLoopEdge")}>
+        <Space wrap>
           <Switch
             checked={Boolean(d.loop)}
             onChange={(checked) => onChange({ loop: checked })}
           />
           {Boolean(d.loop) && (
-            <InputNumber
-              min={1}
-              max={1000}
-              placeholder="максимум итераций"
-              value={(d.max_iterations as number) ?? undefined}
-              onChange={(v) => onChange({ max_iterations: v ?? undefined })}
-              addonAfter="итераций"
-              style={{ width: 180 }}
-            />
+            <Space.Compact>
+              <InputNumber
+                min={1}
+                max={1000}
+                placeholder={t("scenarios.graph.maxPlaceholder")}
+                value={(d.max_iterations as number) ?? undefined}
+                onChange={(v) => onChange({ max_iterations: v ?? undefined })}
+                style={{ width: 110 }}
+              />
+              <Space.Addon>{t("scenarios.graph.iterationsAddon")}</Space.Addon>
+            </Space.Compact>
           )}
         </Space>
-      </Form.Item>
-      <Form.Item>
-        <Button danger onClick={onDelete}>
-          Удалить стрелку
-        </Button>
       </Form.Item>
     </Form>
   );
@@ -839,72 +1175,254 @@ function EdgeForm({
 // ──────────────────────────────────────────────────────────────────────
 // v2 ↔ RF conversion
 
-function v2ToRf(graph: ScenarioGraphV2): { nodes: Node[]; edges: Edge[] } {
-  const nodes: Node[] = (graph.nodes ?? []).map((n) => {
-    const base: Node = {
-      id: n.id,
-      position: n.position ?? { x: 0, y: 0 },
+const FALLBACK_RU_LABELS: Record<GraphNodeType, string> = {
+  start: "Начало",
+  end: "Конец",
+  action: "Действие",
+  goal: "Цель",
+  decision: "Условие",
+  wait: "Пауза",
+  screen_check: "Проверка экрана",
+  sub_scenario: "Связанный сценарий",
+  loop_back: "Возврат",
+  group: "Группа",
+};
+
+function normalizeHandleId(h: string | undefined, fallback: string): string {
+  if (!h) return fallback;
+  if (h === "true") return "r";
+  if (h === "false") return "l";
+  if (h === "t" || h === "r" || h === "b" || h === "l") return h;
+  return fallback;
+}
+
+const TERM_VISUAL_W = 110;
+const TERM_VISUAL_H = 92;
+const CARD_VISUAL_W = 300;
+const CARD_VISUAL_H = 152;
+const TERM_CLEARANCE = 26;
+
+function boxesOverlap(
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+  pad = 12,
+): boolean {
+  // ReactFlow uses nodeOrigin=[0.5, 0] (x is horizontal center, y is top)
+  const aLeft = ax - aw / 2 - pad;
+  const aRight = ax + aw / 2 + pad;
+  const aTop = ay - pad;
+  const aBottom = ay + ah + pad;
+
+  const bLeft = bx - bw / 2;
+  const bRight = bx + bw / 2;
+  const bTop = by;
+  const bBottom = by + bh;
+
+  return aLeft < bRight && aRight > bLeft && aTop < bBottom && aBottom > bTop;
+}
+
+/**
+ * Display-only clearance nudge for `start` / `end` nodes in `v2ToRf`:
+ * if a terminal node's visual bounding box overlaps an adjacent card, nudge ONLY
+ * its rendered RF position while preserving `_rawPosition` so `rfToV2` never
+ * mutates `value` or triggers `onChange` / `isDirty` on load!
+ */
+function nudgeTerminalVisualOverlaps(
+  rfNodes: Node[],
+  rawEdges: GraphEdge[] | undefined,
+): Node[] {
+  const exec = rfNodes.filter((n) => n.type !== "group");
+  if (exec.length <= 1) return rfNodes;
+
+  const xs = exec.map((n) => n.position.x);
+  const ys = exec.map((n) => n.position.y);
+  const spanX = Math.max(...xs) - Math.min(...xs);
+  const spanY = Math.max(...ys) - Math.min(...ys);
+  const mostlyHorizontal = spanX > spanY * 1.25;
+
+  const cards = exec.filter((n) => n.type !== "start" && n.type !== "end");
+  if (cards.length === 0) return rfNodes;
+
+  return rfNodes.map((n) => {
+    if (n.type !== "start" && n.type !== "end") return n;
+    const orig = n.position;
+    const overlapping = cards.filter((c) =>
+      boxesOverlap(
+        orig.x,
+        orig.y,
+        TERM_VISUAL_W,
+        TERM_VISUAL_H,
+        c.position.x,
+        c.position.y,
+        CARD_VISUAL_W,
+        CARD_VISUAL_H,
+      ),
+    );
+    if (overlapping.length === 0) return n;
+
+    // Check connected neighbor direction if available
+    const neighborIds = new Set<string>();
+    for (const e of rawEdges ?? []) {
+      if (n.type === "start" && e.source === n.id) neighborIds.add(e.target);
+      if (n.type === "end" && e.target === n.id) neighborIds.add(e.source);
+    }
+    const neighbor =
+      cards.find((c) => neighborIds.has(c.id)) ?? overlapping[0]!;
+    const dx = neighbor.position.x - orig.x;
+    const dy = neighbor.position.y - orig.y;
+    const useHorizontal =
+      mostlyHorizontal || (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 40);
+
+    let nextX = orig.x;
+    let nextY = orig.y;
+
+    if (useHorizontal) {
+      if (n.type === "start") {
+        const minLeft = Math.min(
+          ...overlapping.map((c) => c.position.x - CARD_VISUAL_W / 2),
+        );
+        nextX = Math.round(minLeft - TERM_VISUAL_W / 2 - TERM_CLEARANCE);
+      } else {
+        const maxRight = Math.max(
+          ...overlapping.map((c) => c.position.x + CARD_VISUAL_W / 2),
+        );
+        nextX = Math.round(maxRight + TERM_VISUAL_W / 2 + TERM_CLEARANCE);
+      }
+    } else {
+      if (n.type === "start") {
+        const minTop = Math.min(...overlapping.map((c) => c.position.y));
+        nextY = Math.round(minTop - TERM_VISUAL_H - TERM_CLEARANCE);
+      } else {
+        const maxBottom = Math.max(
+          ...overlapping.map((c) => c.position.y + CARD_VISUAL_H),
+        );
+        nextY = Math.round(maxBottom + TERM_CLEARANCE);
+      }
+    }
+
+    if (nextX === orig.x && nextY === orig.y) return n;
+    return {
+      ...n,
+      position: { x: nextX, y: nextY },
       data: {
         ...(n.data ?? {}),
-        _category: n.type,
-        label:
-          (n.data as { element_label?: string; label?: string } | undefined)
-            ?.label ??
-          (n.data as { element_label?: string } | undefined)?.element_label ??
-          labelForCategory(n.type),
+        _rawPosition: { x: orig.x, y: orig.y },
       },
     };
-    // Activate the custom shape only for categories that have a
-    // matching React Flow node type registered. Every other category
-    // still renders as RF's default rectangle — same baseline that
-    // was confirmed working in /rf-test.
-    if (n.type in SCENARIO_NODE_TYPES) {
-      base.type = n.type;
-    }
-    return base;
   });
+}
+
+function v2ToRf(
+  graph: ScenarioGraphV2,
+  shapesByCode?: Map<string, ScenarioShapeRead>,
+  shapesByCategory?: Map<string, ScenarioShapeRead>,
+  t: TFunction = i18n.t.bind(i18n),
+): { nodes: Node[]; edges: Edge[] } {
+  const baseNodes: Node[] = (graph.nodes ?? []).map((n) => {
+    const rawData = (n.data ?? {}) as Record<string, unknown>;
+    const shapeCode = rawData._shapeCode as string | undefined;
+    const shape =
+      (shapeCode ? shapesByCode?.get(shapeCode) : undefined) ??
+      shapesByCategory?.get(n.type);
+    const nodeType: GraphNodeType =
+      n.type in SCENARIO_NODE_TYPES ? n.type : "action";
+
+    return {
+      id: n.id,
+      type: nodeType,
+      position: n.position ?? { x: 0, y: 0 },
+      data: {
+        ...rawData,
+        _category: n.type,
+        _shapeColor: shape?.color,
+        _shapeIcon: shape?.icon ?? undefined,
+        label:
+          (rawData.label as string | undefined) ??
+          (rawData.element_label as string | undefined) ??
+          (rawData.description as string | undefined) ??
+          labelForCategory(n.type, t),
+      },
+    };
+  });
+
+  const nodes = nudgeTerminalVisualOverlaps(baseNodes, graph.edges);
+
+  const posById = new Map(nodes.map((n) => [n.id, n.position]));
+
   const edges: Edge[] = (graph.edges ?? []).map((e) => {
     const d = e.data ?? {};
-    // Per-edge handle IDs are stored in data with an underscore
-    // prefix (same convention as node category). For legacy edges
-    // that pre-date side handles we default to bottom→top, the
-    // single source/target the editor used to render — keeps old
-    // scenarios looking the way they always did.
-    const sourceHandle =
-      (d._sourceHandle as string | undefined) ?? "b";
-    const targetHandle =
-      (d._targetHandle as string | undefined) ?? "t";
+    const srcPos = posById.get(e.source);
+    const tgtPos = posById.get(e.target);
+    let defaultSrc = "b";
+    let defaultTgt = "t";
+    if (srcPos && tgtPos) {
+      const dx = tgtPos.x - srcPos.x;
+      const dy = tgtPos.y - srcPos.y;
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 120) {
+        defaultSrc = dx >= 0 ? "r" : "l";
+        defaultTgt = dx >= 0 ? "l" : "r";
+      }
+    }
+    const sourceHandle = normalizeHandleId(
+      d._sourceHandle as string | undefined,
+      defaultSrc,
+    );
+    const targetHandle = normalizeHandleId(
+      d._targetHandle as string | undefined,
+      defaultTgt,
+    );
     return {
       id: e.id,
       source: e.source,
       target: e.target,
       sourceHandle,
       targetHandle,
-      label: (d.label as string | undefined) ?? undefined,
+      label:
+        (d.label as string | undefined) ||
+        (d.condition ? String(d.condition) : undefined),
       data: d,
     };
   });
+
   return { nodes, edges };
 }
 
-function rfToV2(nodes: Node[], edges: Edge[], version: 2): ScenarioGraphV2 {
+function rfToV2(
+  nodes: Node[],
+  edges: Edge[],
+  version: 2,
+  useDisplayPositions = false,
+): ScenarioGraphV2 {
   return {
     version,
     nodes: nodes.map<GraphNode>((n) => {
       const d = (n.data ?? {}) as Record<string, unknown>;
       const category = (d._category as GraphNodeType) ?? "action";
-      // Strip the internal ``_category`` and ``label`` fields out of
-      // the stored data so they don't pile up alongside the real
-      // semantic fields.
+      const rawPos = !useDisplayPositions
+        ? (d._rawPosition as GraphPosition | undefined)
+        : undefined;
       const cleanData: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(d)) {
-        if (k === "_category") continue;
+        if (
+          k === "_category" ||
+          k === "_shapeColor" ||
+          k === "_shapeIcon" ||
+          k === "_rawPosition"
+        ) {
+          continue;
+        }
         cleanData[k] = v;
       }
       return {
         id: n.id,
         type: category,
-        position: n.position ?? { x: 0, y: 0 },
+        position: rawPos ?? n.position ?? { x: 0, y: 0 },
         data: cleanData,
       };
     }),
@@ -917,9 +1435,6 @@ function rfToV2(nodes: Node[], edges: Edge[], version: 2): ScenarioGraphV2 {
         label:
           (e.data?.label as string | undefined) ??
           (typeof e.label === "string" ? e.label : undefined),
-        // Persist which side of the node the user dragged from so
-        // re-hydrating the graph (or reloading from the server)
-        // doesn't snap edges back to bottom→top.
         _sourceHandle: e.sourceHandle ?? undefined,
         _targetHandle: e.targetHandle ?? undefined,
       },
@@ -927,15 +1442,11 @@ function rfToV2(nodes: Node[], edges: Edge[], version: 2): ScenarioGraphV2 {
   };
 }
 
-function labelForCategory(c: GraphNodeType): string {
-  return (
-    CATEGORY_OPTIONS.find((o) => o.value === c)?.label ?? c
-  );
+function labelForCategory(
+  c: GraphNodeType,
+  t: TFunction = i18n.t.bind(i18n),
+): string {
+  return t(`scenarios.graph.categories.${c}`, {
+    defaultValue: FALLBACK_RU_LABELS[c] ?? c,
+  });
 }
-
-// Used by the parent to know we still need this import despite not
-// rendering the API client directly here yet — keeps tree-shaking
-// happy and lets the dictionary integration come back later without
-// import churn.
-void listScenarioShapes;
-void useQuery;

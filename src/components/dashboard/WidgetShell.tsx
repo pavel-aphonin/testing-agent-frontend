@@ -17,6 +17,7 @@ import {
   Typography,
 } from "antd";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { getWidgetData } from "@/api/dashboards";
@@ -24,63 +25,52 @@ import { WidgetHelp } from "@/components/dashboard/WidgetHelp";
 import { WidgetRenderer } from "@/components/dashboard/WidgetRenderer";
 import type { DashboardWidgetRead, WidgetDataResponse } from "@/types";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
 
-/**
- * Frame + chrome around a widget on the dashboard grid:
- *   - Title bar with settings / help / delete / refresh / export controls
- *   - Loads data via react-query keyed by widget id
- *   - Respects ``chart_options._refresh_seconds`` for per-widget auto-refresh
- *   - Respects ``chart_options._drilldown_url`` — clicking the body navigates
- *   - Delegates drawing to WidgetRenderer
- *
- * The grid (react-grid-layout) provides position/resize/drag. We add
- * ``cancel="[data-no-drag]"`` selectors to the grid so clicks on
- * controls don't start dragging the widget.
- */
 interface Props {
   widget: DashboardWidgetRead;
   canEdit: boolean;
+  deleting?: boolean;
   onEdit: () => void;
   onDelete: () => Promise<void> | void;
 }
 
-// Widget types that don't render an ApexCharts chart and therefore
-// can't produce a PNG/SVG via ``ApexCharts.exec(id, "dataURI")``.
-// Keep in sync with the renderer dispatch in WidgetRenderer.tsx.
 const APEX_EXPORT_BLACKLIST = new Set<string>([
-  "stat", "progress", "table", "custom",
+  "stat",
+  "progress",
+  "table",
+  "custom",
 ]);
 
-export function WidgetShell({ widget, canEdit, onEdit, onDelete }: Props) {
+export function WidgetShell({ widget, canEdit, deleting = false, onEdit, onDelete }: Props) {
+  const { t } = useTranslation();
   const { token } = antdTheme.useToken();
+  const tagColorProps = useTagColorProps();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const nav = useNavigate();
 
-  // Extract our own underscore-prefixed extensions from chart_options.
   const opts = (widget.chart_options ?? {}) as {
     _refresh_seconds?: number;
     _drilldown_url?: string;
   };
-  const refreshInterval = opts._refresh_seconds && opts._refresh_seconds >= 10
-    ? opts._refresh_seconds * 1000
-    : undefined;
+  const refreshInterval =
+    opts._refresh_seconds && opts._refresh_seconds >= 10
+      ? opts._refresh_seconds * 1000
+      : undefined;
   const drilldownUrl = opts._drilldown_url?.trim() || undefined;
 
   const dataQ = useQuery({
     queryKey: ["widget-data", widget.id, widget.datasource_code, widget.datasource_params],
     queryFn: () => getWidgetData(widget.id),
     staleTime: 60_000,
-    // Only refetch in the background when the user has opted in. The
-    // backend can be sluggish on heavy aggregates; default stays manual.
     refetchInterval: refreshInterval,
     refetchIntervalInBackground: false,
   });
 
   const onDrilldown = () => {
     if (!drilldownUrl) return;
-    // Expand {category}/{series}/{value} placeholders with the first
-    // data point. This gives a sensible "click the widget to dive in"
-    // flow without needing per-type click handlers everywhere.
     const d = dataQ.data;
     let url = drilldownUrl;
     const cat = d?.categories?.[0] ?? "";
@@ -97,42 +87,34 @@ export function WidgetShell({ widget, canEdit, onEdit, onDelete }: Props) {
     }
   };
 
-  // Memoize export handlers — they touch dataQ.data which changes on refresh.
   const exportMenu = useMemo(() => {
     const safeName = (widget.title || "widget").replace(/[^\w\-Ѐ-ӿ]+/g, "_");
+    const catHeader = t("dashboard.shell.csvCategoryCol");
     const handleData = (fmt: "csv" | "json") => () => {
       const d = dataQ.data;
       if (!d) return;
       try {
-        const blob = fmt === "csv" ? toCsvBlob(d) : toJsonBlob(d);
+        const blob = fmt === "csv" ? toCsvBlob(d, catHeader) : toJsonBlob(d);
         downloadBlob(blob, `${safeName}.${fmt}`);
       } catch (err: any) {
-        notify.error(err?.message ?? "Не удалось выгрузить");
+        notify.error(err?.message ?? t("dashboard.shell.exportFailed"));
       }
     };
 
-    // PNG / SVG only make sense for ApexCharts-rendered widgets. The
-    // native renderers (stat / progress / table) and the iframe-based
-    // ``custom`` widget don't have an Apex chart instance to call
-    // dataURI()/exportToSVG() on.
     const isApex = !APEX_EXPORT_BLACKLIST.has(widget.widget_type);
 
     const handleImage = (fmt: "png" | "svg") => async () => {
       try {
-        // ``ApexCharts`` is exposed globally by react-apexcharts. We
-        // grab it from window to avoid pulling apexcharts as a direct
-        // dep here. ``exec`` returns a Promise resolving to the
-        // requested artefact for "dataURI" / "exportToSVG".
         const Apex = (window as any).ApexCharts;
         if (!Apex || !Apex.exec) {
-          notify.error("ApexCharts недоступен");
+          notify.error(t("dashboard.shell.apexUnavailable"));
           return;
         }
         if (fmt === "png") {
           const result = await Apex.exec(widget.id, "dataURI");
           const dataURI: string | undefined = result?.imgURI;
           if (!dataURI) {
-            notify.error("Пустой результат экспорта");
+            notify.error(t("dashboard.shell.emptyExport"));
             return;
           }
           const blob = dataURIToBlob(dataURI);
@@ -140,25 +122,41 @@ export function WidgetShell({ widget, canEdit, onEdit, onDelete }: Props) {
         } else {
           const svg: string = await Apex.exec(widget.id, "exportToSVG");
           if (!svg) {
-            notify.error("Пустой результат экспорта");
+            notify.error(t("dashboard.shell.emptyExport"));
             return;
           }
           downloadBlob(new Blob([svg], { type: "image/svg+xml" }), `${safeName}.svg`);
         }
       } catch (err: any) {
-        notify.error(err?.message ?? "Не удалось выгрузить картинку");
+        notify.error(err?.message ?? t("dashboard.shell.exportImageFailed"));
       }
     };
 
     const items: { key: string; label: string; onClick: () => void }[] = [];
     if (isApex) {
-      items.push({ key: "png", label: "Скачать PNG",       onClick: handleImage("png") });
-      items.push({ key: "svg", label: "Скачать SVG",       onClick: handleImage("svg") });
+      items.push({
+        key: "png",
+        label: t("dashboard.shell.downloadPng"),
+        onClick: handleImage("png"),
+      });
+      items.push({
+        key: "svg",
+        label: t("dashboard.shell.downloadSvg"),
+        onClick: handleImage("svg"),
+      });
     }
-    items.push({ key: "csv",   label: "Скачать как CSV",   onClick: handleData("csv") });
-    items.push({ key: "json",  label: "Скачать как JSON",  onClick: handleData("json") });
+    items.push({
+      key: "csv",
+      label: t("dashboard.shell.downloadCsv"),
+      onClick: handleData("csv"),
+    });
+    items.push({
+      key: "json",
+      label: t("dashboard.shell.downloadJson"),
+      onClick: handleData("json"),
+    });
     return items;
-  }, [dataQ.data, widget.title, widget.id, widget.widget_type]);
+  }, [dataQ.data, t, widget.id, widget.title, widget.widget_type]);
 
   return (
     <div
@@ -178,7 +176,7 @@ export function WidgetShell({ widget, canEdit, onEdit, onDelete }: Props) {
           display: "flex",
           alignItems: "center",
           gap: 8,
-          padding: "8px 12px",
+          padding: "6px 10px",
           borderBottom: `1px solid ${token.colorBorderSecondary}`,
           cursor: canEdit ? "grab" : "default",
           flexShrink: 0,
@@ -187,72 +185,124 @@ export function WidgetShell({ widget, canEdit, onEdit, onDelete }: Props) {
       >
         <Typography.Text
           strong
-          ellipsis
+          ellipsis={{ tooltip: widget.title }}
           style={{ flex: 1, fontSize: 13 }}
         >
           {widget.title}
         </Typography.Text>
         {refreshInterval && (
-          <Tooltip title={`Автообновление каждые ${opts._refresh_seconds} сек`}>
-            <Tag color="processing" style={{ fontSize: 10, margin: 0 }}>
-              live
+          <Tooltip
+            title={t("dashboard.shell.autoTooltip", {
+              seconds: opts._refresh_seconds,
+            })}
+          >
+            <Tag {...tagColorProps("processing", { fontSize: 10, margin: 0 })}>
+              {t("dashboard.shell.autoBadge")}
             </Tag>
           </Tooltip>
         )}
-        <Space size={0} data-no-drag="1">
-          <Tooltip title="Обновить сейчас">
+        <Space size={2} data-no-drag="1">
+          <Tooltip title={t("dashboard.shell.refreshNow")}>
             <Button
               type="text"
               size="small"
               icon={<ReloadOutlined spin={dataQ.isFetching} />}
+              aria-label={`${t("dashboard.shell.refreshNow")}: ${widget.title}`}
               onClick={() => dataQ.refetch()}
+              style={{ minWidth: 28, minHeight: 28 }}
             />
           </Tooltip>
-          <Dropdown menu={{ items: exportMenu }} trigger={["click"]}>
-            <Tooltip title="Экспорт">
+          <Dropdown
+            menu={{ items: exportMenu }}
+            trigger={["click"]}
+            open={exportOpen}
+            onOpenChange={setExportOpen}
+          >
+            <Tooltip
+              title={t("dashboard.shell.exportMenu")}
+              open={exportOpen ? false : undefined}
+            >
               <Button
                 type="text"
                 size="small"
                 icon={<DownloadOutlined />}
+                aria-label={`${t("dashboard.shell.exportMenu")}: ${widget.title}`}
+                style={{ minWidth: 28, minHeight: 28 }}
               />
             </Tooltip>
           </Dropdown>
-          <Tooltip title="Справка по виджету">
+          <Tooltip title={t("dashboard.shell.helpBtn")}>
             <Button
               type="text"
               size="small"
               icon={<InfoCircleOutlined />}
+              aria-label={`${t("dashboard.shell.helpBtn")}: ${widget.title}`}
               onClick={() => setHelpOpen(true)}
+              style={{ minWidth: 28, minHeight: 28 }}
             />
           </Tooltip>
           {canEdit && (
             <>
-              <Tooltip title="Настройки виджета">
+              <Tooltip title={t("dashboard.shell.settingsBtn")}>
                 <Button
                   type="text"
                   size="small"
                   icon={<SettingOutlined />}
+                  aria-label={`${t("dashboard.shell.settingsBtn")}: ${widget.title}`}
                   onClick={onEdit}
+                  style={{ minWidth: 28, minHeight: 28 }}
                 />
               </Tooltip>
               <Popconfirm
-                title="Удалить виджет?"
+                title={t("dashboard.shell.deleteConfirm")}
+                open={deleteConfirmOpen}
+                onOpenChange={setDeleteConfirmOpen}
                 onConfirm={() => onDelete()}
-                okText="Удалить"
-                cancelText="Отмена"
+                okText={t("common.delete")}
+                cancelText={t("common.cancel")}
                 okButtonProps={{ danger: true }}
               >
-                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                <Tooltip
+                  title={t("dashboard.shell.deleteBtn")}
+                  open={deleteConfirmOpen ? false : undefined}
+                >
+                  <Button
+                    type="text"
+                    size="small"
+                    danger
+                    loading={deleting}
+                    icon={<DeleteOutlined />}
+                    aria-label={`${t("dashboard.shell.deleteBtn")}: ${widget.title}`}
+                    style={{ minWidth: 28, minHeight: 28 }}
+                  />
+                </Tooltip>
               </Popconfirm>
             </>
           )}
         </Space>
       </div>
 
-      {/* Widget body — flex:1 so Apex fills the rest of the card. */}
+      {/* Widget body — keyboard accessible when drilldown link is configured */}
       <div
         data-no-drag="1"
+        role={drilldownUrl ? "link" : undefined}
+        tabIndex={drilldownUrl ? 0 : undefined}
+        aria-label={
+          drilldownUrl
+            ? t("dashboard.shell.drilldownAria", { title: widget.title })
+            : undefined
+        }
         onClick={drilldownUrl ? onDrilldown : undefined}
+        onKeyDown={
+          drilldownUrl
+            ? (e) => {
+                if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                  e.preventDefault();
+                  onDrilldown();
+                }
+              }
+            : undefined
+        }
         style={{
           flex: 1,
           minHeight: 0,
@@ -261,7 +311,7 @@ export function WidgetShell({ widget, canEdit, onEdit, onDelete }: Props) {
           overflow: widget.widget_type === "table" ? "auto" : "hidden",
           cursor: drilldownUrl ? "pointer" : "default",
         }}
-        title={drilldownUrl ? "Клик — перейти к деталям" : undefined}
+        title={drilldownUrl ? t("dashboard.shell.drilldownHint") : undefined}
       >
         <WidgetRenderer
           widget={widget}
@@ -275,22 +325,16 @@ export function WidgetShell({ widget, canEdit, onEdit, onDelete }: Props) {
   );
 }
 
-/* ═══ Export helpers ═════════════════════════════════════════════════
- * Keep CSV close to what Excel expects: BOM + CRLF + quote escaping.
- * JSON is the raw WidgetDataResponse (minus internal ``error`` key).
- * Images come from ApexCharts via globalApex.exec() — handler above
- * receives a base64 data URI for PNG and a raw SVG string for SVG.
- * ──────────────────────────────────────────────────────────────── */
+/* ═══ Export helpers ═══ */
 
 function escapeCsv(v: unknown): string {
   if (v == null) return "";
   const s = String(v);
-  // Quote if there's a comma, quote, or newline. Double internal quotes.
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
 
-function toCsvBlob(d: WidgetDataResponse): Blob {
+function toCsvBlob(d: WidgetDataResponse, categoryHeader: string): Blob {
   const lines: string[] = [];
 
   if (d.is_tabular) {
@@ -302,10 +346,7 @@ function toCsvBlob(d: WidgetDataResponse): Blob {
   } else {
     const cats = d.categories ?? [];
     const series = d.series ?? [];
-    // Categorical / timeseries: first column is the category axis,
-    // each series becomes its own column. Matches what users expect
-    // to paste into Excel.
-    lines.push(["category", ...series.map((s) => escapeCsv(s.name))].join(","));
+    lines.push([escapeCsv(categoryHeader), ...series.map((s) => escapeCsv(s.name))].join(","));
     const maxLen = Math.max(cats.length, ...series.map((s) => s.data.length));
     for (let i = 0; i < maxLen; i++) {
       const cat = cats[i] ?? "";
@@ -314,8 +355,7 @@ function toCsvBlob(d: WidgetDataResponse): Blob {
     }
   }
 
-  // ﻿ (UTF-8 BOM) so Excel opens Cyrillic correctly.
-  return new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  return new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
 }
 
 function toJsonBlob(d: WidgetDataResponse): Blob {
@@ -324,10 +364,6 @@ function toJsonBlob(d: WidgetDataResponse): Blob {
   return new Blob([JSON.stringify(clean, null, 2)], { type: "application/json" });
 }
 
-// Convert a base64 ``data:image/png;base64,...`` URI into a Blob so we
-// can hand it to downloadBlob. ApexCharts.dataURI() returns this shape;
-// fetch+blob is cheaper and avoids issues with large images parsed via
-// atob in older browsers.
 function dataURIToBlob(uri: string): Blob {
   const [header, body = ""] = uri.split(",");
   const mime = /:([^;]+);/.exec(header)?.[1] ?? "application/octet-stream";

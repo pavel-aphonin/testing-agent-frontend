@@ -1,4 +1,4 @@
-import { apiClient } from "@/api/client";
+import { apiClient, resolveApiBaseUrl } from "@/api/client";
 import type { ChangePasswordRequest, CurrentUser } from "@/types";
 
 export async function getMyProfile(): Promise<CurrentUser> {
@@ -43,8 +43,7 @@ export async function deleteMyAvatar(): Promise<CurrentUser> {
 /** Resolve the stored ``avatar_path`` into a browser-fetchable URL. */
 export function avatarAssetUrl(relPath: string | null | undefined): string | null {
   if (!relPath) return null;
-  const base = import.meta.env.VITE_API_BASE_URL ?? "";
-  // DB stores "avatars/<file>"; /avatar-assets/ mounts the inner folder.
+  const base = resolveApiBaseUrl();
   const clean = relPath.replace(/^avatars\//, "");
   return `${base}/avatar-assets/${clean}`;
 }

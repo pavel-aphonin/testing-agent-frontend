@@ -1,12 +1,22 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "antd/dist/reset.css";
+import "@/polish.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
-import App from "@/App";
+import App, { tryReloadOnceOnStaleChunk } from "@/App";
 import "@/i18n";
 import { initSentry } from "@/observability/sentry";
+
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    const payload = event.payload ?? new Error("Failed to fetch dynamically imported module");
+    if (tryReloadOnceOnStaleChunk(payload)) {
+      event.preventDefault();
+    }
+  });
+}
 
 // PER-183: install Sentry before React mounts so the first paint /
 // pre-render errors are captured too. No-op when VITE_SENTRY_DSN is

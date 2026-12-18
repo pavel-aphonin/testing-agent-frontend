@@ -1,29 +1,34 @@
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
+  CodeOutlined,
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
   Card,
+  Col,
   Drawer,
-  Empty,
   Form,
   Input,
-  InputNumber,
+  Modal,
   Popconfirm,
+  Row,
+  Skeleton,
   Space,
   Switch,
-  Table,
   Tag,
   Typography,
   theme,
 } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   createWidgetPackage,
@@ -34,10 +39,15 @@ import {
   reorderWidgetPackages,
   updateWidgetPackage,
 } from "@/api/dashboards";
+import { DataTable, type DataTableColumn } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
 import { useAuthStore } from "@/store/auth";
+import { useThemeStore } from "@/store/theme";
 import { useWorkspaceStore } from "@/store/workspace";
 import type { WidgetPackageRead } from "@/types";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
 
 /**
  * Workspace-level catalog of custom widget packages.
@@ -45,17 +55,13 @@ import { notify } from "@/utils/notify";
  * A package is an HTML+JS blob (full document) that renders inside a
  * sandboxed iframe on the dashboard. It receives ``{widget, data}``
  * via ``postMessage`` on every data refresh.
- *
- * The page is intentionally sparse: upload (paste HTML + manifest JSON),
- * list, toggle on/off, edit, delete, clone. Publishing elsewhere (as
- * a "marketplace") is out of scope for Phase 3b.
  */
-/** PER-121: ``embedded`` hides the page's own H3 because Dictionaries
- * tab provides one. */
 export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } = {}) {
+  const { t } = useTranslation();
   const ws = useWorkspaceStore((s) => s.current);
   const me = useAuthStore((s) => s.user);
   const qc = useQueryClient();
+  const tagColorProps = useTagColorProps();
   const [editing, setEditing] = useState<WidgetPackageRead | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -71,24 +77,23 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["widget-packages"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const delM = useMutation({
     mutationFn: (id: string) => deleteWidgetPackage(id),
     onSuccess: () => {
-      notify.success("Пакет удалён");
+      notify.success(t("widgetPackages.deletedToast"));
       qc.invalidateQueries({ queryKey: ["widget-packages"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
-  // Reorder via ↑/↓ — see WidgetTemplatesPage for the same pattern.
   const reorderM = useMutation({
     mutationFn: (items: { id: string; sort_order: number }[]) =>
       reorderWidgetPackages(ws!.id, items),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["widget-packages"] }),
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const movePackage = (idx: number, dir: -1 | 1) => {
@@ -102,140 +107,238 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
     );
   };
 
-  if (!ws) return <Alert type="info" message="Выберите рабочее пространство" />;
+  if (!ws) return <Alert type="info" showIcon title={t("dashboard.selectWorkspace")} />;
 
   const rows = q.data ?? [];
 
+  const columns: DataTableColumn<WidgetPackageRead>[] = [
+    {
+      key: "name",
+      title: t("widgetPackages.columns.name"),
+      dataIndex: "name",
+      ellipsis: { showTitle: true },
+      render: (v, r) => {
+        const val = String(v ?? "");
+        return (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+            <span style={{ flexShrink: 0, display: "inline-flex" }}>
+              {r.icon && r.icon.trim() !== "🧩" ? r.icon : <CodeOutlined />}
+            </span>
+            <Typography.Text strong ellipsis={{ tooltip: val }} style={{ minWidth: 0 }}>
+              {val}
+            </Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 11, flexShrink: 0 }}>
+              v{r.version}
+            </Typography.Text>
+          </div>
+        );
+      },
+    },
+    {
+      key: "code",
+      title: t("widgetPackages.columns.code"),
+      dataIndex: "code",
+      width: 140,
+      ellipsis: { showTitle: true },
+      render: (v) => {
+        const val = String(v ?? "");
+        return (
+          <Typography.Text
+            code
+            ellipsis={{ tooltip: val }}
+            style={{ display: "block", maxWidth: "100%", fontSize: 12 }}
+          >
+            {val}
+          </Typography.Text>
+        );
+      },
+    },
+    {
+      key: "id",
+      title: t("widgetPackages.columns.id"),
+      dataIndex: "id",
+      width: 240,
+      defaultVisible: false,
+      ellipsis: { showTitle: true },
+      render: (v) => (
+        <Typography.Text code copyable style={{ fontSize: 11 }}>
+          {String(v ?? "")}
+        </Typography.Text>
+      ),
+    },
+    {
+      key: "is_active",
+      title: t("widgetPackages.columns.active"),
+      dataIndex: "is_active",
+      width: 82,
+      render: (v, r) => (
+        <Switch
+          size="small"
+          checked={Boolean(v)}
+          loading={toggleM.isPending && toggleM.variables?.id === r.id}
+          aria-label={t("widgetPackages.toggleAria", { name: r.name })}
+          onChange={(checked) => toggleM.mutate({ id: r.id, active: checked })}
+        />
+      ),
+    },
+    {
+      key: "status",
+      title: t("widgetPackages.columns.status"),
+      dataIndex: "is_active",
+      width: 78,
+      render: (v) =>
+        v ? (
+          <Tag {...tagColorProps("green", { marginRight: 0 })}>
+            {t("widgetPackages.statusOn")}
+          </Tag>
+        ) : (
+          <Tag style={{ marginRight: 0 }}>{t("widgetPackages.statusOff")}</Tag>
+        ),
+    },
+    {
+      key: "actions",
+      title: t("widgetPackages.columns.actions"),
+      width: 124,
+      toggleable: false,
+      render: (_, r, idx) => (
+        <Space size={2}>
+          <Button
+            size="small"
+            type="text"
+            icon={<ArrowUpOutlined />}
+            disabled={idx === 0 || reorderM.isPending}
+            onClick={() => movePackage(idx, -1)}
+            aria-label={t("widgetPackages.moveUpAria", { name: r.name })}
+            style={{ minWidth: 28, minHeight: 28 }}
+          />
+          <Button
+            size="small"
+            type="text"
+            icon={<ArrowDownOutlined />}
+            disabled={idx === rows.length - 1 || reorderM.isPending}
+            onClick={() => movePackage(idx, 1)}
+            aria-label={t("widgetPackages.moveDownAria", { name: r.name })}
+            style={{ minWidth: 28, minHeight: 28 }}
+          />
+          <Button
+            size="small"
+            type="text"
+            icon={<EditOutlined />}
+            onClick={() => setEditing(r)}
+            aria-label={t("widgetPackages.editAria", { name: r.name })}
+            style={{ minWidth: 28, minHeight: 28 }}
+          />
+          {(r.author_user_id === me?.id ||
+            (me?.permissions ?? []).includes("users.view")) && (
+            <Popconfirm
+              title={t("widgetPackages.deleteConfirmTitle")}
+              description={t("widgetPackages.deleteConfirmDesc")}
+              onConfirm={() => delM.mutate(r.id)}
+              okText={t("common.delete")}
+              cancelText={t("common.cancel")}
+              okButtonProps={{ danger: true }}
+            >
+              <Button
+                size="small"
+                type="text"
+                danger
+                icon={<DeleteOutlined />}
+                loading={delM.isPending && delM.variables === r.id}
+                aria-label={t("widgetPackages.deleteAria", { name: r.name })}
+                style={{ minWidth: 28, minHeight: 28 }}
+              />
+            </Popconfirm>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
+  const isEmptyStateVisible = !q.isLoading && rows.length === 0;
+
   return (
     <>
-      <Space style={{ width: "100%", justifyContent: "space-between", marginBottom: 8 }}>
-        {embedded ? <div /> : (
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            Пакеты виджетов
-          </Typography.Title>
-        )}
-        <Button type="primary" onClick={() => setCreating(true)}>
-          Новый пакет
-        </Button>
-      </Space>
-      <Typography.Paragraph type="secondary">
-        Пользовательские виджеты, которые можно добавлять на любой дашборд.
-        Пакет — это HTML с inline-скриптом; он загружается в sandbox-iframe
-        и получает данные через <Typography.Text code>postMessage</Typography.Text>.
-        Чтобы начать быстро, скопируйте <Typography.Text code>Пример пакета</Typography.Text>{" "}
-        ниже, измените и сохраните как свой.
-      </Typography.Paragraph>
+      {embedded ? (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+            flexWrap: "wrap",
+            marginBottom: 12,
+          }}
+        >
+          <Typography.Paragraph type="secondary" style={{ margin: 0, flex: 1, minWidth: 240 }}>
+            {t("widgetPackages.subtitle")}
+          </Typography.Paragraph>
+          <Space>
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => q.refetch()}
+              loading={q.isFetching}
+              aria-label={t("common.refresh")}
+            >
+              {t("common.refresh")}
+            </Button>
+            <Button
+              type={isEmptyStateVisible ? "default" : "primary"}
+              icon={<PlusOutlined />}
+              onClick={() => setCreating(true)}
+            >
+              {t("widgetPackages.newPackageBtn")}
+            </Button>
+          </Space>
+        </div>
+      ) : (
+        <PageHeader
+          title={t("widgetPackages.title")}
+          subtitle={t("widgetPackages.subtitle")}
+          onRefresh={() => q.refetch()}
+          refreshLoading={q.isFetching}
+          actions={
+            <Button
+              type={isEmptyStateVisible ? "default" : "primary"}
+              icon={<PlusOutlined />}
+              onClick={() => setCreating(true)}
+            >
+              {t("widgetPackages.newPackageBtn")}
+            </Button>
+          }
+        />
+      )}
 
       <Card>
-        {rows.length === 0 ? (
-          <Empty description="Ещё нет пакетов — нажмите «Новый пакет» или «Использовать пример»" />
-        ) : (
-          <Table
-            size="small"
-            rowKey="id"
-            dataSource={rows}
-            pagination={false}
-            columns={[
-              {
-                title: "Название",
-                dataIndex: "name",
-                render: (v, r: WidgetPackageRead) => (
-                  <Space>
-                    <span>{r.icon ?? "🧩"}</span>
-                    <span>{v}</span>
-                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                      v{r.version}
-                    </Typography.Text>
-                  </Space>
-                ),
-              },
-              {
-                title: "Код",
-                dataIndex: "code",
-                width: 220,
-                render: (v) => <Typography.Text code>{v}</Typography.Text>,
-              },
-              {
-                title: "ID (для chart_options.package_id)",
-                dataIndex: "id",
-                width: 360,
-                render: (v: string) => (
-                  <Space>
-                    <Typography.Text code copyable style={{ fontSize: 11 }}>
-                      {v}
-                    </Typography.Text>
-                  </Space>
-                ),
-              },
-              {
-                title: "Активен",
-                dataIndex: "is_active",
-                width: 100,
-                render: (v: boolean, r: WidgetPackageRead) => (
-                  <Switch
-                    size="small"
-                    checked={v}
-                    onChange={(checked) => toggleM.mutate({ id: r.id, active: checked })}
-                  />
-                ),
-              },
-              {
-                title: "Статус",
-                dataIndex: "is_active",
-                width: 90,
-                render: (v) => (v ? <Tag color="green">ON</Tag> : <Tag>OFF</Tag>),
-              },
-              {
-                title: "",
-                width: 170,
-                render: (_, r: WidgetPackageRead, idx) => (
-                  <Space size={0}>
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<ArrowUpOutlined />}
-                      disabled={idx === 0 || reorderM.isPending}
-                      onClick={() => movePackage(idx, -1)}
-                      title="Поднять выше"
-                    />
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<ArrowDownOutlined />}
-                      disabled={idx === rows.length - 1 || reorderM.isPending}
-                      onClick={() => movePackage(idx, 1)}
-                      title="Опустить ниже"
-                    />
-                    <Button
-                      size="small"
-                      type="text"
-                      icon={<EditOutlined />}
-                      onClick={() => setEditing(r)}
-                    />
-                    {(r.author_user_id === me?.id ||
-                      (me?.permissions ?? []).includes("users.view")) && (
-                      <Popconfirm
-                        title="Удалить пакет?"
-                        description="Виджеты, ссылающиеся на этот пакет, перестанут работать."
-                        onConfirm={() => delM.mutate(r.id)}
-                        okText="Удалить"
-                        cancelText="Отмена"
-                        okButtonProps={{ danger: true }}
-                      >
-                        <Button
-                          size="small"
-                          type="text"
-                          danger
-                          icon={<DeleteOutlined />}
-                        />
-                      </Popconfirm>
-                    )}
-                  </Space>
-                ),
-              },
-            ]}
-          />
-        )}
+        <DataTable<WidgetPackageRead>
+          tableKey="widget-packages"
+          fitContainer
+          size="small"
+          rowKey="id"
+          loading={q.isLoading}
+          error={q.error}
+          onRetry={() => q.refetch()}
+          dataSource={rows}
+          columns={columns}
+          pagination={false}
+          scroll={{ x: 640 }}
+          locale={{
+            emptyText: q.isLoading ? undefined : (
+              <EmptyState
+                title={t("widgetPackages.emptyTitle")}
+                description={t("widgetPackages.emptyDesc")}
+                primaryAction={
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setCreating(true)}
+                  >
+                    {t("widgetPackages.newPackageBtn")}
+                  </Button>
+                }
+              />
+            ),
+          }}
+        />
       </Card>
 
       <EditPackageDrawer
@@ -255,9 +358,7 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
 
 /**
  * Single editor used for both "new" (pkg=null, forceOpen=true) and
- * "edit existing" (pkg=..., forceOpen undefined). We deliberately
- * don't split it — the form layout is identical and having one code
- * path means bug fixes apply to both flows.
+ * "edit existing" (pkg=..., forceOpen undefined).
  */
 function EditPackageDrawer({
   workspaceId,
@@ -270,29 +371,60 @@ function EditPackageDrawer({
   onClose: () => void;
   forceOpen?: boolean;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [form] = Form.useForm();
   const isEdit = Boolean(pkg);
   const open = forceOpen ?? Boolean(pkg);
 
-  // When editing, load the full source (list API strips it to keep
-  // the page fast). For "new", fall back to a template so the user has
-  // something to copy-paste-modify.
   const sourceQ = useQuery({
     queryKey: ["widget-package-source", pkg?.id],
     queryFn: () => getWidgetPackageSource(pkg!.id),
-    enabled: Boolean(pkg?.id),
+    enabled: Boolean(open && pkg?.id),
   });
 
+  const hydratedKeyRef = useRef<string | null>(null);
+  const initialSnapshotRef = useRef<string>("");
+
+  const captureInitialSnapshot = () => {
+    initialSnapshotRef.current = JSON.stringify(form.getFieldsValue(true));
+  };
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      hydratedKeyRef.current = null;
+      initialSnapshotRef.current = "";
+      return;
+    }
     if (isEdit && pkg) {
-      // Prefer the draft when present — that's what the author was
-      // editing last. Fall back to published HTML for fresh edits or
-      // packages without a draft buffer (PER-14).
-      const html = sourceQ.data?.draft_html_source
-        ?? sourceQ.data?.html_source
-        ?? "";
+      const fullKey = `edit:${pkg.id}:full`;
+      if (hydratedKeyRef.current === fullKey) {
+        return;
+      }
+      const matchingSource =
+        sourceQ.data && sourceQ.data.id === pkg.id ? sourceQ.data : undefined;
+      if (!matchingSource) {
+        const metaKey = `edit:${pkg.id}:meta`;
+        if (hydratedKeyRef.current !== metaKey) {
+          form.resetFields();
+          form.setFieldsValue({
+            code: pkg.code,
+            name: pkg.name,
+            description: pkg.description ?? "",
+            icon: pkg.icon ?? "",
+            version: pkg.version,
+            manifest: JSON.stringify(pkg.manifest ?? {}, null, 2),
+            html_source: "",
+            is_active: pkg.is_active,
+          });
+          captureInitialSnapshot();
+          hydratedKeyRef.current = metaKey;
+        }
+        return;
+      }
+      const html =
+        matchingSource.draft_html_source ?? matchingSource.html_source ?? "";
+      form.resetFields();
       form.setFieldsValue({
         code: pkg.code,
         name: pkg.name,
@@ -303,26 +435,42 @@ function EditPackageDrawer({
         html_source: html,
         is_active: pkg.is_active,
       });
+      captureInitialSnapshot();
+      hydratedKeyRef.current = fullKey;
     } else {
-      form.setFieldsValue({
-        code: "",
-        name: "",
-        description: "",
-        icon: "🧩",
-        version: "0.1.0",
-        manifest: JSON.stringify(
-          {
-            allowed_sources: ["*"],
-            config_fields: [],
-          },
-          null,
-          2,
-        ),
-        html_source: EXAMPLE_PACKAGE_HTML,
-        is_active: true,
-      });
+      const createKey = "create:new";
+      if (hydratedKeyRef.current === createKey) return;
+      form.resetFields();
+      form.setFieldsValue(NEW_PACKAGE_INITIAL_VALUES);
+      captureInitialSnapshot();
+      hydratedKeyRef.current = createKey;
     }
   }, [open, pkg, sourceQ.data, form, isEdit]);
+
+  const handleRequestClose = () => {
+    if (
+      initialSnapshotRef.current &&
+      JSON.stringify(form.getFieldsValue(true)) !== initialSnapshotRef.current
+    ) {
+      Modal.confirm({
+        title: t("widgetPackages.unsavedConfirmTitle", {
+          defaultValue: "Закрыть без сохранения?",
+        }),
+        content: t("widgetPackages.unsavedConfirmDesc", {
+          defaultValue:
+            "В пакете виджета есть несохранённые изменения. Они будут потеряны.",
+        }),
+        okText: t("widgetPackages.discardBtn", {
+          defaultValue: "Закрыть без сохранения",
+        }),
+        okButtonProps: { danger: true },
+        cancelText: t("common.cancel"),
+        onOk: () => onClose(),
+      });
+      return;
+    }
+    onClose();
+  };
 
   const createM = useMutation({
     mutationFn: (v: any) =>
@@ -337,11 +485,11 @@ function EditPackageDrawer({
         is_active: v.is_active,
       }),
     onSuccess: () => {
-      notify.success("Пакет создан");
+      notify.success(t("widgetPackages.createdToast"));
       qc.invalidateQueries({ queryKey: ["widget-packages"] });
       onClose();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const updateM = useMutation({
@@ -356,12 +504,12 @@ function EditPackageDrawer({
         is_active: v.is_active,
       }),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("widgetPackages.savedToast"));
       qc.invalidateQueries({ queryKey: ["widget-packages"] });
       qc.invalidateQueries({ queryKey: ["widget-package-source"] });
       onClose();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const m = isEdit ? updateM : createM;
@@ -369,240 +517,338 @@ function EditPackageDrawer({
   const publishM = useMutation({
     mutationFn: () => publishWidgetPackage(pkg!.id),
     onSuccess: () => {
-      notify.success("Пакет опубликован — версия увеличена");
+      notify.success(t("widgetPackages.publishedToast"));
       qc.invalidateQueries({ queryKey: ["widget-packages"] });
       qc.invalidateQueries({ queryKey: ["widget-package-source"] });
       onClose();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const copyExample = () => {
     form.setFieldsValue({ html_source: EXAMPLE_PACKAGE_HTML });
-    notify.success("Пример вставлен — редактируйте");
+    notify.success(t("widgetPackages.exampleInsertedToast"));
   };
 
-  // True when there's a saved draft different from the published copy.
-  // Drives the "Готов к публикации" badge and enables the Publish
-  // button. Computed from the source query, not the local form state —
-  // the form state can be ahead of saved data.
+  const tagColorProps = useTagColorProps();
   const hasDraft = Boolean(isEdit && sourceQ.data?.has_draft);
+  const isSourceLoading = Boolean(isEdit && sourceQ.isLoading);
 
   return (
     <Drawer
       open={open}
-      onClose={onClose}
-      title={isEdit ? `Пакет: ${pkg?.name}` : "Новый пакет"}
-      width={720}
+      onClose={handleRequestClose}
+      title={
+        isEdit
+          ? t("widgetPackages.drawerEditTitle", { name: pkg?.name ?? "" })
+          : t("widgetPackages.drawerNewTitle")
+      }
+      size="min(720px, 100vw)"
+      styles={{
+        wrapper: { maxWidth: "100vw" },
+        body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
+      }}
       destroyOnHidden
       extra={
-        <Space>
-          {isEdit && hasDraft && (
-            <Tag color="orange" style={{ margin: 0 }}>
-              есть черновик
-            </Tag>
-          )}
+        isEdit && hasDraft ? (
+          <Tag {...tagColorProps("orange", { margin: 0 })}>
+            {t("widgetPackages.hasDraftTag")}
+          </Tag>
+        ) : null
+      }
+      footer={
+        <div
+          style={{
+            display: "flex",
+            justifyContent: isEdit ? "space-between" : "flex-end",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
           {isEdit && (
             <Popconfirm
-              title="Опубликовать черновик?"
-              description={
-                <span>
-                  Виджеты, использующие этот пакет, начнут рендерить новую версию
-                  при следующем обновлении данных. Версия увеличится на patch.
-                </span>
-              }
-              okText="Опубликовать"
-              cancelText="Отмена"
-              disabled={!hasDraft || publishM.isPending}
+              title={t("widgetPackages.publishConfirmTitle")}
+              description={<span>{t("widgetPackages.publishConfirmDesc")}</span>}
+              okText={t("widgetPackages.publishBtn")}
+              cancelText={t("common.cancel")}
+              disabled={!hasDraft || publishM.isPending || isSourceLoading}
               onConfirm={() => publishM.mutate()}
             >
               <Button
                 type="default"
-                disabled={!hasDraft}
+                disabled={!hasDraft || isSourceLoading}
                 loading={publishM.isPending}
               >
-                Опубликовать
+                {t("widgetPackages.publishBtn")}
               </Button>
             </Popconfirm>
           )}
-          <Button onClick={onClose}>Отмена</Button>
-          <Button
-            type="primary"
-            loading={m.isPending}
-            onClick={() => form.validateFields().then((v) => m.mutate(v))}
-          >
-            Сохранить
-          </Button>
-        </Space>
+          <Space>
+            <Button onClick={handleRequestClose}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={m.isPending}
+              disabled={isSourceLoading}
+              onClick={() => form.validateFields().then((v) => m.mutate(v))}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
+        </div>
       }
     >
-      <Form form={form} layout="vertical">
-        <Space style={{ width: "100%" }} size={8}>
-          <Form.Item name="code" label="Код (slug)" rules={[{ required: true }]} style={{ width: 220 }}>
-            <Input disabled={isEdit} placeholder="my-widget-v1" />
-          </Form.Item>
-          <Form.Item name="version" label="Версия" style={{ width: 120 }}>
-            <Input placeholder="0.1.0" />
-          </Form.Item>
-          <Form.Item name="icon" label="Иконка" style={{ width: 80 }}>
-            <Input maxLength={4} />
-          </Form.Item>
-        </Space>
-        <Form.Item name="name" label="Название" rules={[{ required: true }]}>
-          <Input />
+      <Form
+        form={form}
+        layout="vertical"
+        validateTrigger="onSubmit"
+        initialValues={NEW_PACKAGE_INITIAL_VALUES}
+      >
+        <Row gutter={12}>
+          <Col span={12}>
+            <Form.Item
+              name="code"
+              label={t("widgetPackages.codeLabel")}
+              rules={[
+                { required: true, message: t("widgetPackages.codeRequired") },
+                {
+                  pattern: /^[a-z0-9][a-z0-9_-]*$/,
+                  message: t("widgetPackages.codePattern"),
+                },
+              ]}
+            >
+              <Input disabled={isEdit} placeholder="custom-widget-v1" />
+            </Form.Item>
+          </Col>
+          <Col span={7}>
+            <Form.Item name="version" label={t("widgetPackages.versionLabel")}>
+              <Input placeholder="0.1.0" />
+            </Form.Item>
+          </Col>
+          <Col span={5}>
+            <Form.Item name="icon" label={t("widgetPackages.iconLabel")}>
+              <Input maxLength={16} placeholder="🧩" />
+            </Form.Item>
+          </Col>
+        </Row>
+        <Form.Item
+          name="name"
+          label={t("widgetPackages.nameLabel")}
+          rules={[{ required: true, message: t("widgetPackages.nameRequired") }]}
+        >
+          <Input placeholder={t("widgetPackages.namePlaceholder")} />
         </Form.Item>
-        <Form.Item name="description" label="Описание">
+        <Form.Item name="description" label={t("widgetPackages.descriptionLabel")}>
           <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} />
         </Form.Item>
-        <Form.Item name="is_active" label="Активен" valuePropName="checked">
+        <Form.Item
+          name="is_active"
+          label={t("widgetPackages.activeLabel")}
+          valuePropName="checked"
+        >
           <Switch />
         </Form.Item>
         <Form.Item
           name="manifest"
-          label="Манифест (JSON)"
-          extra={
-            <span>
-              <strong>allowed_sources</strong> — массив кодов источников, которые
-              пакет умеет рендерить. Пусто или <Typography.Text code>["*"]</Typography.Text> = любой источник.
-              Например: <Typography.Text code>{`["runs.by_day", "defects.by_day"]`}</Typography.Text>.
-              Виджет с другим источником покажет предупреждение и не получит данные.
-              <br />
-              <strong>config_fields</strong> — пока декоративно (UI-форма для опций пакета — в планах).
-            </span>
-          }
-        >
-          <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} />
-        </Form.Item>
-        <Space style={{ width: "100%", justifyContent: "space-between", marginBottom: 8 }}>
-          <Typography.Text>HTML-источник</Typography.Text>
-          <Button size="small" icon={<CopyOutlined />} onClick={copyExample}>
-            Вставить пример
-          </Button>
-        </Space>
-        <Form.Item
-          name="html_source"
-          rules={[{ required: true, min: 10, max: 256 * 1024 }]}
-          extra="Iframe получает window.__widget = {widget, data}. Определите window.render(payload) — вызовется при каждом обновлении данных."
+          label={t("widgetPackages.manifestLabel")}
+          rules={[
+            {
+              validator: (_, val) => {
+                const str = typeof val === "string" ? val.trim() : "";
+                if (!str) return Promise.resolve();
+                try {
+                  const parsed = JSON.parse(str);
+                  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                    return Promise.reject(
+                      new Error(t("widgetPackages.manifestObjError")),
+                    );
+                  }
+                  return Promise.resolve();
+                } catch {
+                  return Promise.reject(
+                    new Error(t("dashboard.widgetSettings.jsonSyntaxError")),
+                  );
+                }
+              },
+            },
+          ]}
+          extra={t("widgetPackages.manifestExtra")}
         >
           <Input.TextArea
-            autoSize={{ minRows: 10, maxRows: 24 }}
+            autoSize={{ minRows: 3, maxRows: 8 }}
             style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: 12 }}
           />
         </Form.Item>
-        <Form.Item name="_unused" label="&nbsp;" style={{ display: "none" }}>
-          <InputNumber />
-        </Form.Item>
 
-        {/* Live preview (PER-12). Reads the html_source field via
-            Form.useWatch + 500ms debounce so each keystroke doesn't
-            remount the iframe. The bootstrap injection mirrors what
-            CustomWidget does at runtime, so authors see exactly the
-            wrapper their package will run inside. */}
-        <PackagePreview form={form} />
+        {isSourceLoading && (
+          <Skeleton active paragraph={{ rows: 8 }} style={{ marginBottom: 16 }} />
+        )}
+
+        <div style={{ display: isSourceLoading ? "none" : undefined }}>
+          <Form.Item
+            name="html_source"
+            label={
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  width: "100%",
+                  gap: 12,
+                }}
+              >
+                <span>{t("widgetPackages.htmlSourceLabel")}</span>
+                <Button
+                  size="small"
+                  icon={<CopyOutlined />}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    copyExample();
+                  }}
+                >
+                  {t("widgetPackages.insertExampleBtn")}
+                </Button>
+              </div>
+            }
+            rules={[{ required: true, min: 10, max: 256 * 1024 }]}
+            extra={t("widgetPackages.htmlSourceExtra")}
+          >
+            <Input.TextArea
+              aria-label={t("widgetPackages.htmlSourceLabel")}
+              autoSize={{ minRows: 10, maxRows: 24 }}
+              style={{ fontFamily: "ui-monospace, SFMono-Regular, monospace", fontSize: 12 }}
+            />
+          </Form.Item>
+
+          <PackagePreview form={form} />
+        </div>
       </Form>
       <Alert
         type="info"
         showIcon={false}
-        style={{ fontSize: 12 }}
-        message={
-          <div>
-            Как связать пакет с виджетом: на дашборде добавьте виджет типа{" "}
-            <Typography.Text code>custom</Typography.Text>, откройте его
-            настройки и пропишите в <Typography.Text code>chart_options</Typography.Text>{" "}
-            поле <Typography.Text code>{`{"package_id": "ID_пакета"}`}</Typography.Text>.
-            ID можно скопировать из таблицы пакетов.
-          </div>
-        }
+        style={{ fontSize: 12, marginTop: 12 }}
+        title={<div>{t("widgetPackages.connectHowTo")}</div>}
       />
     </Drawer>
   );
 }
 
-/**
- * A minimal "hello, widget" that renders the first KPI value big and
- * centered + the widget title. Meant to be the starting point new users
- * copy-and-paste. Keeps everything inline — no external dependencies.
- */
 const EXAMPLE_PACKAGE_HTML = `<!doctype html>
 <html>
 <head>
 <style>
   html, body { margin: 0; padding: 0; font-family: ui-sans-serif, system-ui, sans-serif; }
   body { display: flex; flex-direction: column; align-items: center;
-         justify-content: center; height: 100vh; color: #222; }
+         justify-content: center; height: 100vh; color: #222; background: transparent; }
   .value { font-size: 48px; font-weight: 700; letter-spacing: -1px; }
   .label { opacity: 0.7; font-size: 13px; margin-top: 4px; }
   @media (prefers-color-scheme: dark) {
-    body { color: #eaeaea; background: transparent; }
+    html:not([data-theme="light"]) body { color: #eaeaea; background: transparent; }
+  }
+  [data-theme="dark"] body, body[data-theme="dark"] {
+    color: #eaeaea; background: transparent;
+  }
+  [data-theme="light"] body, body[data-theme="light"] {
+    color: #222; background: transparent;
   }
 </style>
 </head>
 <body>
   <div class="value" id="v">—</div>
-  <div class="label" id="l">загрузка…</div>
+  <div class="label" id="l">…</div>
 <script>
+  window.addEventListener("message", function (event) {
+    var theme = event.data && (event.data.theme || (event.data.payload && event.data.payload.theme));
+    if (theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+    }
+  });
   window.render = function (payload) {
+    if (payload && payload.theme) {
+      document.documentElement.setAttribute("data-theme", payload.theme);
+    }
     var widget = payload.widget;
     var data = payload.data;
     var vals = (data.series && data.series[0] && data.series[0].data) || [];
     var last = vals.length ? vals[vals.length - 1] : null;
-    document.getElementById("v").textContent = last == null ? "—" : last.toLocaleString("ru-RU");
+    document.getElementById("v").textContent = last == null ? "—" : last.toLocaleString();
     document.getElementById("l").textContent = widget.title;
   };
 </script>
 </body>
 </html>`;
 
-
-/* ── Preview component (PER-12) ────────────────────────────────────
- * Live preview of the package HTML in a sandboxed iframe with the
- * same bootstrap that CustomWidget uses at runtime. Authors edit the
- * HTML and see the result inside the drawer instead of bouncing to
- * a dashboard, adding a custom widget, picking the package, and
- * waiting for the data fetch.
- *
- * Updates are debounced (500 ms) so heavy keystroking doesn't trash
- * the iframe instance every frame. The "Снова отправить данные"
- * button re-posts the current test payload — useful when the package
- * is rebuilding state and the author wants to manually re-trigger
- * a render call.
- * ────────────────────────────────────────────────────────────────── */
-
-const TEST_PAYLOAD = {
-  widget: {
-    id: "preview-widget",
-    title: "Тестовый виджет",
-    widget_type: "custom" as const,
-  },
-  data: {
-    categories: ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница"],
-    series: [{ name: "Тестовая серия", data: [3, 7, 5, 9, 4] }],
-  },
+const NEW_PACKAGE_INITIAL_VALUES = {
+  code: "",
+  name: "",
+  description: "",
+  icon: "🧩",
+  version: "0.1.0",
+  manifest: JSON.stringify(
+    {
+      allowed_sources: ["*"],
+      config_fields: [],
+    },
+    null,
+    2,
+  ),
+  html_source: EXAMPLE_PACKAGE_HTML,
+  is_active: true,
 };
 
 function PackagePreview({ form }: { form: any }) {
+  const { t } = useTranslation();
   const html: string = Form.useWatch("html_source", form) ?? "";
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const { token } = theme.useToken();
-  // Debounce text edits so we don't tear down the iframe on every key.
-  // 500 ms feels right — short enough to look "live", long enough that
-  // even a fast typist gets at most a couple of remounts per word.
+  const resolvedTheme = useThemeStore((s) => s.resolved);
   const [debouncedHtml, setDebouncedHtml] = useState(html);
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedHtml(html), 500);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setDebouncedHtml(html), 500);
+    return () => clearTimeout(timer);
   }, [html]);
 
-  // Same bootstrap CustomWidget injects at runtime — keeps the preview
-  // honest about the actual contract (window.render, postMessage,
-  // widget-ready ack).
+  const testPayload = useMemo(() => {
+    const rawDays = t("widgetPackages.previewSampleDays", {
+      returnObjects: true,
+    });
+    const categories = Array.isArray(rawDays)
+      ? (rawDays as string[])
+      : ["Mon", "Tue", "Wed", "Thu", "Fri"];
+    return {
+      widget: {
+        id: "preview-widget",
+        title: t("widgetPackages.previewSampleTitle"),
+        widget_type: "custom" as const,
+      },
+      data: {
+        categories,
+        series: [
+          {
+            name: t("widgetPackages.previewSampleSeries"),
+            data: [3, 7, 5, 9, 4],
+          },
+        ],
+      },
+    };
+  }, [t]);
+
   const srcDoc = useMemo(() => {
     if (!debouncedHtml) return undefined;
+    const defaultColor = resolvedTheme === "dark" ? "#eaeaea" : "#222";
+    const baseHead = `<meta name="color-scheme" content="${resolvedTheme}"><style>body { color: ${defaultColor}; background: transparent; }</style><script>document.documentElement.setAttribute("data-theme", "${resolvedTheme}");</script>`;
     const bootstrap = `
 <script>
   window.__widget = null;
   window.addEventListener("message", (ev) => {
     if (ev.data && ev.data.type === "widget-data") {
+      var nextTheme = ev.data.theme || (ev.data.payload && ev.data.payload.theme);
+      if (nextTheme) {
+        document.documentElement.setAttribute("data-theme", nextTheme);
+        if (document.body) document.body.setAttribute("data-theme", nextTheme);
+        var csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (csMeta) csMeta.setAttribute("content", nextTheme);
+      }
       window.__widget = ev.data.payload;
       if (typeof window.render === "function") {
         try { window.render(ev.data.payload); } catch (e) { console.error(e); }
@@ -613,44 +859,56 @@ function PackagePreview({ form }: { form: any }) {
     window.parent.postMessage({ type: "widget-ready" }, "*");
   });
 </script>`;
-    if (/<\/body>/i.test(debouncedHtml)) {
-      return debouncedHtml.replace(/<\/body>/i, `${bootstrap}</body>`);
+    let out = debouncedHtml;
+    if (/<html\b/i.test(out) && !/<html\b[^>]*\bdata-theme=/i.test(out)) {
+      out = out.replace(/<html\b/i, `<html data-theme="${resolvedTheme}"`);
     }
-    return bootstrap + debouncedHtml;
-  }, [debouncedHtml]);
+    if (/<head\b[^>]*>/i.test(out)) {
+      out = out.replace(/<head\b[^>]*>/i, (match) => `${match}${baseHead}`);
+    } else if (/<html\b[^>]*>/i.test(out)) {
+      out = out.replace(/<html\b[^>]*>/i, (match) => `${match}<head>${baseHead}</head>`);
+    } else {
+      out = `${baseHead}${out}`;
+    }
+    if (/<\/body>/i.test(out)) {
+      return out.replace(/<\/body>/i, `${bootstrap}</body>`);
+    }
+    return `${out}${bootstrap}`;
+  }, [debouncedHtml, resolvedTheme]);
 
   const post = () => {
     iframeRef.current?.contentWindow?.postMessage(
-      { type: "widget-data", payload: TEST_PAYLOAD },
+      {
+        type: "widget-data",
+        theme: resolvedTheme,
+        payload: { ...testPayload, theme: resolvedTheme },
+      },
       "*",
     );
   };
 
-  // Auto-post on widget-ready and after every srcDoc rebuild. The ready
-  // listener handles the iframe's own load timing; the direct post is
-  // a best-effort for cases where load already fired before the
-  // listener attached.
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== iframeRef.current?.contentWindow) return;
       if (ev.data && ev.data.type === "widget-ready") post();
     };
     window.addEventListener("message", onMessage);
     post();
     return () => window.removeEventListener("message", onMessage);
-  }, [srcDoc]);
+  }, [srcDoc, resolvedTheme, testPayload]);
 
   return (
     <div style={{ marginTop: 12 }}>
       <Space style={{ width: "100%", justifyContent: "space-between", marginBottom: 8 }}>
-        <Typography.Text strong>Предпросмотр</Typography.Text>
+        <Typography.Text strong>{t("widgetPackages.previewHeading")}</Typography.Text>
         <Button size="small" onClick={post}>
-          Снова отправить данные
+          {t("widgetPackages.resendDataBtn")}
         </Button>
       </Space>
       {srcDoc ? (
         <iframe
           ref={iframeRef}
-          title="Preview"
+          title={t("widgetPackages.previewHeading")}
           srcDoc={srcDoc}
           sandbox="allow-scripts"
           style={{
@@ -674,12 +932,11 @@ function PackagePreview({ form }: { form: any }) {
             fontSize: 13,
           }}
         >
-          Заполните HTML-источник, чтобы увидеть превью
+          {t("widgetPackages.fillHtmlToPreview")}
         </div>
       )}
       <Typography.Paragraph type="secondary" style={{ fontSize: 11, marginTop: 6, marginBottom: 0 }}>
-        Тестовая нагрузка: 5 категорий, 1 серия из 5 чисел. Обновляется через
-        полсекунды после правки HTML.
+        {t("widgetPackages.previewNote")}
       </Typography.Paragraph>
     </div>
   );

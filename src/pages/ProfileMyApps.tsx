@@ -1,40 +1,155 @@
 import {
+  ApiOutlined,
+  AppstoreAddOutlined,
+  AppstoreOutlined,
+  BarChartOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
   CloseCircleOutlined,
   CloudUploadOutlined,
   DeleteOutlined,
   EditOutlined,
+  RobotOutlined,
   RocketOutlined,
+  SettingOutlined,
+  ThunderboltOutlined,
+  ToolOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Popconfirm, Space, Tag, Tooltip, Typography, Upload } from "antd";
+import {
+  Alert,
+  Avatar,
+  Button,
+  Popconfirm,
+  Space,
+  Tag,
+  Tooltip,
+  Typography,
+  Upload,
+  theme,
+} from "antd";
+import type React from "react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
 import {
+  bundleAssetUrl,
   deletePackage,
   myPackages,
   submitForReview,
   uploadBundle,
 } from "@/api/apps";
 import { DataTable, type DataTableColumn } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { useSystemDict } from "@/hooks/useSystemDictionaries";
 import { useAuthStore } from "@/store/auth";
 import type { AppPackageRead } from "@/types";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
 
-const STATUS_META: Record<string, { color: string; icon: React.ReactNode; label: string }> = {
-  draft: { color: "default", icon: <EditOutlined />, label: "Черновик" },
-  pending: { color: "blue", icon: <ClockCircleOutlined />, label: "На модерации" },
-  approved: { color: "green", icon: <CheckCircleOutlined />, label: "Опубликовано" },
-  rejected: { color: "red", icon: <CloseCircleOutlined />, label: "Отклонено" },
+const STATUS_STYLE: Record<string, { color: string; icon: React.ReactNode }> = {
+  draft: { color: "default", icon: <EditOutlined /> },
+  pending: { color: "blue", icon: <ClockCircleOutlined /> },
+  approved: { color: "green", icon: <CheckCircleOutlined /> },
+  rejected: { color: "red", icon: <CloseCircleOutlined /> },
 };
 
-/** Tab rendered inside Profile: "Мои приложения". */
+function renderCategoryIcon(
+  code?: string | null,
+  rawIcon?: string | null,
+): React.ReactNode {
+  const cleanCode = (code ?? "").trim().toLowerCase();
+  switch (cleanCode) {
+    case "integration":
+    case "integrations":
+      return <ApiOutlined />;
+    case "automation":
+    case "automations":
+      return <ThunderboltOutlined />;
+    case "visualization":
+    case "visualizations":
+    case "analytics":
+      return <BarChartOutlined />;
+    case "utility":
+    case "utilities":
+    case "tools":
+      return <ToolOutlined />;
+    case "ai":
+    case "llm":
+      return <RobotOutlined />;
+    default:
+      break;
+  }
+  const icon = (rawIcon ?? "").trim();
+  if (icon.includes("🔌")) return <ApiOutlined />;
+  if (icon.includes("⚡")) return <ThunderboltOutlined />;
+  if (icon.includes("📊")) return <BarChartOutlined />;
+  if (icon.includes("🛠")) return <ToolOutlined />;
+  if (icon.includes("🤖")) return <RobotOutlined />;
+  if (icon.includes("⚙")) return <SettingOutlined />;
+  if (icon.includes("🧩")) return <AppstoreAddOutlined />;
+  return <AppstoreOutlined />;
+}
+
+function PackageAvatar({ pkg }: { pkg: AppPackageRead }) {
+  const [failed, setFailed] = useState(false);
+  const { token } = theme.useToken();
+  const url = bundleAssetUrl(pkg.logo_path);
+  if (!url || failed) {
+    return (
+      <Avatar
+        shape="square"
+        size={28}
+        style={{
+          background: `linear-gradient(135deg, ${token.colorPrimary} 0%, #722ed1 100%)`,
+          color: "#fff",
+          fontWeight: 700,
+          fontSize: 13,
+          flexShrink: 0,
+        }}
+      >
+        {(pkg.name || "A").trim().charAt(0).toUpperCase()}
+      </Avatar>
+    );
+  }
+  return (
+    <Avatar
+      shape="square"
+      size={28}
+      src={url}
+      onError={() => {
+        setFailed(true);
+        return false;
+      }}
+      icon={<AppstoreAddOutlined />}
+      style={{ background: token.colorFillQuaternary, flexShrink: 0 }}
+    />
+  );
+}
+
+/** Tab rendered inside Profile: "Опубликованные мной" / "Published by Me". */
 export function ProfileMyApps() {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith(
+    "en",
+  );
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user);
-  // Same gate as AppsStore — admins get it via the admin role.
-  const canUpload = Boolean(me && (me.permissions ?? []).includes("apps.upload"));
+  const appStatusesDict = useSystemDict("app-statuses");
+  const categoriesDict = useSystemDict("app-categories");
+  const tagColorProps = useTagColorProps();
+  const canUpload = Boolean(
+    me && (me.is_superuser || (me.permissions ?? []).includes("apps.upload")),
+  );
+
+  const invalidateAppCaches = () => {
+    qc.invalidateQueries({ queryKey: ["apps-mine"] });
+    qc.invalidateQueries({ queryKey: ["apps-store"] });
+    qc.invalidateQueries({ queryKey: ["apps-store-all"] });
+    qc.invalidateQueries({ queryKey: ["apps-admin-pending"] });
+    qc.invalidateQueries({ queryKey: ["apps-admin-all"] });
+  };
 
   const mineQ = useQuery({
     queryKey: ["apps-mine"],
@@ -44,156 +159,281 @@ export function ProfileMyApps() {
   const uploadM = useMutation({
     mutationFn: (file: File) => uploadBundle(file, { submit_for_review: true }),
     onSuccess: (pkg) => {
-      notify.success(`Загружено: ${pkg.name}`);
-      qc.invalidateQueries({ queryKey: ["apps-mine"] });
+      notify.success(t("profileMyApps.uploadedToast", { name: pkg.name }));
+      invalidateAppCaches();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка загрузки"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("profileMyApps.uploadFailed");
+      notify.error(detail);
+    },
   });
 
   const submitM = useMutation({
     mutationFn: (id: string) => submitForReview(id),
     onSuccess: () => {
-      notify.success("Отправлено на модерацию");
-      qc.invalidateQueries({ queryKey: ["apps-mine"] });
+      notify.success(t("profileMyApps.submittedToast"));
+      invalidateAppCaches();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("common.error");
+      notify.error(detail);
+    },
   });
 
   const delM = useMutation({
     mutationFn: (id: string) => deletePackage(id),
     onSuccess: () => {
-      notify.success("Удалено");
-      qc.invalidateQueries({ queryKey: ["apps-mine"] });
+      notify.success(t("profileMyApps.deletedToast"));
+      invalidateAppCaches();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: unknown) => {
+      const detail =
+        (e as { response?: { data?: { detail?: string } } })?.response?.data
+          ?.detail ?? t("common.error");
+      notify.error(detail);
+    },
   });
+
+  const resolveCategoryLabel = (code: string, dictName?: string) => {
+    const key = `appsStore.categories.${code}`;
+    if (isEn && i18n.exists(key)) return t(key);
+    return dictName ?? t(key, { defaultValue: code });
+  };
+
+  const resolveStatusLabel = (code: string, dictName?: string) => {
+    const key = `profileMyApps.statuses.${code}`;
+    if (isEn && i18n.exists(key)) return t(key);
+    return dictName ?? t(key, { defaultValue: code });
+  };
 
   const columns: DataTableColumn<AppPackageRead>[] = [
     {
-      title: "Название",
+      title: t("profileMyApps.columns.name"),
       dataIndex: "name",
       key: "name",
       sorter: (a, b) => a.name.localeCompare(b.name),
       render: (v: unknown, rec) => (
-        <Link to={`/apps/${rec.id}`}>
-          <Typography.Text strong>{v as string}</Typography.Text>
-        </Link>
+        <Space size={8} style={{ minWidth: 0 }}>
+          <PackageAvatar pkg={rec} />
+          <Link to={`/apps/${rec.id}`}>
+            <Typography.Text
+              strong
+              style={{ whiteSpace: "normal", lineHeight: 1.3 }}
+            >
+              {v as string}
+            </Typography.Text>
+          </Link>
+        </Space>
       ),
     },
     {
-      title: "Код",
+      title: t("profileMyApps.columns.code"),
       dataIndex: "code",
       key: "code",
-      width: 180,
-      render: (v: unknown) => <Typography.Text code>{v as string}</Typography.Text>,
+      width: 120,
+      render: (v: unknown) => (
+        <Typography.Text code style={{ fontSize: 11 }}>
+          {v as string}
+        </Typography.Text>
+      ),
     },
     {
-      title: "Версия",
-      dataIndex: "latest_version",
-      key: "version",
-      width: 100,
-    },
-    {
-      title: "Статус",
-      dataIndex: "approval_status",
-      key: "status",
-      width: 160,
-      filters: Object.entries(STATUS_META).map(([v, m]) => ({ text: m.label, value: v })),
-      onFilter: (v, r) => r.approval_status === v,
+      title: t("profileMyApps.columns.category"),
+      dataIndex: "category",
+      key: "category",
+      width: 140,
       render: (v: unknown) => {
-        const meta = STATUS_META[v as string] ?? STATUS_META.draft;
+        const code = String(v ?? "");
+        const ref = categoriesDict.byCode.get(code);
         return (
-          <Tag color={meta.color} icon={meta.icon}>
-            {meta.label}
+          <Tag
+            icon={renderCategoryIcon(code, ref?.icon)}
+            {...tagColorProps(ref?.color, {
+              marginRight: 0,
+              whiteSpace: "normal",
+              height: "auto",
+            })}
+          >
+            {resolveCategoryLabel(code, ref?.name)}
           </Tag>
         );
       },
     },
     {
-      title: "Установок",
+      title: t("profileMyApps.columns.version"),
+      dataIndex: "latest_version",
+      key: "version",
+      width: 78,
+      render: (v: unknown) => (v ? `v${String(v)}` : "—"),
+    },
+    {
+      title: t("profileMyApps.columns.status"),
+      dataIndex: "approval_status",
+      key: "status",
+      width: 134,
+      filters:
+        appStatusesDict.rows.length > 0
+          ? appStatusesDict.rows.map((r) => ({
+              text: resolveStatusLabel(r.code, r.name),
+              value: r.code,
+            }))
+          : ["draft", "pending", "approved", "rejected"].map((code) => ({
+              text: resolveStatusLabel(code),
+              value: code,
+            })),
+      onFilter: (v, r) => r.approval_status === v,
+      render: (v: unknown) => {
+        const code = String(v ?? "");
+        const ref = appStatusesDict.byCode.get(code);
+        const styleMeta = STATUS_STYLE[code] ?? STATUS_STYLE.draft;
+        return (
+          <Tag
+            {...tagColorProps(ref?.color ?? styleMeta.color, {
+              marginRight: 0,
+              whiteSpace: "normal",
+              height: "auto",
+            })}
+            icon={styleMeta.icon}
+          >
+            {resolveStatusLabel(code, ref?.name)}
+          </Tag>
+        );
+      },
+    },
+    {
+      title: t("profileMyApps.columns.installs"),
       dataIndex: "install_count",
       key: "installs",
-      width: 110,
+      width: 118,
       sorter: (a, b) => a.install_count - b.install_count,
     },
     {
-      title: "Доступ",
+      title: t("profileMyApps.columns.access"),
       dataIndex: "is_public",
       key: "is_public",
-      width: 120,
-      render: (v: unknown) => (v ? <Tag color="blue">Публичное</Tag> : <Tag color="gold">Приватное</Tag>),
+      width: 108,
+      render: (v: unknown) =>
+        v ? (
+          <Tag {...tagColorProps("blue", { marginRight: 0 })}>
+            {t("profileMyApps.publicTag")}
+          </Tag>
+        ) : (
+          <Tag {...tagColorProps("gold", { marginRight: 0 })}>
+            {t("profileMyApps.privateTag")}
+          </Tag>
+        ),
     },
     {
-      title: "Действия",
+      title: t("profileMyApps.columns.actions"),
       key: "actions",
-      width: 240,
+      width: 96,
       toggleable: false,
       render: (_: unknown, rec) => (
-        <Space size="small">
-          {(rec.approval_status === "draft" || rec.approval_status === "rejected") && (
-            <Tooltip title="Отправить на модерацию">
+        <Space size={4}>
+          {(rec.approval_status === "draft" ||
+            rec.approval_status === "rejected") && (
+            <Tooltip title={t("profileMyApps.submitForReview")}>
               <Button
                 size="small"
                 icon={<RocketOutlined />}
+                aria-label={`${t("profileMyApps.submitForReview")}: ${rec.name}`}
+                style={{ minWidth: 28, minHeight: 28 }}
+                loading={submitM.isPending && submitM.variables === rec.id}
                 onClick={() => submitM.mutate(rec.id)}
-              >
-                На модерацию
-              </Button>
+              />
             </Tooltip>
           )}
           <Popconfirm
-            title="Удалить приложение?"
-            description="Вместе со всеми версиями."
-            onConfirm={() => delM.mutate(rec.id)}
-            okText="Удалить"
-            cancelText="Отмена"
+            title={t("profileMyApps.deleteConfirmTitle", { name: rec.name })}
+            description={t("profileMyApps.deleteConfirmDesc")}
+            onConfirm={() => delM.mutateAsync(rec.id)}
+            okText={t("common.delete")}
+            cancelText={t("common.cancel")}
             okButtonProps={{ danger: true }}
           >
-            <Button size="small" danger icon={<DeleteOutlined />} />
+            <Tooltip title={t("profileMyApps.deleteAction")}>
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                aria-label={`${t("profileMyApps.deleteAction")}: ${rec.name}`}
+                style={{ minWidth: 28, minHeight: 28 }}
+                loading={delM.isPending && delM.variables === rec.id}
+              />
+            </Tooltip>
           </Popconfirm>
         </Space>
       ),
     },
   ];
 
+  const uploadControl = canUpload ? (
+    <Upload
+      accept=".zip"
+      showUploadList={false}
+      beforeUpload={(file) => {
+        uploadM.mutate(file);
+        return false;
+      }}
+    >
+      <Button
+        type="primary"
+        icon={<CloudUploadOutlined />}
+        loading={uploadM.isPending}
+      >
+        {t("profileMyApps.uploadNewApp")}
+      </Button>
+    </Upload>
+  ) : null;
+
   return (
     <>
       <Space
-        style={{ width: "100%", justifyContent: "space-between", marginBottom: 16 }}
+        wrap
+        style={{
+          width: "100%",
+          justifyContent: "space-between",
+          marginBottom: 16,
+        }}
       >
         <Typography.Title level={5} style={{ margin: 0 }}>
-          Загруженные мной приложения
+          {t("profileMyApps.title")}
         </Typography.Title>
-        {canUpload && (
-          <Upload
-            accept=".zip"
-            showUploadList={false}
-            beforeUpload={(file) => {
-              uploadM.mutate(file);
-              return false;
-            }}
-          >
-            <Button type="primary" icon={<CloudUploadOutlined />} loading={uploadM.isPending}>
-              Загрузить новое приложение
-            </Button>
-          </Upload>
-        )}
+        {uploadControl}
       </Space>
 
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="ZIP-архив должен содержать manifest.json, папку frontend/ (UI), logic/ (серверная часть), logo.png и README.md"
+        title={t("profileMyApps.zipHint")}
       />
 
       <DataTable<AppPackageRead>
         tableKey="apps.mine"
         rowKey="id"
+        fitContainer
+        size="small"
         columns={columns}
         dataSource={mineQ.data}
         loading={mineQ.isLoading}
+        error={mineQ.error}
+        onRetry={() => mineQ.refetch()}
         pagination={{ pageSize: 20 }}
+        locale={{
+          emptyText: (
+            <EmptyState
+              icon={<AppstoreAddOutlined />}
+              title={t("profileMyApps.emptyTitle")}
+              description={t("profileMyApps.emptyDesc")}
+              primaryAction={uploadControl ?? undefined}
+            />
+          ),
+        }}
       />
     </>
   );

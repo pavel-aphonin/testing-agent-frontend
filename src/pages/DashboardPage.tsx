@@ -1,43 +1,67 @@
 import {
+  AlignLeftOutlined,
+  AppstoreOutlined,
+  AreaChartOutlined,
+  BarChartOutlined,
+  BoxPlotOutlined,
+  CodeOutlined,
+  ColumnHeightOutlined,
+  CompassOutlined,
+  DashboardOutlined,
   DeleteOutlined,
+  DotChartOutlined,
+  FieldTimeOutlined,
+  FilterOutlined,
+  FundOutlined,
+  HeatMapOutlined,
+  LineChartOutlined,
+  NumberOutlined,
+  PercentageOutlined,
+  PieChartOutlined,
   PlusOutlined,
+  RadarChartOutlined,
+  RiseOutlined,
+  SearchOutlined,
   SettingOutlined,
+  SlidersOutlined,
+  StarOutlined,
+  StockOutlined,
+  TableOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
+  Card,
+  Col,
   Dropdown,
-  Empty,
   Form,
   Input,
   Modal,
   Popconfirm,
+  Popover,
+  Row,
   Space,
-  Spin,
-  Tag,
   theme as antdTheme,
   Tooltip,
   Typography,
 } from "antd";
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-// react-grid-layout 2.x drops the old ``WidthProvider`` HOC in favor
-// of a ``useContainerWidth`` hook. ``@types/react-grid-layout@1.x``
-// predates that change, so we cast the imports to loose types and
-// read the hook's real return shape below.
-import { Responsive as ResponsiveRaw, useContainerWidth as useContainerWidthRaw } from "react-grid-layout";
+import type React from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Responsive as ResponsiveRaw,
+  useContainerWidth as useContainerWidthRaw,
+} from "react-grid-layout";
+
 const Responsive = ResponsiveRaw as unknown as React.ComponentType<any>;
-// The hook actually returns an *object*
-// ``{ width, mounted, containerRef, measureWidth }`` — not a tuple.
-// Earlier I destructured it as ``[ref, width]`` which gave
-// ``undefined`` for both in production and crashed the render.
 const useContainerWidth = useContainerWidthRaw as unknown as (opts?: {
   measureBeforeMount?: boolean;
   initialWidth?: number;
 }) => {
   width: number;
   mounted: boolean;
-  containerRef: React.MutableRefObject<HTMLDivElement | null>;
+  containerRef: React.RefObject<HTMLDivElement | null>;
   measureWidth: () => void;
 };
 
@@ -68,23 +92,15 @@ import {
 import { DashboardSettingsDrawer } from "@/components/dashboard/DashboardSettingsDrawer";
 import { WidgetSettingsDrawer } from "@/components/dashboard/WidgetSettingsDrawer";
 import { WidgetShell } from "@/components/dashboard/WidgetShell";
+import { EmptyState } from "@/components/EmptyState";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
 import type { DashboardWidgetRead, WidgetType } from "@/types";
 import { notify } from "@/utils/notify";
 
-
-/**
- * Dashboard page — router-style:
- *   /dashboard           → redirect to the current workspace's system dashboard
- *   /dashboard/:id       → specific dashboard
- *
- * Inside one page we show:
- *   - top row with workspace's dashboards as tabs + "+" to create
- *   - react-grid-layout holding WidgetShell instances
- *   - "Добавить виджет" and "Настройки дашборда" buttons for editors
- */
 export function DashboardPage() {
+  const { t } = useTranslation();
   const { id } = useParams<{ id?: string }>();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -92,23 +108,20 @@ export function DashboardPage() {
   const ws = useWorkspaceStore((s) => s.current);
   const { token } = antdTheme.useToken();
 
-  // Workspace-level list for the tab switcher.
   const listQ = useQuery({
     queryKey: ["dashboards", ws?.id ?? "none"],
     queryFn: () => (ws ? listDashboards(ws.id) : Promise.resolve([])),
     enabled: Boolean(ws),
   });
 
-  // When arriving at /dashboard without an id, pick the workspace's
-  // system dashboard (``is_system=true``). If there's none yet (new
-  // workspace, race), fall back to the first entry in the list.
   const list = listQ.data ?? [];
   const systemDash = list.find((d) => d.is_system);
+  const fallbackDash = systemDash ?? list[0];
   useEffect(() => {
-    if (!id && systemDash) {
-      nav(`/dashboard/${systemDash.id}`, { replace: true });
+    if (!id && fallbackDash) {
+      nav(`/dashboard/${fallbackDash.id}`, { replace: true });
     }
-  }, [id, systemDash?.id, nav]);
+  }, [id, fallbackDash, nav]);
 
   const dashQ = useQuery({
     queryKey: ["dashboard", id],
@@ -117,8 +130,6 @@ export function DashboardPage() {
   });
   const dash = dashQ.data;
 
-  // Local draft of widgets so drag/resize doesn't have to round-trip
-  // the backend for every mouse move. Reset when the upstream changes.
   const [widgets, setWidgets] = useState<DashboardWidgetRead[]>([]);
   useEffect(() => {
     if (dash?.widgets) setWidgets(dash.widgets);
@@ -129,26 +140,47 @@ export function DashboardPage() {
   const [dashSettingsOpen, setDashSettingsOpen] = useState(false);
 
   const saveLayoutM = useMutation({
-    mutationFn: (items: { id: string; grid_x: number; grid_y: number; grid_w: number; grid_h: number }[]) =>
-      saveLayout(id!, items),
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Не удалось сохранить раскладку"),
+    mutationFn: (
+      items: {
+        id: string;
+        grid_x: number;
+        grid_y: number;
+        grid_w: number;
+        grid_h: number;
+      }[],
+    ) => saveLayout(id!, items),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["dashboard", id] });
+    },
+    onError: (e: any) =>
+      notify.error(e?.response?.data?.detail ?? t("dashboard.layoutSaveFailed")),
   });
+
+  const layoutDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (layoutDebounceRef.current) {
+        clearTimeout(layoutDebounceRef.current);
+      }
+    };
+  }, [id]);
 
   const addWidgetM = useMutation({
     mutationFn: (wt: WidgetType) => {
-      // Per-type default grid footprint.
-      //   table  → full row, tall (plenty of rows usually)
-      //   stat / progress / sparkline → compact tiles (3x2)
-      //   everything else → half row (6x4)
       let grid_w = 6;
       let grid_h = 4;
-      if (wt === "table") { grid_w = 12; grid_h = 5; }
-      else if (wt === "stat" || wt === "progress" || wt === "sparkline") { grid_w = 3; grid_h = 2; }
+      if (wt === "table") {
+        grid_w = 12;
+        grid_h = 5;
+      } else if (wt === "stat" || wt === "progress" || wt === "sparkline") {
+        grid_w = 3;
+        grid_h = 2;
+      }
       return addWidget(id!, {
         widget_type: wt,
-        title: "Новый виджет",
+        title: t("dashboard.newWidgetDefaultTitle"),
         grid_x: 0,
-        grid_y: 1000, // put at the bottom; RGL will compact
+        grid_y: 1000,
         grid_w,
         grid_h,
       });
@@ -156,6 +188,8 @@ export function DashboardPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["dashboard", id] });
     },
+    onError: (e: any) =>
+      notify.error(e?.response?.data?.detail ?? t("dashboard.widgetAddFailed")),
   });
 
   const addFromTemplateM = useMutation({
@@ -163,25 +197,32 @@ export function DashboardPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["dashboard", id] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) =>
+      notify.error(e?.response?.data?.detail ?? t("dashboard.widgetAddFailed")),
   });
 
   const delWidgetM = useMutation({
     mutationFn: (wid: string) => deleteWidget(wid),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["dashboard", id] }),
+    onError: (e: any) =>
+      notify.error(e?.response?.data?.detail ?? t("dashboard.widgetDeleteFailed")),
   });
 
   const delDashM = useMutation({
     mutationFn: () => deleteDashboard(id!),
     onSuccess: () => {
-      notify.success("Дашборд удалён");
+      notify.success(t("dashboard.deletedToast"));
       qc.invalidateQueries({ queryKey: ["dashboards"] });
-      if (systemDash) nav(`/dashboard/${systemDash.id}`, { replace: true });
+      const nextDash =
+        list.find((d) => d.id !== id && d.is_system) ??
+        list.find((d) => d.id !== id);
+      if (nextDash) nav(`/dashboard/${nextDash.id}`, { replace: true });
       else nav("/dashboard", { replace: true });
     },
+    onError: (e: any) =>
+      notify.error(e?.response?.data?.detail ?? t("dashboard.deleteFailedToast")),
   });
 
-  // Map widgets → RGL layout items (12-col grid).
   const layout: RGLLayoutItem[] = useMemo(
     () =>
       widgets.map((w) => ({
@@ -198,33 +239,79 @@ export function DashboardPage() {
 
   const onLayoutChange = (next: readonly any[]) => {
     if (!dash?.can_edit || !id) return;
-    // Apply locally first for responsiveness, then debounce-push to server.
+    const savedById = new Map((dash.widgets ?? []).map((w) => [w.id, w]));
+    const hasDiff = next.some((l) => {
+      const saved = savedById.get(l.i);
+      if (!saved) return false;
+      return (
+        saved.grid_x !== l.x ||
+        saved.grid_y !== l.y ||
+        saved.grid_w !== l.w ||
+        saved.grid_h !== l.h
+      );
+    });
+    if (!hasDiff) {
+      if (layoutDebounceRef.current) {
+        clearTimeout(layoutDebounceRef.current);
+        layoutDebounceRef.current = null;
+      }
+      return;
+    }
+
     setWidgets((prev) =>
       prev.map((w) => {
         const l = next.find((n) => n.i === w.id);
-        return l ? { ...w, grid_x: l.x, grid_y: l.y, grid_w: l.w, grid_h: l.h } : w;
+        return l
+          ? { ...w, grid_x: l.x, grid_y: l.y, grid_w: l.w, grid_h: l.h }
+          : w;
       }),
     );
-    saveLayoutM.mutate(
-      next.map((l) => ({
-        id: l.i,
-        grid_x: l.x,
-        grid_y: l.y,
-        grid_w: l.w,
-        grid_h: l.h,
-      })),
-    );
+
+    const payload = next.map((l) => ({
+      id: l.i,
+      grid_x: l.x,
+      grid_y: l.y,
+      grid_w: l.w,
+      grid_h: l.h,
+    }));
+
+    if (layoutDebounceRef.current) {
+      clearTimeout(layoutDebounceRef.current);
+    }
+    layoutDebounceRef.current = setTimeout(() => {
+      layoutDebounceRef.current = null;
+      saveLayoutM.mutate(payload);
+    }, 600);
   };
 
   if (!ws) {
-    return <Empty description="Выберите рабочее пространство" />;
+    return <EmptyState title={t("dashboard.selectWorkspace")} />;
   }
+
   if (listQ.isLoading || dashQ.isLoading) {
-    return <div style={{ textAlign: "center", padding: 60 }}><Spin size="large" /></div>;
+    return (
+      <Row gutter={[12, 12]}>
+        {[0, 1, 2].map((idx) => (
+          <Col xs={24} md={8} key={idx}>
+            <Card loading style={{ minHeight: 220, borderRadius: 10 }} />
+          </Col>
+        ))}
+      </Row>
+    );
   }
+
+  const isAddingWidget = addWidgetM.isPending || addFromTemplateM.isPending;
 
   return (
     <>
+      <QueryErrorAlert
+        error={listQ.error || dashQ.error}
+        onRetry={() => {
+          listQ.refetch();
+          if (id) dashQ.refetch();
+        }}
+      />
+
       {/* Tab-like switcher with system first + "+" to create */}
       <Space
         style={{ width: "100%", justifyContent: "space-between", marginBottom: 12 }}
@@ -236,56 +323,115 @@ export function DashboardPage() {
             return (
               <Button
                 key={d.id}
-                type={active ? "primary" : "text"}
+                type={active ? "primary" : "default"}
                 onClick={() => nav(`/dashboard/${d.id}`)}
                 size="middle"
                 style={{ borderRadius: 999, paddingInline: 14 }}
               >
-                <span style={{ marginRight: 6 }}>{d.icon ?? (d.is_system ? "📊" : "📈")}</span>
-                {d.name}
+                <span style={{ marginRight: 6, display: "inline-flex", alignItems: "center" }}>
+                  {d.icon && !["📊", "📈", "📉"].includes(d.icon.trim()) ? (
+                    <span>{d.icon}</span>
+                  ) : d.is_system && !d.icon ? (
+                    <DashboardOutlined />
+                  ) : d.icon ? (
+                    <BarChartOutlined />
+                  ) : (
+                    <FundOutlined />
+                  )}
+                </span>
+                <span>{d.name}</span>
                 {d.is_system && (
-                  <Tag color="default" style={{ marginLeft: 8 }}>
-                    системный
-                  </Tag>
+                  <span
+                    style={{
+                      marginLeft: 8,
+                      padding: "1px 8px",
+                      borderRadius: 999,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      lineHeight: "18px",
+                      // C2 WCAG 2.2 AA/AAA fix: dark scrim over active red #D42416 gives >= 8.4:1 contrast with #fff!
+                      background: active
+                        ? "rgba(0, 0, 0, 0.28)"
+                        : token.colorFillSecondary,
+                      color: active ? "#ffffff" : token.colorText,
+                    }}
+                  >
+                    {t("dashboard.systemBadge")}
+                  </span>
                 )}
               </Button>
             );
           })}
-          <Tooltip title="Создать пользовательский дашборд">
+          <Tooltip title={t("dashboard.createDashboardTooltip")}>
             <Button
               type="dashed"
               icon={<PlusOutlined />}
+              aria-label={t("dashboard.createDashboardAria")}
               onClick={() => setCreateOpen(true)}
             />
           </Tooltip>
         </Space>
 
         {dash && (
-          <Space>
+          <Space wrap>
             {dash.can_edit && (
               <AddWidgetButton
+                buttonType={widgets.length === 0 ? "default" : "primary"}
+                loading={isAddingWidget}
                 onAdd={(wt) => addWidgetM.mutate(wt)}
                 onAddFromTemplate={(tid) => addFromTemplateM.mutate(tid)}
               />
             )}
+            <Dropdown
+              trigger={["click"]}
+              menu={{
+                items: [
+                  {
+                    key: "templates",
+                    icon: <StarOutlined />,
+                    label: t("dashboard.catalogTemplatesItem", {
+                      defaultValue: "Шаблоны виджетов",
+                    }),
+                    onClick: () => nav("/widget-templates"),
+                  },
+                  {
+                    key: "packages",
+                    icon: <CodeOutlined />,
+                    label: t("dashboard.catalogPackagesItem", {
+                      defaultValue: "Пакеты виджетов",
+                    }),
+                    onClick: () => nav("/widget-packages"),
+                  },
+                ],
+              }}
+            >
+              <Button icon={<AppstoreOutlined />}>
+                {t("dashboard.catalogBtn", { defaultValue: "Каталог виджетов" })}
+              </Button>
+            </Dropdown>
             {dash.can_edit && (
-              <Tooltip title="Настройки дашборда">
+              <Tooltip title={t("dashboard.dashboardSettingsTooltip")}>
                 <Button
                   icon={<SettingOutlined />}
+                  aria-label={t("dashboard.dashboardSettingsAria")}
                   onClick={() => setDashSettingsOpen(true)}
                 />
               </Tooltip>
             )}
             {dash && !dash.is_system && dash.owner_user_id === me?.id && (
               <Popconfirm
-                title="Удалить дашборд?"
+                title={t("dashboard.deleteDashboardConfirm")}
                 onConfirm={() => delDashM.mutate()}
                 okButtonProps={{ danger: true }}
-                okText="Удалить"
-                cancelText="Отмена"
+                okText={t("common.delete")}
+                cancelText={t("common.cancel")}
               >
-                <Button danger icon={<DeleteOutlined />}>
-                  Удалить
+                <Button
+                  danger
+                  icon={<DeleteOutlined />}
+                  loading={delDashM.isPending}
+                >
+                  {t("common.delete")}
                 </Button>
               </Popconfirm>
             )}
@@ -294,29 +440,46 @@ export function DashboardPage() {
       </Space>
 
       {dash && dash.description && (
-        <Typography.Paragraph type="secondary" style={{ marginTop: -4, marginBottom: 12 }}>
+        <Typography.Paragraph
+          type="secondary"
+          style={{ marginTop: -4, marginBottom: 12 }}
+        >
           {dash.description}
         </Typography.Paragraph>
       )}
 
       {widgets.length === 0 ? (
-        <Empty
-          description={
-            dash?.can_edit
-              ? "Пока нет виджетов — добавьте первый сверху справа"
-              : "Пока нет виджетов"
-          }
-          style={{ padding: 60 }}
-        />
+        <Card>
+          <EmptyState
+            icon={<DashboardOutlined />}
+            title={t("dashboard.emptyTitle")}
+            description={
+              dash?.can_edit
+                ? t("dashboard.emptyEditDesc")
+                : t("dashboard.emptyReadOnlyDesc")
+            }
+            primaryAction={
+              dash?.can_edit ? (
+                <AddWidgetButton
+                  plusLabel
+                  loading={isAddingWidget}
+                  onAdd={(wt) => addWidgetM.mutate(wt)}
+                  onAddFromTemplate={(tid) => addFromTemplateM.mutate(tid)}
+                />
+              ) : undefined
+            }
+          />
+        </Card>
       ) : (
         <GridHost
           layout={layout}
           widgets={widgets}
           canEdit={dash?.can_edit ?? false}
+          deletingWidgetId={delWidgetM.isPending ? (delWidgetM.variables ?? null) : null}
           token={token}
           onLayoutChange={onLayoutChange}
           onEdit={(w) => setEditing(w)}
-          onDelete={(id) => delWidgetM.mutateAsync(id)}
+          onDelete={(wid) => delWidgetM.mutateAsync(wid)}
         />
       )}
 
@@ -346,16 +509,11 @@ export function DashboardPage() {
   );
 }
 
-/**
- * Host for ``<Responsive>`` that measures its own container via the
- * ``useContainerWidth`` hook (react-grid-layout v2 replaced the old
- * ``WidthProvider`` HOC with this pattern). Lives in its own
- * component so the hook is called at a predictable spot in the tree.
- */
 function GridHost({
   layout,
   widgets,
   canEdit,
+  deletingWidgetId,
   token,
   onLayoutChange,
   onEdit,
@@ -364,6 +522,7 @@ function GridHost({
   layout: RGLLayoutItem[];
   widgets: DashboardWidgetRead[];
   canEdit: boolean;
+  deletingWidgetId: string | null;
   token: ReturnType<typeof antdTheme.useToken>["token"];
   onLayoutChange: (next: readonly any[]) => void;
   onEdit: (w: DashboardWidgetRead) => void;
@@ -371,7 +530,10 @@ function GridHost({
 }) {
   const { width, containerRef } = useContainerWidth();
   return (
-    <div ref={containerRef} style={{ background: "transparent" }}>
+    <div
+      ref={containerRef}
+      style={{ background: "transparent", width: "100%", minWidth: 0 }}
+    >
       <style>{`
         .react-grid-item > .react-resizable-handle::after {
           border-color: ${token.colorBorder};
@@ -401,6 +563,7 @@ function GridHost({
               <WidgetShell
                 widget={w}
                 canEdit={canEdit}
+                deleting={deletingWidgetId === w.id}
                 onEdit={() => onEdit(w)}
                 onDelete={() => onDelete(w.id)}
               />
@@ -412,49 +575,74 @@ function GridHost({
   );
 }
 
+/* ═══ Grouped & Searchable Vector-Icon Widget Picker ═══ */
 
-/* ═══ Add widget dropdown ═══ */
+type WidgetGroupKey =
+  | "groupKpi"
+  | "groupTrends"
+  | "groupComparisons"
+  | "groupProportions";
 
-// Full ApexCharts catalog + our own Table. Order mirrors the chart-types
-// navigation on apexcharts.com/docs so it's trivial to compare against
-// the library's list.
-const ADD_ITEMS: { key: WidgetType; label: string; icon: string }[] = [
-  // Our own compact primitives first — they're what most dashboards need
-  { key: "stat",          label: "KPI / одно число",        icon: "#️⃣" },
-  { key: "progress",      label: "Прогресс (кольцо/бар)",   icon: "◯" },
-  { key: "sparkline",     label: "Спарклайн",               icon: "〰" },
-  { key: "custom",        label: "Пользовательский (пакет)", icon: "🧩" },
-  // ApexCharts catalogue in the order it appears on apexcharts.com/docs
-  { key: "line",          label: "Линейный график",         icon: "📈" },
-  { key: "area",          label: "Область",                 icon: "🌊" },
-  { key: "bar",           label: "Столбцы (вертикальные)",  icon: "📊" },
-  { key: "barHorizontal", label: "Столбцы (горизонтальные)", icon: "📏" },
-  { key: "mixed",         label: "Смешанный (линия+столбцы)", icon: "🎚" },
-  { key: "rangeArea",     label: "Диапазонная область",     icon: "🎭" },
-  { key: "rangeBar",      label: "Timeline (range bar)",    icon: "🗓" },
-  { key: "funnel",        label: "Воронка",                 icon: "🧪" },
-  { key: "candlestick",   label: "Свечи",                   icon: "🕯" },
-  { key: "boxplot",       label: "Boxplot (ящик с усами)",  icon: "📦" },
-  { key: "bubble",        label: "Пузырьки",                icon: "🫧" },
-  { key: "scatter",       label: "Точки",                   icon: "•" },
-  { key: "heatmap",       label: "Тепловая карта",          icon: "🔥" },
-  { key: "treemap",       label: "Treemap",                 icon: "◼" },
-  { key: "pie",           label: "Круговая",                icon: "🥧" },
-  { key: "donut",         label: "Кольцо",                  icon: "🍩" },
-  { key: "radar",         label: "Радар",                   icon: "🕸" },
-  { key: "polarArea",     label: "Полярная",                icon: "🌐" },
-  { key: "radialBar",     label: "Радиальные бары",         icon: "⚪" },
-  { key: "table",         label: "Таблица",                 icon: "🗂" },
+interface WidgetCatalogEntry {
+  key: WidgetType;
+  group: WidgetGroupKey;
+  icon: React.ReactNode;
+}
+
+const WIDGET_CATALOG: WidgetCatalogEntry[] = [
+  // KPIs & summaries
+  { key: "stat", group: "groupKpi", icon: <NumberOutlined /> },
+  { key: "progress", group: "groupKpi", icon: <PercentageOutlined /> },
+  { key: "sparkline", group: "groupKpi", icon: <RiseOutlined /> },
+  { key: "custom", group: "groupKpi", icon: <CodeOutlined /> },
+  // Trends & time series
+  { key: "line", group: "groupTrends", icon: <LineChartOutlined /> },
+  { key: "area", group: "groupTrends", icon: <AreaChartOutlined /> },
+  { key: "mixed", group: "groupTrends", icon: <SlidersOutlined /> },
+  { key: "rangeArea", group: "groupTrends", icon: <ColumnHeightOutlined /> },
+  { key: "rangeBar", group: "groupTrends", icon: <FieldTimeOutlined /> },
+  { key: "candlestick", group: "groupTrends", icon: <StockOutlined /> },
+  // Comparisons & distributions
+  { key: "bar", group: "groupComparisons", icon: <BarChartOutlined /> },
+  { key: "barHorizontal", group: "groupComparisons", icon: <AlignLeftOutlined /> },
+  { key: "funnel", group: "groupComparisons", icon: <FilterOutlined /> },
+  { key: "boxplot", group: "groupComparisons", icon: <BoxPlotOutlined /> },
+  { key: "scatter", group: "groupComparisons", icon: <DotChartOutlined /> },
+  { key: "bubble", group: "groupComparisons", icon: <DotChartOutlined /> },
+  { key: "radar", group: "groupComparisons", icon: <RadarChartOutlined /> },
+  // Proportions, matrices & tables
+  { key: "pie", group: "groupProportions", icon: <PieChartOutlined /> },
+  { key: "donut", group: "groupProportions", icon: <PieChartOutlined /> },
+  { key: "polarArea", group: "groupProportions", icon: <CompassOutlined /> },
+  { key: "radialBar", group: "groupProportions", icon: <DashboardOutlined /> },
+  { key: "heatmap", group: "groupProportions", icon: <HeatMapOutlined /> },
+  { key: "treemap", group: "groupProportions", icon: <AppstoreOutlined /> },
+  { key: "table", group: "groupProportions", icon: <TableOutlined /> },
 ];
 
+const ICON_BY_WIDGET_TYPE: Record<WidgetType, React.ReactNode> = Object.fromEntries(
+  WIDGET_CATALOG.map((item) => [item.key, item.icon]),
+) as Record<WidgetType, React.ReactNode>;
+
 function AddWidgetButton({
+  plusLabel = false,
+  buttonType = "primary",
+  loading = false,
   onAdd,
   onAddFromTemplate,
 }: {
+  plusLabel?: boolean;
+  buttonType?: "primary" | "default";
+  loading?: boolean;
   onAdd: (wt: WidgetType) => void;
   onAddFromTemplate: (templateId: string) => void;
 }) {
+  const { t } = useTranslation();
+  const { token } = antdTheme.useToken();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const ws = useWorkspaceStore((s) => s.current);
+
   const templatesQ = useQuery({
     queryKey: ["widget-templates", ws?.id ?? "none"],
     queryFn: () => (ws ? listWidgetTemplates(ws.id) : Promise.resolve([])),
@@ -462,47 +650,284 @@ function AddWidgetButton({
     staleTime: 60_000,
   });
 
-  const templates = templatesQ.data ?? [];
-  const items: NonNullable<React.ComponentProps<typeof Dropdown>["menu"]>["items"] = [];
+  const q = search.trim().toLowerCase();
 
-  if (templates.length > 0) {
-    items.push({
-      key: "group-templates",
-      type: "group",
-      label: "Из шаблонов команды",
-      children: templates.map((t) => ({
-        key: `t:${t.id}`,
-        label: (
-          <span>
-            {t.icon ?? "⭐"} {t.name}
-            <Typography.Text type="secondary" style={{ fontSize: 11, marginLeft: 8 }}>
-              {t.widget_type}
-            </Typography.Text>
-          </span>
-        ),
-        onClick: () => onAddFromTemplate(t.id),
-      })),
-    });
-    items.push({ type: "divider" as const });
-  }
+  const matchingTemplates = useMemo(() => {
+    const all = templatesQ.data ?? [];
+    if (!q) return all;
+    return all.filter(
+      (tpl) =>
+        tpl.name.toLowerCase().includes(q) ||
+        t(`dashboard.widgetTypes.${tpl.widget_type}`).toLowerCase().includes(q),
+    );
+  }, [q, t, templatesQ.data]);
 
-  items.push({
-    key: "group-standard",
-    type: "group",
-    label: "Стандартные типы",
-    children: ADD_ITEMS.map((it) => ({
-      key: it.key,
-      label: <span>{it.icon} {it.label}</span>,
-      onClick: () => onAdd(it.key),
-    })),
-  });
+  const groupedStandard = useMemo(() => {
+    const groupOrder: WidgetGroupKey[] = [
+      "groupKpi",
+      "groupTrends",
+      "groupComparisons",
+      "groupProportions",
+    ];
+    return groupOrder
+      .map((gk) => {
+        const entries = WIDGET_CATALOG.filter((entry) => {
+          if (entry.group !== gk) return false;
+          if (!q) return true;
+          const label = t(`dashboard.widgetTypes.${entry.key}`).toLowerCase();
+          return label.includes(q) || entry.key.toLowerCase().includes(q);
+        });
+        return {
+          groupKey: gk,
+          groupLabel: t(`dashboard.${gk}`),
+          entries,
+        };
+      })
+      .filter((g) => g.entries.length > 0);
+  }, [q, t]);
+
+  const hasAnyMatch = matchingTemplates.length > 0 || groupedStandard.length > 0;
+
+  const pickerContent = (
+    <div style={{ width: "min(360px, calc(100vw - 48px))" }}>
+      <style>{`
+        .ta-widget-pick-btn:hover {
+          background: ${token.colorFillTertiary} !important;
+        }
+        .ta-widget-pick-btn:focus-visible {
+          outline: 2px solid ${token.colorPrimary};
+          outline-offset: -2px;
+        }
+      `}</style>
+      <Input
+        autoFocus
+        allowClear
+        size="small"
+        prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+        placeholder={t("dashboard.searchWidgetPlaceholder")}
+        aria-label={t("dashboard.searchWidgetPlaceholder")}
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        style={{ marginBottom: 8 }}
+      />
+      <div
+        role="region"
+        aria-label={t("dashboard.addWidgetBtn")}
+        style={{
+          maxHeight: 340,
+          overflowY: "auto",
+          overscrollBehavior: "contain",
+          scrollbarGutter: "stable",
+          paddingRight: 4,
+          paddingBlock: 6,
+          borderTop: `1px solid ${token.colorSplit}`,
+          borderBottom: `1px solid ${token.colorSplit}`,
+        }}
+      >
+        {!hasAnyMatch ? (
+          <Typography.Text
+            type="secondary"
+            style={{ display: "block", textAlign: "center", padding: "16px 8px", fontSize: 12 }}
+          >
+            {t("dashboard.noWidgetsMatch")}
+          </Typography.Text>
+        ) : (
+          <>
+            {matchingTemplates.length > 0 && (
+              <div style={{ marginBottom: 8 }}>
+                <Typography.Text
+                  type="secondary"
+                  strong
+                  style={{
+                    display: "block",
+                    fontSize: 11,
+                    textTransform: "uppercase",
+                    letterSpacing: 0.4,
+                    padding: "4px 6px",
+                  }}
+                >
+                  {t("dashboard.groupTemplates")}
+                </Typography.Text>
+                {matchingTemplates.map((tpl) => (
+                  <button
+                    key={`tpl-${tpl.id}`}
+                    type="button"
+                    className="ta-widget-pick-btn"
+                    onClick={() => {
+                      setOpen(false);
+                      setSearch("");
+                      onAddFromTemplate(tpl.id);
+                    }}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "6px 8px",
+                      border: "none",
+                      borderRadius: token.borderRadiusSM,
+                      background: "transparent",
+                      color: token.colorText,
+                      fontSize: 13,
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: token.colorPrimary,
+                        display: "inline-flex",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {ICON_BY_WIDGET_TYPE[tpl.widget_type] ?? <StarOutlined />}
+                    </span>
+                    <span
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        fontWeight: 500,
+                      }}
+                    >
+                      {tpl.name}
+                    </span>
+                    <Typography.Text type="secondary" style={{ fontSize: 11, flexShrink: 0 }}>
+                      {t(`dashboard.widgetTypes.${tpl.widget_type}`)}
+                    </Typography.Text>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {groupedStandard.map((g) => (
+              <div key={g.groupKey} style={{ marginBottom: 8 }}>
+                <Typography.Text
+                  type="secondary"
+                  strong
+                  style={{
+                    display: "block",
+                    fontSize: 11,
+                    textTransform: "uppercase",
+                    letterSpacing: 0.4,
+                    padding: "4px 6px",
+                  }}
+                >
+                  {g.groupLabel}
+                </Typography.Text>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: 4,
+                  }}
+                >
+                  {g.entries.map((entry) => {
+                    const label = t(`dashboard.widgetTypes.${entry.key}`);
+                    return (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        className="ta-widget-pick-btn"
+                        title={label}
+                        onClick={() => {
+                          setOpen(false);
+                          setSearch("");
+                          onAdd(entry.key);
+                        }}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: "7px 8px",
+                          border: `1px solid ${token.colorBorderSecondary}`,
+                          borderRadius: token.borderRadiusSM,
+                          background: token.colorBgContainer,
+                          color: token.colorText,
+                          fontSize: 12,
+                          lineHeight: 1.25,
+                          textAlign: "left",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <span
+                          style={{
+                            color: token.colorPrimary,
+                            fontSize: 15,
+                            display: "inline-flex",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {entry.icon}
+                        </span>
+                        <span
+                          style={{
+                            minWidth: 0,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            display: "-webkit-box",
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: "vertical",
+                          }}
+                        >
+                          {label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 8,
+          marginTop: 8,
+          fontSize: 12,
+        }}
+      >
+        <Link to="/widget-templates" onClick={() => setOpen(false)}>
+          {t("dashboard.catalogTemplatesItem", { defaultValue: "Шаблоны виджетов" })}
+        </Link>
+        <Link to="/widget-packages" onClick={() => setOpen(false)}>
+          {t("dashboard.catalogPackagesItem", { defaultValue: "Пакеты виджетов" })}
+        </Link>
+      </div>
+    </div>
+  );
+
+  const btnText = plusLabel
+    ? t("dashboard.addWidgetPlusBtn")
+    : t("dashboard.addWidgetBtn");
 
   return (
-    <Dropdown menu={{ items }} trigger={["click"]}>
-      <Button type="primary" icon={<PlusOutlined />}>
-        Добавить виджет
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) setSearch("");
+      }}
+      trigger="click"
+      placement="bottomRight"
+      content={pickerContent}
+    >
+      <Button
+        type={buttonType}
+        icon={plusLabel ? undefined : <PlusOutlined />}
+        loading={loading}
+        aria-label={t("dashboard.addWidgetBtn")}
+      >
+        {btnText}
       </Button>
-    </Dropdown>
+    </Popover>
   );
 }
 
@@ -517,17 +942,18 @@ function CreateDashboardModal({
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
+  const { t } = useTranslation();
   const ws = useWorkspaceStore((s) => s.current);
   const [form] = Form.useForm<{ name: string; description?: string; icon?: string }>();
   const m = useMutation({
     mutationFn: (v: { name: string; description?: string; icon?: string }) =>
       createDashboard(ws!.id, v),
     onSuccess: (d) => {
-      notify.success("Дашборд создан");
+      notify.success(t("dashboard.createdToast"));
       form.resetFields();
       onCreated(d.id);
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   return (
@@ -535,27 +961,33 @@ function CreateDashboardModal({
       open={open}
       onCancel={onClose}
       onOk={() => form.submit()}
-      title="Новый дашборд"
-      okText="Создать"
-      cancelText="Отмена"
+      title={t("dashboard.createModal.title")}
+      okText={t("common.create")}
+      cancelText={t("common.cancel")}
       confirmLoading={m.isPending}
       destroyOnHidden
     >
       <Form form={form} layout="vertical" onFinish={(v) => m.mutate(v)}>
         <Form.Item
           name="name"
-          label="Название"
+          label={t("dashboard.createModal.nameLabel")}
           rules={[{ required: true, min: 1, max: 200 }]}
         >
-          <Input placeholder="Например: Релизная аналитика" />
+          <Input
+            autoFocus
+            placeholder={t("dashboard.createModal.namePlaceholder")}
+          />
         </Form.Item>
-        <Form.Item name="icon" label="Иконка">
-          <Input placeholder="📊" maxLength={4} />
+        <Form.Item name="icon" label={t("dashboard.createModal.iconLabel")}>
+          <Input placeholder="KPI" maxLength={4} />
         </Form.Item>
-        <Form.Item name="description" label="Описание">
+        <Form.Item
+          name="description"
+          label={t("dashboard.createModal.descriptionLabel")}
+        >
           <Input.TextArea
             autoSize={{ minRows: 2, maxRows: 5 }}
-            placeholder="Для чего этот дашборд и кого интересует"
+            placeholder={t("dashboard.createModal.descriptionPlaceholder")}
           />
         </Form.Item>
       </Form>

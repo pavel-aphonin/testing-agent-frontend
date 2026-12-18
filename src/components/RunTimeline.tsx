@@ -11,19 +11,64 @@ import {
   theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
+import { apiClient } from "@/api/client";
+import { EmptyState } from "@/components/EmptyState";
+import { useActionLabel } from "@/hooks/useSystemDictionaries";
 import type { RunEdgeSummary } from "@/types";
+import { useTagColorProps } from "@/utils/tagColor";
 
-/**
- * Compact per-step timeline (PER-139). One row per step with the
- * minimum info needed to scan — number, action, element, status,
- * one tiny preview. Clicking a row opens a Drawer with full
- * before/after screenshots, the LLM reasoning, and the RAG verdict
- * detail. Long runs (80+ steps) used to flood the page with
- * full-size screenshots; this version stays small and pushes the
- * heavy view into an on-demand panel.
- */
+const MAX_EDGE_SHOT_CACHE = 400;
+const edgeShotCache = new Map<string, string>();
+
+function setCachedEdgeShot(key: string, blobUrl: string): void {
+  if (edgeShotCache.size >= MAX_EDGE_SHOT_CACHE && !edgeShotCache.has(key)) {
+    const oldestKey = edgeShotCache.keys().next().value;
+    if (oldestKey) {
+      const oldUrl = edgeShotCache.get(oldestKey);
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      edgeShotCache.delete(oldestKey);
+    }
+  }
+  edgeShotCache.set(key, blobUrl);
+}
+
+function useAuthedBlobUrl(path: string | null): string | null {
+  const [blobUrl, setBlobUrl] = useState<string | null>(
+    path ? edgeShotCache.get(path) ?? null : null,
+  );
+  useEffect(() => {
+    if (!path) {
+      setBlobUrl(null);
+      return;
+    }
+    if (edgeShotCache.has(path)) {
+      setBlobUrl(edgeShotCache.get(path)!);
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    apiClient
+      .get(path, { responseType: "blob", signal: controller.signal })
+      .then((res) => {
+        if (cancelled) return;
+        const url = URL.createObjectURL(res.data as Blob);
+        setCachedEdgeShot(path, url);
+        setBlobUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setBlobUrl(null);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [path]);
+  return blobUrl;
+}
+
 interface Props {
   runId: string;
   edges: RunEdgeSummary[];
@@ -31,30 +76,96 @@ interface Props {
 
 interface Row {
   key: number;
+  displayStep: number;
   edge: RunEdgeSummary;
 }
 
-export function RunTimeline({ runId, edges }: Props) {
-  const [openEdge, setOpenEdge] = useState<RunEdgeSummary | null>(null);
-  if (!edges.length) {
-    return (
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        Нет шагов
-      </Typography.Text>
-    );
+function normalizeEdgeActionDetail(edge: RunEdgeSummary): unknown {
+  const details = edge.action_details_json;
+  if (!details) return undefined;
+  const code = (edge.action_type ?? "").trim().toLowerCase();
+  const el =
+    (typeof details.label === "string" && details.label.trim()) ||
+    (typeof details.element_label === "string" && details.element_label.trim()) ||
+    (typeof details.element === "string" && details.element.trim()) ||
+    (typeof details.target_label === "string" && details.target_label.trim()) ||
+    (typeof details.target_test_id === "string" && details.target_test_id.trim()) ||
+    (typeof details.target === "string" && details.target.trim()) ||
+    "";
+  const val =
+    (typeof details.value === "string" && details.value.trim()) ||
+    (typeof details.input_text === "string" && details.input_text.trim()) ||
+    (typeof details.text === "string" && details.text.trim()) ||
+    "";
+  if ((code === "input" || code === "type") && val) {
+    return { ...details, label: val };
   }
+  return { ...details, label: el || val };
+}
+
+function formatEdgeActionDescription(
+  edge: RunEdgeSummary,
+  formatAction: (actionType?: string | null, actionDetail?: unknown) => string,
+  t: (k: string, opts?: Record<string, unknown>) => string,
+): string {
+  const base = formatAction(edge.action_type, normalizeEdgeActionDetail(edge));
+  const details = edge.action_details_json;
+  if (!details) return base;
+  const code = (edge.action_type ?? "").trim().toLowerCase();
+  const el =
+    (typeof details.element === "string" && details.element.trim()) ||
+    (typeof details.target_label === "string" && details.target_label.trim()) ||
+    "";
+  const val =
+    (typeof details.value === "string" && details.value.trim()) ||
+    (typeof details.input_text === "string" && details.input_text.trim()) ||
+    "";
+  if ((code === "input" || code === "type") && val && el && el !== val) {
+    return t("events.inField", { action: base, field: el });
+  }
+  return base;
+}
+
+export function RunTimeline({ runId, edges }: Props) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const { formatAction } = useActionLabel();
+  const [openItem, setOpenItem] = useState<{
+    edge: RunEdgeSummary;
+    displayStep: number;
+  } | null>(null);
+
+  if (!edges.length) {
+    return <EmptyState compact title={t("runTimeline.emptyEdges")} />;
+  }
+
   const sorted: Row[] = [...edges]
-    .sort((a, b) => a.step_idx - b.step_idx)
-    .map((e) => ({ key: e.id, edge: e }));
+    .sort((a, b) => a.step_idx - b.step_idx || a.id - b.id)
+    .map((e, idx) => ({ key: e.id, displayStep: idx + 1, edge: e }));
+  const hasAnyRag = sorted.some((r) => Boolean(r.edge.rag_verdict_json));
 
   const columns: ColumnsType<Row> = [
     {
       title: "#",
       key: "step",
-      width: 56,
-      render: (_, { edge }) => (
-        <Typography.Text strong>{edge.step_idx}</Typography.Text>
-      ),
+      width: 58,
+      render: (_, { displayStep, edge }) => {
+        const hasDiff = edge.step_idx !== displayStep;
+        return (
+          <Tooltip
+            title={
+              hasDiff
+                ? t("runTimeline.stepTooltipDiff", {
+                    step: displayStep,
+                    agentIdx: edge.step_idx,
+                  })
+                : t("runTimeline.stepTooltip", { step: displayStep })
+            }
+          >
+            <Typography.Text strong>{displayStep}</Typography.Text>
+          </Tooltip>
+        );
+      },
     },
     {
       title: "",
@@ -62,69 +173,81 @@ export function RunTimeline({ runId, edges }: Props) {
       width: 36,
       render: (_, { edge }) =>
         edge.success ? (
-          <CheckCircleFilled style={{ color: "#52c41a", fontSize: 16 }} />
+          <CheckCircleFilled style={{ color: token.colorSuccess, fontSize: 16 }} />
         ) : (
-          <CloseCircleFilled style={{ color: "#ff4d4f", fontSize: 16 }} />
+          <CloseCircleFilled style={{ color: token.colorError, fontSize: 16 }} />
         ),
     },
     {
-      title: "Действие",
+      title: t("runTimeline.actionCol"),
       key: "action",
-      render: (_, { edge }) => {
-        const detail = (edge.action_details_json ?? {}) as Record<string, unknown>;
-        const element = (detail.element as string | undefined) ?? "";
-        const value = (detail.value as string | undefined) ?? "";
-        return (
-          <Space size={4} wrap>
-            <Typography.Text>{humanizeAction(edge.action_type, element, value)}</Typography.Text>
-            {value && (
-              <Typography.Text code style={{ fontSize: 11 }}>
-                {value.length > 30 ? `${value.slice(0, 30)}…` : value}
-              </Typography.Text>
-            )}
-          </Space>
-        );
-      },
-    },
-    {
-      title: "Спека",
-      key: "rag",
-      width: 90,
-      render: (_, { edge }) =>
-        edge.rag_verdict_json ? (
-          <RagVerdictBadge verdict={edge.rag_verdict_json} />
-        ) : null,
-    },
-    {
-      title: "После",
-      key: "preview",
-      width: 60,
+      minWidth: 220,
       render: (_, { edge }) => (
-        <PreviewThumb runId={runId} edgeId={edge.id} hasAfter={!!edge.screenshot_after_path} />
+        <Typography.Text>
+          {formatEdgeActionDescription(edge, formatAction, t)}
+        </Typography.Text>
+      ),
+    },
+    ...(hasAnyRag
+      ? [
+          {
+            title: t("runTimeline.specCol"),
+            key: "rag",
+            width: 118,
+            render: (_: unknown, { edge }: Row) =>
+              edge.rag_verdict_json ? (
+                <RagVerdictBadge verdict={edge.rag_verdict_json} />
+              ) : null,
+          },
+        ]
+      : []),
+    {
+      title: t("runTimeline.afterCol"),
+      key: "preview",
+      width: 72,
+      align: "center",
+      render: (_, { edge }) => (
+        <PreviewThumb
+          runId={runId}
+          edgeId={edge.id}
+          hasAfter={!!edge.screenshot_after_path}
+        />
       ),
     },
   ];
 
   return (
-    <>
+    <div style={{ paddingBottom: 4 }}>
       <Table<Row>
         rowKey="key"
         columns={columns}
         dataSource={sorted}
         pagination={false}
         size="small"
+        scroll={{ x: "max-content", y: 440 }}
         onRow={(r) => ({
-          onClick: () => setOpenEdge(r.edge),
+          tabIndex: 0,
+          "aria-label": t("runTimeline.openStepAria", { step: r.displayStep }),
+          onClick: () =>
+            setOpenItem({ edge: r.edge, displayStep: r.displayStep }),
+          onKeyDown: (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setOpenItem({ edge: r.edge, displayStep: r.displayStep });
+            }
+          },
           style: { cursor: "pointer" },
         })}
       />
 
       <EdgeDrawer
         runId={runId}
-        edge={openEdge}
-        onClose={() => setOpenEdge(null)}
+        edge={openItem?.edge ?? null}
+        displayStep={openItem?.displayStep ?? null}
+        formatAction={formatAction}
+        onClose={() => setOpenItem(null)}
       />
-    </>
+    </div>
   );
 }
 
@@ -137,13 +260,18 @@ function PreviewThumb({
   edgeId: number;
   hasAfter: boolean;
 }) {
+  const { t } = useTranslation();
   const { token } = theme.useToken();
-  if (!hasAfter) {
+  const blobUrl = useAuthedBlobUrl(
+    hasAfter ? `/api/runs/${runId}/edges/${edgeId}/screenshot?side=after` : null,
+  );
+  if (!hasAfter || !blobUrl) {
     return (
       <div
         style={{
           width: 44,
           height: 80,
+          margin: "2px auto",
           border: `1px dashed ${token.colorBorder}`,
           borderRadius: 3,
           display: "flex",
@@ -158,47 +286,81 @@ function PreviewThumb({
     );
   }
   return (
-    // Preview disabled here — full inspection happens in the Drawer.
-    // We just want a quick visual marker.
-    <Image
-      preview={false}
-      src={`/api/runs/${runId}/edges/${edgeId}/screenshot?side=after`}
-      alt={`step preview`}
-      width={44}
-      height={80}
-      style={{ objectFit: "cover", borderRadius: 3 }}
-      fallback="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg=="
-    />
+    <div
+      style={{
+        width: 44,
+        height: 80,
+        margin: "2px auto",
+        overflow: "hidden",
+        borderRadius: 3,
+      }}
+    >
+      <Image
+        preview={false}
+        src={blobUrl}
+        alt={t("runTimeline.shotAlt")}
+        width={44}
+        height={80}
+        style={{ objectFit: "cover", borderRadius: 3, display: "block" }}
+      />
+    </div>
   );
 }
 
 function EdgeDrawer({
   runId,
   edge,
+  displayStep,
+  formatAction,
   onClose,
 }: {
   runId: string;
   edge: RunEdgeSummary | null;
+  displayStep: number | null;
+  formatAction: (actionType?: string | null, actionDetail?: unknown) => string;
   onClose: () => void;
 }) {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
+  const tagColorProps = useTagColorProps();
+  const beforePath =
+    edge && edge.screenshot_before_path
+      ? `/api/runs/${runId}/edges/${edge.id}/screenshot?side=before`
+      : null;
+  const afterPath =
+    edge && edge.screenshot_after_path
+      ? `/api/runs/${runId}/edges/${edge.id}/screenshot?side=after`
+      : null;
+  const before = useAuthedBlobUrl(beforePath);
+  const after = useAuthedBlobUrl(afterPath);
   if (!edge) return null;
+  const shownStep = displayStep ?? edge.step_idx;
   const detail = (edge.action_details_json ?? {}) as Record<string, unknown>;
-  const element = (detail.element as string | undefined) ?? "";
-  const value = (detail.value as string | undefined) ?? "";
-  const before = edge.screenshot_before_path
-    ? `/api/runs/${runId}/edges/${edge.id}/screenshot?side=before`
-    : null;
-  const after = edge.screenshot_after_path
-    ? `/api/runs/${runId}/edges/${edge.id}/screenshot?side=after`
-    : null;
+  const value =
+    (typeof detail.value === "string" && detail.value) ||
+    (typeof detail.input_text === "string" && detail.input_text) ||
+    "";
 
   return (
     <Drawer
       title={
-        <Space>
-          <Typography.Text strong>Шаг #{edge.step_idx}</Typography.Text>
-          <Tag color={edge.success ? "green" : "red"}>
-            {edge.success ? "ok" : "fail"}
+        <Space wrap>
+          <Typography.Text strong>
+            {t("runTimeline.stepHeader", { step: shownStep })}
+          </Typography.Text>
+          {shownStep !== edge.step_idx && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t("runTimeline.agentIdxNote", { idx: edge.step_idx })}
+            </Typography.Text>
+          )}
+          <Tag
+            {...tagColorProps(edge.success ? "green" : "default", {
+              margin: 0,
+            })}
+          >
+            {edge.success
+              ? t("runTimeline.tagOk")
+              : t("runTimeline.tagNoTransition")}
           </Tag>
           {edge.rag_verdict_json && (
             <RagVerdictBadge verdict={edge.rag_verdict_json} />
@@ -206,20 +368,25 @@ function EdgeDrawer({
         </Space>
       }
       placement="right"
-      width={720}
+      size="min(780px, 100vw)"
+      styles={{
+        wrapper: { maxWidth: "100vw" },
+        body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
+      }}
       open={!!edge}
       onClose={onClose}
-      extra={<Button onClick={onClose}>Закрыть</Button>}
+      extra={<Button onClick={onClose}>{t("common.close")}</Button>}
     >
       <Typography.Paragraph>
         <Typography.Text strong>
-          {humanizeAction(edge.action_type, element, value)}
+          {formatEdgeActionDescription(edge, formatAction, t)}
         </Typography.Text>
         {value && (
           <>
             <br />
             <Typography.Text type="secondary">
-              значение: <Typography.Text code>{value}</Typography.Text>
+              {t("runTimeline.valueLabel")}{" "}
+              <Typography.Text code>{value}</Typography.Text>
             </Typography.Text>
           </>
         )}
@@ -230,13 +397,13 @@ function EdgeDrawer({
           type="secondary"
           style={{ fontStyle: "italic", whiteSpace: "pre-wrap" }}
         >
-          «{edge.llm_reasoning}»
+          {isEn ? `"${edge.llm_reasoning}"` : `«${edge.llm_reasoning}»`}
         </Typography.Paragraph>
       )}
 
       <Space size="middle" align="start" wrap>
-        <ScreenshotBlock src={before} label="до" />
-        <ScreenshotBlock src={after} label="после" />
+        <ScreenshotBlock src={before} label={t("runTimeline.beforeAction")} />
+        <ScreenshotBlock src={after} label={t("runTimeline.afterAction")} />
       </Space>
     </Drawer>
   );
@@ -249,9 +416,10 @@ function ScreenshotBlock({
   src: string | null;
   label: string;
 }) {
+  const { t } = useTranslation();
   const { token } = theme.useToken();
   return (
-    <div style={{ textAlign: "center" }}>
+    <div style={{ textAlign: "center", maxWidth: "100%" }}>
       <Typography.Text
         type="secondary"
         style={{ fontSize: 12, display: "block", marginBottom: 4 }}
@@ -263,94 +431,62 @@ function ScreenshotBlock({
           src={src}
           alt={label}
           width={300}
-          style={{ objectFit: "contain", borderRadius: 6 }}
+          style={{ maxWidth: "100%", height: "auto", objectFit: "contain", borderRadius: 6 }}
           preview
           fallback="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg=="
         />
       ) : (
         <div
           style={{
-            width: 300,
-            height: 500,
+            width: 280,
+            maxWidth: "100%",
+            height: 280,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             border: `1px dashed ${token.colorBorder}`,
             borderRadius: 6,
-            color: token.colorTextTertiary,
+            color: token.colorTextSecondary,
             fontSize: 12,
           }}
         >
-          нет снимка
+          {t("runTimeline.noScreenshot")}
         </div>
       )}
     </div>
   );
 }
 
-function humanizeAction(
-  actionType: string,
-  element: string,
-  value: string,
-): string {
-  const normalized = actionType.toLowerCase();
-  if (normalized.includes("input") || normalized.includes("type") || normalized === "enter_text") {
-    return element ? `Ввод в «${element}»` : "Ввод текста";
-  }
-  if (normalized.includes("swipe")) return "Свайп";
-  if (normalized.includes("scroll")) return "Скролл";
-  if (normalized === "back") return "Назад";
-  if (normalized === "wait") return "Ждать";
-  if (normalized === "long_press") return element ? `Долгое нажатие «${element}»` : "Долгое нажатие";
-  if (normalized === "assert") return element ? `Проверить «${element}»` : "Проверка";
-  if (normalized === "tap_at") return "Тап по координатам";
-  if (normalized.includes("tap")) {
-    return element ? `Тап по «${element}»` : "Тап";
-  }
-  return value
-    ? `${actionType} → «${element || value}»`
-    : element
-    ? `${actionType} → «${element}»`
-    : actionType;
-}
-
-/**
- * Tiny ✓/⚠/✗ pill summarising the RAG verdict for one step (PER-36).
- *
- * Threshold mapping:
- *   score ≥ 0.7  → ✓ green   "соответствует спеке"
- *   score 0.4-0.7 → ⚠ yellow  "частичное соответствие"
- *   score < 0.4  → ✗ red     "расхождение со спекой"
- *
- * Hover reveals the matched snippet + document title so a reviewer
- * can decide whether the verdict is right.
- */
 function RagVerdictBadge({
   verdict,
 }: {
   verdict: NonNullable<RunEdgeSummary["rag_verdict_json"]>;
 }) {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
+  const tagColorProps = useTagColorProps();
   const score = verdict.score ?? 0;
   let color: "success" | "warning" | "error" = "error";
   let glyph = "✗";
-  let label = "расхождение";
+  let label = t("runTimeline.ragMismatch");
   if (score >= 0.7) {
     color = "success";
     glyph = "✓";
-    label = "совпадает";
+    label = t("runTimeline.ragMatch");
   } else if (score >= 0.4) {
     color = "warning";
     glyph = "⚠";
-    label = "частично";
+    label = t("runTimeline.ragPartial");
   }
   const title = (
     <div style={{ maxWidth: 320, fontSize: 12 }}>
       <div>
-        <strong>Спека:</strong> {label} ({(score * 100).toFixed(0)}%)
+        <strong>{t("runTimeline.ragSpecLabel")}</strong> {label} (
+        {(score * 100).toFixed(0)}%)
       </div>
       {verdict.document_title && (
         <div style={{ opacity: 0.85 }}>
-          Документ: <em>{verdict.document_title}</em>
+          {t("runTimeline.ragDocLabel")} <em>{verdict.document_title}</em>
         </div>
       )}
       {verdict.snippet && (
@@ -361,15 +497,21 @@ function RagVerdictBadge({
             whiteSpace: "pre-wrap",
           }}
         >
-          «{verdict.snippet}»
+          {isEn ? `"${verdict.snippet}"` : `«${verdict.snippet}»`}
         </div>
       )}
     </div>
   );
   return (
     <Tooltip title={title}>
-      <Tag color={color} style={{ margin: 0, fontSize: 11 }}>
-        {glyph} спека
+      <Tag
+        {...tagColorProps(color, {
+          margin: 0,
+          fontSize: 11,
+          whiteSpace: "nowrap",
+        })}
+      >
+        {glyph} {t("runTimeline.ragPillShort")}
       </Tag>
     </Tooltip>
   );

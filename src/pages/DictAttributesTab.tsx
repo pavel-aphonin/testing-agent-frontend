@@ -26,13 +26,10 @@ import {
   Typography,
   theme,
 } from "antd";
-import dayjs from "dayjs";
-
-import { listCustomDictionaries } from "@/api/customDictionaries";
-import { listAdminUsers } from "@/api/users";
-import { useWorkspaceStore } from "@/store/workspace";
 import type { ColumnsType } from "antd/es/table";
+import dayjs from "dayjs";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   createAttribute,
@@ -40,31 +37,41 @@ import {
   listAttributes,
   updateAttribute,
 } from "@/api/attributes";
+import { listCustomDictionaries } from "@/api/customDictionaries";
+import { listMembers } from "@/api/workspaces";
+import { EmptyState } from "@/components/EmptyState";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { useAuthStore } from "@/store/auth";
+import { useWorkspaceStore } from "@/store/workspace";
 import type { AttributeCreate, AttributeDataType, AttributeRead } from "@/types";
-import { buildTree, flattenTree } from "@/utils/tree";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
+import { buildTree, collectSelfAndDescendantIds, flattenTree } from "@/utils/tree";
 
 interface AttrRow extends AttributeRead {
   children?: AttrRow[];
   key: string;
 }
 
-const TYPE_LABELS: Record<AttributeDataType, string> = {
-  string: "Текст",
-  number: "Число",
-  boolean: "Да/Нет",
-  enum: "Список",
-  date: "Дата",
-  link: "Ссылка",
-  member: "Участник",
-};
-
 export function DictAttributesTab() {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
+    .toLowerCase()
+    .startsWith("en");
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user);
-  const myPerms = useMemo(() => new Set(me?.permissions ?? []), [me?.permissions]);
+  const hasPerm = (p: string) => Boolean(me?.is_superuser || me?.permissions?.includes(p));
+  const canCreate = hasPerm("dictionaries.create");
+  const canEdit = hasPerm("dictionaries.edit");
+  const canDelete = hasPerm("dictionaries.delete");
   const { token } = theme.useToken();
+  const tagColorProps = useTagColorProps();
+
+  const invalidateAttributeQueries = () => {
+    qc.invalidateQueries({ queryKey: ["attributes"] });
+    qc.invalidateQueries({ queryKey: ["attributes-for"] });
+    qc.invalidateQueries({ queryKey: ["run-attributes"] });
+  };
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<AttributeRead | null>(null);
@@ -89,43 +96,44 @@ export function DictAttributesTab() {
 
   const parentOptions = useMemo(() => {
     if (!attrsQ.data) return [];
+    const excluded = collectSelfAndDescendantIds(attrsQ.data, editing?.id);
     const flat = flattenTree(buildTree(attrsQ.data));
     return flat
-      .filter((n) => n.item.is_group)
+      .filter((n) => n.item.is_group && !excluded.has(n.item.id))
       .map((n) => ({
         value: n.item.id,
         label: "—".repeat(n.depth) + " " + n.item.name,
       }));
-  }, [attrsQ.data]);
+  }, [attrsQ.data, editing?.id]);
 
   const createM = useMutation({
     mutationFn: createAttribute,
     onSuccess: () => {
-      notify.success("Создано");
-      qc.invalidateQueries({ queryKey: ["attributes"] });
+      notify.success(t("dictionaries.common.createdToast"));
+      invalidateAttributeQueries();
       closeDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const updateM = useMutation({
     mutationFn: ({ id, ...rest }: { id: string } & Record<string, unknown>) =>
       updateAttribute(id, rest),
     onSuccess: () => {
-      notify.success("Сохранено");
-      qc.invalidateQueries({ queryKey: ["attributes"] });
+      notify.success(t("dictionaries.common.savedToast"));
+      invalidateAttributeQueries();
       closeDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const deleteM = useMutation({
     mutationFn: deleteAttribute,
     onSuccess: () => {
-      notify.success("Удалено");
-      qc.invalidateQueries({ queryKey: ["attributes"] });
+      notify.success(t("dictionaries.common.deletedToast"));
+      invalidateAttributeQueries();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   function openCreate(asGroup: boolean, parentId: string | null = null) {
@@ -178,19 +186,26 @@ export function DictAttributesTab() {
 
   function handleSubmit(values: any) {
     const dt: AttributeDataType = values.data_type;
-    const enumValues = dt === "enum"
-      ? (typeof values.enum_values === "string"
-        ? values.enum_values.split(",").map((s: string) => s.trim()).filter(Boolean)
-        : values.enum_values)
-      : null;
+    const enumValues =
+      dt === "enum"
+        ? typeof values.enum_values === "string"
+          ? values.enum_values
+              .split(",")
+              .map((s: string) => s.trim())
+              .filter(Boolean)
+          : values.enum_values
+        : null;
 
-    // Normalize default_value based on data_type. dayjs → ISO for date.
     let defaultVal: unknown = values.default_value ?? null;
-    if (dt === "date" && defaultVal && typeof defaultVal === "object" && "toISOString" in defaultVal) {
+    if (
+      dt === "date" &&
+      defaultVal &&
+      typeof defaultVal === "object" &&
+      "toISOString" in defaultVal
+    ) {
       defaultVal = (defaultVal as dayjs.Dayjs).toISOString();
     }
 
-    // If source_dictionary_id is set, ignore static enum_values
     const sourceDictId = dt === "enum" ? (values.source_dictionary_id ?? null) : null;
     const finalEnumValues = sourceDictId ? null : enumValues;
 
@@ -224,95 +239,211 @@ export function DictAttributesTab() {
     }
   }
 
+  const getTypeLabel = (v: AttributeDataType) =>
+    t(`dictionaries.attributesTab.types.${v}`, { defaultValue: v });
+
+  const sysBadgeText = t("dictionaries.common.systemShort", {
+    defaultValue: isEn ? "Sys" : "Сист.",
+  });
+  const sysRecordTooltip = t("dictionaries.common.systemRecordTooltip", {
+    defaultValue: isEn
+      ? "System record — protected from deletion"
+      : "Системная запись — защищена от удаления",
+  });
+  const sysDeleteDisabledTooltip = t("dictionaries.common.systemDeleteDisabledTooltip", {
+    defaultValue: isEn
+      ? "System records cannot be deleted"
+      : "Системную запись нельзя удалить",
+  });
+
   const columns: ColumnsType<AttrRow> = [
     {
-      title: "Название",
+      title: t("dictionaries.common.name"),
       dataIndex: "name",
       key: "name",
+      minWidth: 200,
+      ellipsis: { showTitle: true },
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (name: string, rec: AttrRow) => (
-        <Space>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            maxWidth: "calc(100% - 26px)",
+            overflow: "hidden",
+            verticalAlign: "middle",
+          }}
+        >
           {rec.is_group ? (
-            <FolderOutlined style={{ color: "#EE3424" }} />
+            <FolderOutlined style={{ color: token.colorPrimary, flexShrink: 0 }} />
           ) : (
-            <TagOutlined style={{ color: token.colorTextSecondary }} />
+            <TagOutlined style={{ color: token.colorTextSecondary, flexShrink: 0 }} />
           )}
-          <strong>{name}</strong>
+          <Typography.Text strong ellipsis={{ tooltip: name }} style={{ minWidth: 0 }}>
+            {name}
+          </Typography.Text>
           {rec.is_required && !rec.is_group && (
-            <Tooltip title="Обязательный к заполнению">
-              <Tag color="red">*</Tag>
+            <Tooltip title={t("dictionaries.attributesTab.requiredTooltip")}>
+              <Tag {...tagColorProps("red", { marginRight: 0, flexShrink: 0, whiteSpace: "nowrap" })}>
+                *
+              </Tag>
             </Tooltip>
           )}
-          {rec.is_system && <Tag color="orange">Системный</Tag>}
-        </Space>
+          {rec.is_system && (
+            <Tooltip title={sysRecordTooltip}>
+              <Tag
+                {...tagColorProps("orange", {
+                  marginRight: 0,
+                  flexShrink: 0,
+                  fontSize: 10,
+                  lineHeight: "16px",
+                  paddingInline: 4,
+                  whiteSpace: "nowrap",
+                })}
+              >
+                {sysBadgeText}
+              </Tag>
+            </Tooltip>
+          )}
+        </span>
       ),
     },
     {
-      title: "Код",
+      title: t("dictionaries.common.code"),
       dataIndex: "code",
       key: "code",
-      width: 160,
-      render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
-    },
-    {
-      title: "Тип",
-      dataIndex: "data_type",
-      key: "data_type",
-      width: 100,
-      render: (v: AttributeDataType, rec: AttrRow) =>
-        rec.is_group ? "—" : <Tag>{TYPE_LABELS[v] ?? v}</Tag>,
-    },
-    {
-      title: "Область",
-      dataIndex: "scope",
-      key: "scope",
-      width: 120,
-      render: (v: string, rec: AttrRow) =>
-        rec.is_group ? "—" : <Tag color={v === "workspace" ? "blue" : "green"}>{v === "workspace" ? "Пространство" : "Пользователь"}</Tag>,
-    },
-    {
-      title: "Действия",
-      key: "actions",
-      width: 200,
-      render: (_: unknown, rec: AttrRow) => (
-        <Space size="small">
-          {myPerms.has("dictionaries.create") && rec.is_group && (
-            <Tooltip title="Добавить в эту группу">
-              <Button size="small" icon={<PlusOutlined />} onClick={() => openCreate(false, rec.id)} />
-            </Tooltip>
-          )}
-          {myPerms.has("dictionaries.edit") && (
-            <Tooltip title="Редактировать">
-              <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(rec)} />
-            </Tooltip>
-          )}
-          {myPerms.has("dictionaries.delete") && !rec.is_system && (
-            <Popconfirm
-              title="Удалить?"
-              onConfirm={() => deleteM.mutate(rec.id)}
-              okText="Удалить"
-              cancelText="Отмена"
-              okButtonProps={{ danger: true }}
-            >
-              <Button size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
-        </Space>
+      width: 132,
+      ellipsis: { showTitle: true },
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (v: string) => (
+        <Typography.Text
+          code
+          ellipsis={{ tooltip: v }}
+          style={{ display: "block", maxWidth: "100%", fontSize: 12, whiteSpace: "nowrap" }}
+        >
+          {v}
+        </Typography.Text>
       ),
     },
+    {
+      title: t("common.type"),
+      dataIndex: "data_type",
+      key: "data_type",
+      width: 104,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (v: AttributeDataType, rec: AttrRow) =>
+        rec.is_group ? (
+          "—"
+        ) : (
+          <Tag style={{ marginRight: 0, whiteSpace: "nowrap" }}>{getTypeLabel(v)}</Tag>
+        ),
+    },
+    {
+      title: t("dictionaries.attributesTab.scopeCol"),
+      dataIndex: "scope",
+      key: "scope",
+      width: 132,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (v: string, rec: AttrRow) =>
+        rec.is_group ? (
+          "—"
+        ) : (
+          <Tag
+            {...tagColorProps(v === "workspace" ? "blue" : "green", {
+              marginRight: 0,
+              whiteSpace: "nowrap",
+            })}
+          >
+            {v === "workspace"
+              ? t("dictionaries.attributesTab.scopeWorkspace")
+              : t("dictionaries.attributesTab.scopeUser")}
+          </Tag>
+        ),
+    },
+    ...(canCreate || canEdit || canDelete
+      ? [
+          {
+            title: t("common.actions"),
+            key: "actions",
+            width: 112,
+            fixed: "right" as const,
+            onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+            render: (_: unknown, rec: AttrRow) => (
+              <Space size={4}>
+                {canCreate && rec.is_group && (
+                  <Tooltip title={t("dictionaries.common.addToGroupTooltip")}>
+                    <Button
+                      size="small"
+                      icon={<PlusOutlined />}
+                      aria-label={t("dictionaries.common.addChildAria", { name: rec.name })}
+                      onClick={() => openCreate(false, rec.id)}
+                      style={{ minWidth: 28, minHeight: 28 }}
+                    />
+                  </Tooltip>
+                )}
+                {canEdit && (
+                  <Tooltip title={t("common.edit")}>
+                    <Button
+                      size="small"
+                      icon={<EditOutlined />}
+                      aria-label={t("dictionaries.common.editAria", { name: rec.name })}
+                      onClick={() => openEdit(rec)}
+                      style={{ minWidth: 28, minHeight: 28 }}
+                    />
+                  </Tooltip>
+                )}
+                {canDelete &&
+                  (rec.is_system ? (
+                    <Tooltip title={sysDeleteDisabledTooltip}>
+                      <span style={{ display: "inline-flex" }}>
+                        <Button
+                          size="small"
+                          danger
+                          disabled
+                          icon={<DeleteOutlined />}
+                          aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                          style={{ minWidth: 28, minHeight: 28 }}
+                        />
+                      </span>
+                    </Tooltip>
+                  ) : (
+                    <Popconfirm
+                      title={t("dictionaries.common.deleteConfirm")}
+                      onConfirm={() => deleteM.mutate(rec.id)}
+                      okText={t("common.delete")}
+                      cancelText={t("common.cancel")}
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Tooltip title={t("common.delete")}>
+                        <Button
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                          loading={deleteM.isPending && deleteM.variables === rec.id}
+                          style={{ minWidth: 28, minHeight: 28 }}
+                        />
+                      </Tooltip>
+                    </Popconfirm>
+                  ))}
+              </Space>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const dataTypeWatch = Form.useWatch("data_type", form);
   const sourceDictWatch = Form.useWatch("source_dictionary_id", form);
   const ws = useWorkspaceStore((s) => s.current);
 
-  // Member-type attributes need a list of users to choose from.
-  const usersQ = useQuery({
-    queryKey: ["admin-users-for-member-attr"],
-    queryFn: listAdminUsers,
-    enabled: drawerOpen && dataTypeWatch === "member",
+  const membersQ = useQuery({
+    queryKey: ["workspace-members-for-attr", ws?.id ?? "none"],
+    queryFn: () => (ws ? listMembers(ws.id) : Promise.resolve([])),
+    enabled: drawerOpen && dataTypeWatch === "member" && Boolean(ws),
   });
 
-  // For enum: optionally pull values from a custom workspace dictionary.
   const wsDictsQ = useQuery({
     queryKey: ["custom-dicts-for-attr", ws?.id ?? "none"],
     queryFn: () => (ws ? listCustomDictionaries(ws.id) : Promise.resolve([])),
@@ -321,89 +452,106 @@ export function DictAttributesTab() {
 
   return (
     <>
-      <Space style={{ width: "100%", justifyContent: "flex-end", marginBottom: 16 }}>
-        <Space>
+      <Space wrap style={{ width: "100%", justifyContent: "flex-end", marginBottom: 16 }}>
+        <Space wrap>
           <Button
             icon={<ReloadOutlined />}
-            onClick={() => qc.invalidateQueries({ queryKey: ["attributes"] })}
+            loading={attrsQ.isFetching}
+            onClick={invalidateAttributeQueries}
           >
-            Обновить
+            {t("common.refresh")}
           </Button>
-          {myPerms.has("dictionaries.create") && (
+          {canCreate && (
             <>
               <Button icon={<FolderAddOutlined />} onClick={() => openCreate(true)}>
-                Создать группу
+                {t("dictionaries.attributesTab.createGroup")}
               </Button>
               <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate(false)}>
-                Создать атрибут
+                {t("dictionaries.attributesTab.createAttr")}
               </Button>
             </>
           )}
         </Space>
       </Space>
 
+      <QueryErrorAlert error={attrsQ.error} onRetry={() => attrsQ.refetch()} />
+
       <Table<AttrRow>
         rowKey="key"
+        size="small"
+        scroll={{ x: "max-content" }}
         columns={columns}
         dataSource={treeData}
         loading={attrsQ.isLoading}
         pagination={false}
-        scroll={{ x: "max-content" }}
         expandable={{ defaultExpandAllRows: true }}
+        locale={{
+          emptyText: attrsQ.isLoading ? undefined : (
+            <EmptyState compact title={t("dictionaries.emptyList")} />
+          ),
+        }}
       />
 
       <Drawer
         title={
           editing
-            ? `Редактирование: ${editing.name}`
+            ? t("dictionaries.common.editTitle", { name: editing.name })
             : creatingGroup
-            ? "Новая группа атрибутов"
-            : "Новый атрибут"
+              ? t("dictionaries.attributesTab.newGroupTitle")
+              : t("dictionaries.attributesTab.newAttrTitle")
         }
         placement="right"
-        width={520}
+        size={520}
         open={drawerOpen}
         onClose={closeDrawer}
-        extra={
-          <Button
-            type="primary"
-            loading={createM.isPending || updateM.isPending}
-            onClick={() => form.submit()}
-          >
-            {editing ? "Сохранить" : "Создать"}
-          </Button>
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={closeDrawer}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={createM.isPending || updateM.isPending}
+              onClick={() => form.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           {!editing && (
             <Form.Item
               name="code"
-              label="Код (латиница, snake_case)"
+              label={t("dictionaries.rolesTab.codeLabel")}
               rules={[
-                { required: true, message: "Обязательно" },
-                { pattern: /^[a-z][a-z0-9_]*$/, message: "Только a-z, 0-9, _" },
+                { required: true, message: t("dictionaries.common.requiredMsg") },
+                {
+                  pattern: /^[a-z][a-z0-9_]*$/,
+                  message: t("dictionaries.common.codePatternMsg"),
+                },
               ]}
             >
-              <Input placeholder={creatingGroup ? "ui_settings" : "theme"} />
+              <Input autoFocus placeholder={creatingGroup ? "ui_settings" : "theme"} />
             </Form.Item>
           )}
 
           <Form.Item
             name="name"
-            label="Название"
-            rules={[{ required: true, message: "Обязательно" }]}
+            label={t("dictionaries.common.name")}
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
           >
-            <Input placeholder={creatingGroup ? "Настройки UI" : "Тема"} />
+            <Input autoFocus={Boolean(editing)} />
           </Form.Item>
 
-          <Form.Item name="description" label="Описание">
+          <Form.Item name="description" label={t("dictionaries.common.description")}>
             <Input.TextArea rows={2} />
           </Form.Item>
 
-          <Form.Item name="parent_id" label="Родительская группа">
+          <Form.Item name="parent_id" label={t("dictionaries.common.parentGroup")}>
             <Select
               allowClear
-              placeholder="Корневой уровень"
+              placeholder={t("dictionaries.common.rootLevel")}
               options={parentOptions}
             />
           </Form.Item>
@@ -412,19 +560,19 @@ export function DictAttributesTab() {
             <>
               <Form.Item
                 name="data_type"
-                label="Тип данных"
+                label={t("dictionaries.attributesTab.dataTypeLabel")}
                 rules={[{ required: true }]}
               >
                 <Select
                   disabled={Boolean(editing)}
                   options={[
-                    { value: "string", label: "Текст" },
-                    { value: "number", label: "Число" },
-                    { value: "boolean", label: "Да/Нет" },
-                    { value: "enum", label: "Список значений" },
-                    { value: "date", label: "Дата" },
-                    { value: "link", label: "Ссылка (URL)" },
-                    { value: "member", label: "Участник (пользователь)" },
+                    { value: "string", label: t("dictionaries.attributesTab.types.string") },
+                    { value: "number", label: t("dictionaries.attributesTab.types.number") },
+                    { value: "boolean", label: t("dictionaries.attributesTab.types.boolean") },
+                    { value: "enum", label: t("dictionaries.attributesTab.types.enumLong") },
+                    { value: "date", label: t("dictionaries.attributesTab.types.date") },
+                    { value: "link", label: t("dictionaries.attributesTab.types.linkLong") },
+                    { value: "member", label: t("dictionaries.attributesTab.types.memberLong") },
                   ]}
                 />
               </Form.Item>
@@ -433,29 +581,38 @@ export function DictAttributesTab() {
                 <>
                   <Form.Item
                     name="source_dictionary_id"
-                    label="Источник значений"
-                    extra="Если выбрать справочник — значения берутся из него, поле «Допустимые значения» игнорируется"
+                    label={t("dictionaries.attributesTab.sourceDictLabel")}
+                    extra={t("dictionaries.attributesTab.sourceDictExtra")}
                   >
                     <Select
                       allowClear
-                      placeholder="Не использовать справочник (статика ниже)"
+                      placeholder={t("dictionaries.attributesTab.sourceDictPlaceholder")}
                       loading={wsDictsQ.isLoading}
                       options={(wsDictsQ.data ?? [])
                         .filter((d) => !d.is_group)
                         .map((d) => ({
                           value: d.id,
-                          label: `${d.name} (${d.kind === "linear" ? "линейный" : "иерархический"})`,
+                          label: `${d.name} (${
+                            d.kind === "linear"
+                              ? t("dictionaries.workspaceDicts.kindLinear").toLowerCase()
+                              : t("dictionaries.workspaceDicts.kindHierarchical").toLowerCase()
+                          })`,
                         }))}
                     />
                   </Form.Item>
                   {!sourceDictWatch && (
                     <Form.Item
                       name="enum_values"
-                      label="Допустимые значения"
-                      extra="Через запятую: Светлая, Тёмная"
-                      rules={[{ required: !sourceDictWatch, message: "Обязательно" }]}
+                      label={t("dictionaries.attributesTab.enumValuesLabel")}
+                      extra={t("dictionaries.attributesTab.enumValuesExtra")}
+                      rules={[
+                        {
+                          required: !sourceDictWatch,
+                          message: t("dictionaries.common.requiredMsg"),
+                        },
+                      ]}
                     >
-                      <Input placeholder="Светлая, Тёмная" />
+                      <Input placeholder={t("dictionaries.attributesTab.enumValuesPlaceholder")} />
                     </Form.Item>
                   )}
                 </>
@@ -463,7 +620,7 @@ export function DictAttributesTab() {
 
               <Form.Item
                 name="default_value"
-                label="Значение по умолчанию"
+                label={t("dictionaries.attributesTab.defaultValueLabel")}
                 valuePropName={dataTypeWatch === "boolean" ? "checked" : "value"}
               >
                 {dataTypeWatch === "boolean" ? (
@@ -473,19 +630,21 @@ export function DictAttributesTab() {
                 ) : dataTypeWatch === "date" ? (
                   <DatePicker style={{ width: "100%" }} showTime />
                 ) : dataTypeWatch === "link" ? (
-                  <Input placeholder="https://example.com" />
+                  <Input placeholder="https://example.com/..." />
                 ) : dataTypeWatch === "member" ? (
                   <Select
-                    showSearch
                     allowClear
-                    placeholder="Выберите пользователя"
-                    options={(usersQ.data ?? []).map((u) => ({
-                      value: u.id,
-                      label: u.email,
+                    placeholder={t("dictionaries.attributesTab.selectMemberPlaceholder")}
+                    options={(membersQ.data ?? []).map((m) => ({
+                      value: m.user_id,
+                      label: m.user_email,
                     }))}
-                    filterOption={(input, option) =>
-                      (option?.label ?? "").toLowerCase().includes(input.toLowerCase())
-                    }
+                    showSearch={{
+                      filterOption: (input, option) =>
+                        String(option?.label ?? "")
+                          .toLowerCase()
+                          .includes(input.toLowerCase()),
+                    }}
                   />
                 ) : (
                   <Input />
@@ -497,34 +656,49 @@ export function DictAttributesTab() {
                 valuePropName="checked"
                 style={{ marginBottom: 16 }}
               >
-                <Checkbox>Обязательный к заполнению</Checkbox>
+                <Checkbox>{t("dictionaries.attributesTab.requiredTooltip")}</Checkbox>
               </Form.Item>
 
               <Form.Item
                 name="scope"
-                label="Область видимости"
+                label={t("dictionaries.attributesTab.scopeLabel")}
                 rules={[{ required: true }]}
               >
                 <Select
                   disabled={Boolean(editing)}
                   options={[
-                    { value: "workspace", label: "Общая для пространства" },
-                    { value: "user", label: "Индивидуальная для пользователя в пространстве" },
+                    {
+                      value: "workspace",
+                      label: t("dictionaries.attributesTab.scopeWorkspaceLong"),
+                    },
+                    {
+                      value: "user",
+                      label: t("dictionaries.attributesTab.scopeUserLong"),
+                    },
                   ]}
                 />
               </Form.Item>
 
               <Form.Item
                 name="applies_to"
-                label="Привязывается к"
+                label={t("dictionaries.attributesTab.appliesToLabel")}
                 rules={[{ required: true }]}
               >
                 <Select
                   disabled={Boolean(editing)}
                   options={[
-                    { value: "workspace", label: "Рабочее пространство" },
-                    { value: "user_workspace", label: "Членство в пространстве" },
-                    { value: "run", label: "Запуск исследования" },
+                    {
+                      value: "workspace",
+                      label: t("dictionaries.attributesTab.appliesWorkspace"),
+                    },
+                    {
+                      value: "user_workspace",
+                      label: t("dictionaries.attributesTab.appliesMembership"),
+                    },
+                    {
+                      value: "run",
+                      label: t("dictionaries.attributesTab.appliesRun"),
+                    },
                   ]}
                 />
               </Form.Item>

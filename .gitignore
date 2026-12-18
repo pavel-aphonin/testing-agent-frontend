@@ -26,3 +26,10 @@ pnpm-debug.log*
 
 # Test
 coverage/
+
+# Claude Code local files (never commit)
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Type-check cache
+*.tsbuildinfo

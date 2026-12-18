@@ -1,0 +1,328 @@
+/* Smooth UI transitions, WCAG 2.2 AA focus rings, skip link, reduced motion, table responsiveness, and dark-mode ReactFlow polish */
+
+@keyframes taPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes taLivePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(82, 196, 26, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(82, 196, 26, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(82, 196, 26, 0);
+  }
+}
+
+@keyframes taRunGlow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Skip to main content link — visually hidden until keyboard :focus-visible */
+.ta-skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 2000;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: #111113;
+  color: #ffffff !important;
+  border: 2px solid var(--ta-color-primary, #D42416);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  transform: translateY(-220%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.ta-skip-link:focus,
+.ta-skip-link:focus-visible {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+  outline: 2px solid var(--ta-color-primary, #D42416);
+  outline-offset: 2px;
+}
+
+/* Native accessible shell button reset */
+.ta-shell-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  margin: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* Crisp WCAG 2.2 AA keyboard focus indicator */
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+[role="link"]:focus-visible,
+[role="separator"]:focus-visible,
+.ta-shell-btn:focus-visible {
+  outline: 2px solid var(--ta-color-primary, #D42416);
+  outline-offset: 2px;
+}
+
+[role="tabpanel"] {
+  cursor: default !important;
+}
+
+.ant-layout-content > * {
+  animation: taPageEnter 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ant-card {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.ant-card-hoverable {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.18s ease !important;
+}
+
+.ant-card-hoverable:hover {
+  transform: translateY(-2px);
+}
+
+/* Deterministic MarkovLogo crossfade: default "М" (opacity 1) -> :hover "А" */
+.ta-markov-logo .ta-markov-front {
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+.ta-markov-logo .ta-markov-back {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.ta-markov-logo:hover .ta-markov-front {
+  opacity: 0;
+}
+
+.ta-markov-logo:hover .ta-markov-back {
+  opacity: 1;
+}
+
+/* Compact & scalable sidebar menu spacing (WCAG 1.4.4 text resize + 1280x800 laptop density) */
+.ant-layout-sider .ant-menu-inline .ant-menu-item,
+.ant-layout-sider .ant-menu-inline .ant-menu-submenu-title {
+  min-height: 32px !important;
+  height: auto !important;
+  line-height: 1.35 !important;
+  padding-block: 5px !important;
+  margin-block: 2px !important;
+}
+
+.ant-menu-light .ant-menu-item:not(.ant-menu-item-selected):focus:not(:hover),
+.ant-menu-light .ant-menu-item:not(.ant-menu-item-selected):focus-within:not(:hover),
+.ant-menu-light .ant-menu-item:not(.ant-menu-item-selected):active:not(:hover),
+.ant-menu-dark .ant-menu-item:not(.ant-menu-item-selected):focus:not(:hover),
+.ant-menu-dark .ant-menu-item:not(.ant-menu-item-selected):focus-within:not(:hover),
+.ant-menu-dark .ant-menu-item:not(.ant-menu-item-selected):active:not(:hover) {
+  background-color: transparent !important;
+}
+
+.ant-menu-light .ant-menu-item:not(.ant-menu-item-selected):focus-visible,
+.ant-menu-dark .ant-menu-item:not(.ant-menu-item-selected):focus-visible {
+  background-color: transparent !important;
+  outline: 2px solid var(--ta-color-primary, #D42416) !important;
+  outline-offset: 2px !important;
+}
+
+.ant-menu-dark .ant-menu-item:not(.ant-menu-item-selected):hover {
+  background-color: var(--ta-sidebar-hover, rgba(255, 255, 255, 0.08)) !important;
+}
+
+/* Clean up lingering focus ring on mouse clicks when not keyboard :focus-visible */
+.ant-btn:focus:not(:focus-visible),
+.ta-shell-btn:focus:not(:focus-visible),
+.ta-dict-nav-item:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.ant-btn:focus-visible {
+  outline: 2px solid var(--ta-color-primary, #D42416) !important;
+  outline-offset: 2px !important;
+}
+
+.ta-dict-nav-item:not(.is-active):hover {
+  background-color: rgba(128, 128, 128, 0.09) !important;
+}
+
+.ta-dict-nav-item:focus-visible {
+  outline: 2px solid var(--ta-color-primary, #D42416);
+  outline-offset: 2px;
+}
+
+/* Offset floating notifications and messages so they never cover top header controls */
+.ant-notification-topRight {
+  top: 68px !important;
+}
+
+.ant-message {
+  top: 68px !important;
+}
+
+/* Prevent horizontal viewport overflow on right/left AntD Drawers across narrow viewports */
+.ant-drawer-content-wrapper {
+  max-width: 100vw;
+}
+
+/* Prevent single-letter vertical column header crushing across all AntD tables */
+.ant-table-thead > tr > th,
+.ant-table-wrapper .ant-table-thead > tr > th,
+.ant-table-wrapper .ant-table-thead > tr > th .ant-table-column-title {
+  white-space: nowrap;
+}
+
+.ant-drawer .ant-drawer-title {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ant-table-wrapper {
+  max-width: 100%;
+}
+
+/* Prevent Tag and inline code pill collisions inside table cells */
+.ant-table-cell .ant-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.ant-table-cell .ant-typography-ellipsis > code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  box-sizing: border-box;
+  margin-inline: 0;
+}
+
+.ant-table-wrapper table[style*="table-layout: fixed"] .ant-table-thead > tr > th {
+  overflow: hidden;
+}
+
+.ta-live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #52c41a;
+  margin-right: 6px;
+  vertical-align: middle;
+  animation: taLivePulse 1.8s infinite;
+}
+
+.ta-running-badge {
+  animation: taRunGlow 1.6s ease-in-out infinite;
+}
+
+/* ReactFlow attribution clean-up */
+.react-flow__attribution {
+  display: none !important;
+}
+
+/* Dark theme fixes for ReactFlow Controls & MiniMap (aligned with 4-tier dark elevation) */
+body[data-theme="dark"] .react-flow__controls {
+  background: var(--ant-color-bg-elevated, #222226) !important;
+  border: 1px solid var(--ant-color-border-secondary, #323238) !important;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+}
+
+body[data-theme="dark"] .react-flow__controls-button {
+  background: var(--ant-color-bg-elevated, #222226) !important;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #323238) !important;
+  fill: #e4e4e7 !important;
+  color: #e4e4e7 !important;
+}
+
+body[data-theme="dark"] .react-flow__controls-button:hover {
+  background: var(--ant-color-bg-spotlight, #2a2a30) !important;
+  fill: #ffffff !important;
+}
+
+body[data-theme="dark"] .react-flow__controls-button svg {
+  fill: currentColor !important;
+}
+
+/* High-contrast ReactFlow MiniMap nodes across both Light and Dark themes */
+.react-flow__minimap svg .react-flow__minimap-node {
+  fill: #1677ff;
+  stroke: #0958d9;
+  stroke-width: 2px;
+  fill-opacity: 0.88;
+}
+
+body[data-theme="dark"] .react-flow__minimap {
+  background-color: var(--ant-color-bg-elevated, #222226) !important;
+  border: 1px solid var(--ant-color-border-secondary, #323238) !important;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+body[data-theme="dark"] .react-flow__minimap svg .react-flow__minimap-node {
+  fill: #4096ff;
+  stroke: #bae0ff;
+  stroke-width: 2px;
+  fill-opacity: 0.9;
+}
+
+/* WCAG 2.2 AA 2.3.3 — Respect user OS reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .ta-live-dot,
+  .ta-running-badge,
+  .ant-layout-content > * {
+    animation: none !important;
+  }
+
+  .ant-card-hoverable:hover {
+    transform: none !important;
+  }
+
+  .ta-markov-logo:hover .ta-markov-front {
+    opacity: 1 !important;
+  }
+
+  .ta-markov-logo:hover .ta-markov-back {
+    opacity: 0 !important;
+  }
+}

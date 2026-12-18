@@ -1,5 +1,5 @@
-import * as Icons from "@ant-design/icons";
 import {
+  BellOutlined,
   DeleteOutlined,
   EditOutlined,
   FolderAddOutlined,
@@ -21,9 +21,11 @@ import {
   Tag,
   Tooltip,
   Typography,
+  theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   createNotificationType,
@@ -31,32 +33,63 @@ import {
   listNotificationTypes,
   updateNotificationType,
 } from "@/api/notificationTypes";
+import { EmptyState } from "@/components/EmptyState";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
+import { EN_NOTIFICATION_TYPE_OVERLAY } from "@/hooks/useSystemDictionaries";
 import { useAuthStore } from "@/store/auth";
 import type { NotificationTypeRead } from "@/types";
-import { buildTree, flattenTree } from "@/utils/tree";
+import { resolveDynamicIcon } from "@/utils/dynamicIcons";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
+import { buildTree, collectSelfAndDescendantIds, flattenTree } from "@/utils/tree";
 
 interface TypeRow extends NotificationTypeRead {
   children?: TypeRow[];
   key: string;
 }
 
-// Common Ant Design icons that make sense for notifications
-const ICON_OPTIONS = [
-  "Bell", "Mail", "Bug", "CheckCircle", "WarningOutline", "InfoCircle",
-  "Alert", "Notification", "Message", "ExclamationCircle", "Star", "Flag",
-  "Tag", "ThunderBolt", "Fire", "Trophy", "Heart", "User", "Team",
-];
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+
+const ICON_KEYS = [
+  "Bell",
+  "Mail",
+  "Bug",
+  "CheckCircle",
+  "Warning",
+  "InfoCircle",
+  "Alert",
+  "Notification",
+  "Message",
+  "ExclamationCircle",
+  "Star",
+  "Flag",
+  "Tag",
+  "Thunderbolt",
+  "Fire",
+  "Trophy",
+  "Heart",
+  "User",
+  "Team",
+] as const;
 
 function renderIcon(name: string, color?: string) {
-  const IconComp = (Icons as any)[`${name}Outlined`] ?? Icons.BellOutlined;
+  const IconComp = resolveDynamicIcon(name, BellOutlined);
   return <IconComp style={{ color, fontSize: 16 }} />;
 }
 
 export function DictNotificationTypesTab() {
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
+    .toLowerCase()
+    .startsWith("en");
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user);
-  const myPerms = useMemo(() => new Set(me?.permissions ?? []), [me?.permissions]);
+  const hasPerm = (p: string) => Boolean(me?.is_superuser || me?.permissions?.includes(p));
+  const canCreate = hasPerm("dictionaries.create");
+  const canEdit = hasPerm("dictionaries.edit");
+  const canDelete = hasPerm("dictionaries.delete");
+  const { token } = theme.useToken();
+  const tagColorProps = useTagColorProps();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<NotificationTypeRead | null>(null);
@@ -65,9 +98,28 @@ export function DictNotificationTypesTab() {
 
   const typesQ = useQuery({ queryKey: ["notification-types"], queryFn: listNotificationTypes });
 
+  const localizedTypes = useMemo<NotificationTypeRead[]>(() => {
+    const raw = typesQ.data ?? [];
+    if (!isEn) return raw;
+    return raw.map((nt) => {
+      const tr = EN_NOTIFICATION_TYPE_OVERLAY[nt.code];
+      if (!tr) return nt;
+      if (!nt.is_system && !CYRILLIC_RE.test(nt.name)) return nt;
+      return {
+        ...nt,
+        name: tr.name,
+        description:
+          tr.description &&
+          (!nt.description || nt.is_system || CYRILLIC_RE.test(nt.description))
+            ? tr.description
+            : nt.description,
+      };
+    });
+  }, [isEn, typesQ.data]);
+
   const treeData = useMemo<TypeRow[]>(() => {
-    if (!typesQ.data) return [];
-    const tree = buildTree(typesQ.data);
+    if (localizedTypes.length === 0) return [];
+    const tree = buildTree(localizedTypes);
     function toRow(node: any): TypeRow {
       return {
         ...node.item,
@@ -76,46 +128,65 @@ export function DictNotificationTypesTab() {
       };
     }
     return tree.map(toRow);
-  }, [typesQ.data]);
+  }, [localizedTypes]);
 
   const parentOptions = useMemo(() => {
-    if (!typesQ.data) return [];
-    const flat = flattenTree(buildTree(typesQ.data));
+    if (localizedTypes.length === 0) return [];
+    const excluded = collectSelfAndDescendantIds(localizedTypes, editing?.id);
+    const flat = flattenTree(buildTree(localizedTypes));
     return flat
-      .filter((n) => n.item.is_group)
+      .filter((n) => n.item.is_group && !excluded.has(n.item.id))
       .map((n) => ({
         value: n.item.id,
         label: "—".repeat(n.depth) + " " + n.item.name,
       }));
-  }, [typesQ.data]);
+  }, [localizedTypes, editing?.id]);
+
+  const iconOptions = useMemo(
+    () =>
+      ICON_KEYS.map((k) => {
+        const label = t(`dictionaries.notificationsTab.icons.${k}`);
+        return {
+          value: k,
+          searchText: `${label} ${k}`,
+          label: (
+            <Space>
+              {renderIcon(k)}
+              <span>{label}</span>
+            </Space>
+          ),
+        };
+      }),
+    [t],
+  );
 
   const createM = useMutation({
     mutationFn: createNotificationType,
     onSuccess: () => {
-      notify.success("Создано");
+      notify.success(t("dictionaries.common.createdToast"));
       qc.invalidateQueries({ queryKey: ["notification-types"] });
       closeDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const updateM = useMutation({
     mutationFn: ({ id, ...rest }: any) => updateNotificationType(id, rest),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("dictionaries.common.savedToast"));
       qc.invalidateQueries({ queryKey: ["notification-types"] });
       closeDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const deleteM = useMutation({
     mutationFn: deleteNotificationType,
     onSuccess: () => {
-      notify.success("Удалено");
+      notify.success(t("dictionaries.common.deletedToast"));
       qc.invalidateQueries({ queryKey: ["notification-types"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   function openCreate(asGroup: boolean) {
@@ -126,17 +197,18 @@ export function DictNotificationTypesTab() {
     setDrawerOpen(true);
   }
 
-  function openEdit(t: NotificationTypeRead) {
-    setEditing(t);
-    setCreatingGroup(t.is_group);
+  function openEdit(nt: NotificationTypeRead) {
+    const raw = (typesQ.data ?? []).find((r) => r.id === nt.id) ?? nt;
+    setEditing(raw);
+    setCreatingGroup(raw.is_group);
     form.setFieldsValue({
-      code: t.code,
-      name: t.name,
-      description: t.description ?? "",
-      color: t.color,
-      icon: t.icon,
-      template: t.template ?? "",
-      parent_id: t.parent_id,
+      code: raw.code,
+      name: raw.name,
+      description: raw.description ?? "",
+      color: raw.color,
+      icon: raw.icon,
+      template: raw.template ?? "",
+      parent_id: raw.parent_id,
     });
     setDrawerOpen(true);
   }
@@ -174,202 +246,330 @@ export function DictNotificationTypesTab() {
     }
   }
 
+  const sysBadgeText = t("dictionaries.common.systemShort", {
+    defaultValue: isEn ? "Sys" : "Сист.",
+  });
+  const sysRecordTooltip = t("dictionaries.common.systemRecordTooltip", {
+    defaultValue: isEn
+      ? "System record — protected from deletion"
+      : "Системная запись — защищена от удаления",
+  });
+  const sysDeleteDisabledTooltip = t("dictionaries.common.systemDeleteDisabledTooltip", {
+    defaultValue: isEn
+      ? "System records cannot be deleted"
+      : "Системную запись нельзя удалить",
+  });
+
   const columns: ColumnsType<TypeRow> = [
     {
       title: "",
       key: "icon",
-      width: 50,
-      render: (_, rec) => (rec.is_group ? <FolderOutlined /> : renderIcon(rec.icon, rec.color)),
+      width: 44,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (_, rec) =>
+        rec.is_group ? (
+          <FolderOutlined style={{ color: token.colorPrimary }} />
+        ) : (
+          renderIcon(rec.icon, rec.color)
+        ),
     },
     {
-      title: "Название",
+      title: t("dictionaries.common.name"),
       dataIndex: "name",
       key: "name",
+      minWidth: 190,
+      ellipsis: { showTitle: true },
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (name: string, rec: TypeRow) => (
-        <Space>
-          <strong>{name}</strong>
-          {rec.is_system && <Tag color="orange">Системный</Tag>}
-        </Space>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap", minWidth: 0 }}>
+          <Typography.Text strong ellipsis={{ tooltip: name }} style={{ minWidth: 0 }}>
+            {name}
+          </Typography.Text>
+          {rec.is_system && (
+            <Tooltip title={sysRecordTooltip}>
+              <Tag
+                {...tagColorProps("orange", {
+                  marginRight: 0,
+                  flexShrink: 0,
+                  fontSize: 10,
+                  lineHeight: "16px",
+                  paddingInline: 4,
+                  whiteSpace: "nowrap",
+                })}
+              >
+                {sysBadgeText}
+              </Tag>
+            </Tooltip>
+          )}
+        </div>
       ),
     },
     {
-      title: "Код",
+      title: t("dictionaries.common.code"),
       dataIndex: "code",
       key: "code",
-      width: 180,
-      render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+      width: 140,
+      ellipsis: { showTitle: true },
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (v: string) => (
+        <Typography.Text
+          code
+          ellipsis={{ tooltip: v }}
+          style={{ display: "block", maxWidth: "100%", fontSize: 11.5, whiteSpace: "nowrap" }}
+        >
+          {v}
+        </Typography.Text>
+      ),
     },
     {
-      title: "Цвет",
+      title: t("dictionaries.common.color"),
       dataIndex: "color",
       key: "color",
-      width: 100,
+      width: 112,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (v: string, rec: TypeRow) =>
-        rec.is_group ? "—" : (
-          <Space>
+        rec.is_group ? (
+          "—"
+        ) : (
+          <Space size={5}>
             <span
               style={{
                 display: "inline-block",
-                width: 16,
-                height: 16,
+                width: 14,
+                height: 14,
                 borderRadius: 4,
                 background: v,
-                border: "1px solid #ddd",
+                border: `1px solid ${token.colorBorderSecondary}`,
+                flexShrink: 0,
               }}
             />
-            <Typography.Text style={{ fontSize: 11 }} type="secondary">{v}</Typography.Text>
+            <Tag
+              {...tagColorProps(v, {
+                marginRight: 0,
+                fontSize: 10,
+                paddingInline: 4,
+                whiteSpace: "nowrap",
+              })}
+            >
+              {v}
+            </Tag>
           </Space>
         ),
     },
     {
-      title: "Шаблон",
+      title: t("dictionaries.notificationsTab.templateCol"),
       dataIndex: "template",
       key: "template",
-      ellipsis: true,
+      minWidth: 200,
+      ellipsis: { showTitle: true },
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (v: string | null) =>
-        v ? <Typography.Text code style={{ fontSize: 11 }}>{v}</Typography.Text> : <em>—</em>,
+        v ? (
+          <Typography.Text
+            code
+            ellipsis={{ tooltip: v }}
+            style={{ display: "block", maxWidth: "100%", fontSize: 11 }}
+          >
+            {v}
+          </Typography.Text>
+        ) : (
+          <em>—</em>
+        ),
     },
-    {
-      title: "Действия",
-      key: "actions",
-      width: 140,
-      render: (_: unknown, rec: TypeRow) => (
-        <Space size="small">
-          {myPerms.has("dictionaries.edit") && (
-            <Tooltip title="Редактировать">
-              <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(rec)} />
-            </Tooltip>
-          )}
-          {myPerms.has("dictionaries.delete") && !rec.is_system && (
-            <Popconfirm
-              title="Удалить?"
-              onConfirm={() => deleteM.mutate(rec.id)}
-              okText="Удалить"
-              cancelText="Отмена"
-              okButtonProps={{ danger: true }}
-            >
-              <Button size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
-        </Space>
-      ),
-    },
+    ...(canEdit || canDelete
+      ? [
+          {
+            title: t("common.actions"),
+            key: "actions",
+            width: 104,
+            fixed: "right" as const,
+            onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+            render: (_: unknown, rec: TypeRow) => (
+              <Space size={4}>
+                {canEdit && (
+                  <Tooltip title={t("common.edit")}>
+                    <Button
+                      size="small"
+                      icon={<EditOutlined />}
+                      aria-label={t("dictionaries.common.editAria", { name: rec.name })}
+                      onClick={() => openEdit(rec)}
+                      style={{ minWidth: 28, minHeight: 28 }}
+                    />
+                  </Tooltip>
+                )}
+                {canDelete &&
+                  (rec.is_system ? (
+                    <Tooltip title={sysDeleteDisabledTooltip}>
+                      <span style={{ display: "inline-flex" }}>
+                        <Button
+                          size="small"
+                          danger
+                          disabled
+                          icon={<DeleteOutlined />}
+                          aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                          style={{ minWidth: 28, minHeight: 28 }}
+                        />
+                      </span>
+                    </Tooltip>
+                  ) : (
+                    <Popconfirm
+                      title={t("dictionaries.common.deleteConfirm")}
+                      onConfirm={() => deleteM.mutate(rec.id)}
+                      okText={t("common.delete")}
+                      cancelText={t("common.cancel")}
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Tooltip title={t("common.delete")}>
+                        <Button
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                          loading={deleteM.isPending && deleteM.variables === rec.id}
+                          style={{ minWidth: 28, minHeight: 28 }}
+                        />
+                      </Tooltip>
+                    </Popconfirm>
+                  ))}
+              </Space>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
     <>
-      <Space style={{ width: "100%", justifyContent: "flex-end", marginBottom: 16 }}>
-        <Space>
+      <Space wrap style={{ width: "100%", justifyContent: "flex-end", marginBottom: 16 }}>
+        <Space wrap>
           <Button
             icon={<ReloadOutlined />}
+            loading={typesQ.isFetching}
             onClick={() => qc.invalidateQueries({ queryKey: ["notification-types"] })}
           >
-            Обновить
+            {t("common.refresh")}
           </Button>
-          {myPerms.has("dictionaries.create") && (
+          {canCreate && (
             <>
               <Button icon={<FolderAddOutlined />} onClick={() => openCreate(true)}>
-                Создать группу
+                {t("dictionaries.notificationsTab.createGroup")}
               </Button>
               <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate(false)}>
-                Создать тип
+                {t("dictionaries.notificationsTab.createType")}
               </Button>
             </>
           )}
         </Space>
       </Space>
 
+      <QueryErrorAlert error={typesQ.error} onRetry={() => typesQ.refetch()} />
+
       <Table<TypeRow>
         rowKey="key"
+        size="small"
+        scroll={{ x: "max-content" }}
         columns={columns}
         dataSource={treeData}
         loading={typesQ.isLoading}
         pagination={false}
-        scroll={{ x: "max-content" }}
         expandable={{ defaultExpandAllRows: true }}
+        locale={{
+          emptyText: typesQ.isLoading ? undefined : (
+            <EmptyState compact title={t("dictionaries.emptyList")} />
+          ),
+        }}
       />
 
       <Drawer
         title={
           editing
-            ? `Редактирование: ${editing.name}`
+            ? t("dictionaries.common.editTitle", { name: editing.name })
             : creatingGroup
-            ? "Новая группа типов"
-            : "Новый тип уведомления"
+              ? t("dictionaries.notificationsTab.newGroupTitle")
+              : t("dictionaries.notificationsTab.newTypeTitle")
         }
         open={drawerOpen}
         onClose={closeDrawer}
-        width={520}
-        extra={
-          <Button
-            type="primary"
-            loading={createM.isPending || updateM.isPending}
-            onClick={() => form.submit()}
-          >
-            {editing ? "Сохранить" : "Создать"}
-          </Button>
+        size={520}
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={closeDrawer}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={createM.isPending || updateM.isPending}
+              onClick={() => form.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
           {!editing && (
             <Form.Item
               name="code"
-              label="Код"
+              label={t("dictionaries.common.code")}
               rules={[
-                { required: true, message: "Обязательно" },
-                { pattern: /^[a-z][a-z0-9_]*$/, message: "Только a-z, 0-9, _" },
+                { required: true, message: t("dictionaries.common.requiredMsg") },
+                {
+                  pattern: /^[a-z][a-z0-9_]*$/,
+                  message: t("dictionaries.common.codePatternMsg"),
+                },
               ]}
             >
-              <Input placeholder="run_failed" />
+              <Input autoFocus placeholder="run_failed" />
             </Form.Item>
           )}
 
-          <Form.Item name="name" label="Название" rules={[{ required: true }]}>
-            <Input placeholder="Запуск с ошибкой" />
+          <Form.Item
+            name="name"
+            label={t("dictionaries.common.name")}
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+          >
+            <Input
+              autoFocus={Boolean(editing)}
+              placeholder={t("dictionaries.notificationsTab.namePlaceholder")}
+            />
           </Form.Item>
 
-          <Form.Item name="description" label="Описание">
+          <Form.Item name="description" label={t("dictionaries.common.description")}>
             <Input.TextArea rows={2} />
           </Form.Item>
 
-          <Form.Item name="parent_id" label="Родительская группа">
+          <Form.Item name="parent_id" label={t("dictionaries.common.parentGroup")}>
             <Select
               allowClear
-              placeholder="Корневой уровень"
+              placeholder={t("dictionaries.common.rootLevel")}
               options={parentOptions}
             />
           </Form.Item>
 
           {!(creatingGroup || editing?.is_group) && (
             <>
-              <Form.Item name="color" label="Цвет">
+              <Form.Item name="color" label={t("dictionaries.common.color")}>
                 <ColorPicker showText format="hex" />
               </Form.Item>
 
-              <Form.Item name="icon" label="Иконка">
+              <Form.Item name="icon" label={t("dictionaries.common.icon")}>
                 <Select
-                  showSearch
-                  options={ICON_OPTIONS.map((i) => ({
-                    value: i,
-                    label: (
-                      <Space>
-                        {renderIcon(i)}
-                        <span>{i}</span>
-                      </Space>
-                    ),
-                  }))}
-                  filterOption={(input, option) =>
-                    String(option?.value ?? "").toLowerCase().includes(input.toLowerCase())
-                  }
+                  options={iconOptions}
+                  showSearch={{
+                    filterOption: (input, option) =>
+                      String((option as any)?.searchText ?? option?.value ?? "")
+                        .toLowerCase()
+                        .includes(input.toLowerCase()),
+                  }}
                 />
               </Form.Item>
 
               <Form.Item
                 name="template"
-                label="Шаблон заголовка"
-                extra="Можно использовать {placeholders} из payload, например: «{run_title} завершён»"
+                label={t("dictionaries.notificationsTab.templateLabel")}
+                extra={t("dictionaries.notificationsTab.templateExtra")}
               >
-                <Input placeholder="Запуск {run_title} завершён" />
+                <Input placeholder={t("dictionaries.notificationsTab.templatePlaceholder")} />
               </Form.Item>
             </>
           )}

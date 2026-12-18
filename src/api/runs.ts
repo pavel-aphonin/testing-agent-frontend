@@ -1,6 +1,7 @@
 import { apiClient } from "@/api/client";
 import type {
   AppUploadResponse,
+  BaselineSnapshotRead,
   Paginated,
   Run,
   RunCreate,
@@ -8,12 +9,32 @@ import type {
   RunResults,
 } from "@/types";
 
+export type RunSortBy =
+  | "created_at"
+  | "finished_at"
+  | "title"
+  | "bundle_id"
+  | "max_steps"
+  | "status";
+
+export type RunSortDir = "asc" | "desc";
+
 export interface ListRunsParams {
   workspaceId?: string | null;
   /** 1-indexed. Defaults to backend's 1 when omitted. */
   page?: number;
   /** Defaults to backend's 50 when omitted; capped at 200. */
   perPage?: number;
+  /** Case-insensitive search on title / bundle_id. */
+  q?: string | null;
+  /** Status filter (single, comma-separated, or 'active'). */
+  status?: string | null;
+  /** Exploration mode filter (ai, hybrid, mc). */
+  mode?: string | null;
+  /** Server-side sort field. */
+  sortBy?: RunSortBy | string;
+  /** Server-side sort direction. */
+  sortDir?: RunSortDir | string;
 }
 
 /** PER-184: ``/api/runs`` now returns a ``Paginated<Run>`` envelope.
@@ -35,6 +56,11 @@ export async function listRuns(
     if (arg.workspaceId) params.workspace_id = arg.workspaceId;
     if (arg.page !== undefined) params.page = arg.page;
     if (arg.perPage !== undefined) params.per_page = arg.perPage;
+    if (arg.q && arg.q.trim()) params.q = arg.q.trim();
+    if (arg.status && arg.status.trim()) params.status = arg.status.trim();
+    if (arg.mode && arg.mode.trim()) params.mode = arg.mode.trim();
+    if (arg.sortBy) params.sort_by = arg.sortBy;
+    if (arg.sortDir) params.sort_dir = arg.sortDir;
   }
   const response = await apiClient.get<Paginated<Run>>("/api/runs", { params });
   return response.data;
@@ -47,6 +73,31 @@ export async function createRun(payload: RunCreate): Promise<Run> {
 
 export async function createRunV2(payload: RunCreateV2): Promise<Run> {
   const response = await apiClient.post<Run>("/api/runs/v2", payload);
+  return response.data;
+}
+
+export async function listBaselineSnapshots(params?: {
+  workspaceId?: string | null;
+  bundleId?: string | null;
+  platform?: string | null;
+}): Promise<BaselineSnapshotRead[]> {
+  const query: Record<string, string> = {};
+  if (params?.workspaceId) query.workspace_id = params.workspaceId;
+  if (params?.bundleId) query.bundle_id = params.bundleId;
+  if (params?.platform) query.platform = params.platform;
+  const response = await apiClient.get<BaselineSnapshotRead[]>(
+    "/api/baseline-snapshots",
+    { params: query },
+  );
+  return response.data;
+}
+
+export async function deleteBaselineSnapshot(id: string): Promise<void> {
+  await apiClient.delete(`/api/baseline-snapshots/${id}`);
+}
+
+export async function listRecentUploads(): Promise<AppUploadResponse[]> {
+  const response = await apiClient.get<AppUploadResponse[]>("/api/uploads/recent");
   return response.data;
 }
 
@@ -129,6 +180,11 @@ export async function cancelRun(id: string): Promise<void> {
 
 /* ── Run diff (PER-27) ──────────────────────────────────────────── */
 
+export type DiffPriorityField =
+  | string
+  | { code?: string; name?: string; color?: string | null }
+  | null;
+
 export interface RunDiffPayload {
   current_run_id: string;
   baseline_run_id: string;
@@ -140,9 +196,9 @@ export interface RunDiffPayload {
     source_hash: string; target_hash: string; action_type: string;
     old_success: boolean; new_success: boolean;
   }[];
-  defects_new: { id: string; screen_name: string | null; priority: string; kind: string; title: string }[];
-  defects_resolved: { id: string; priority: string; kind: string; title: string }[];
-  defects_persisted: { id: string; priority: string; kind: string; title: string }[];
+  defects_new: { id: string; screen_name: string | null; priority: DiffPriorityField; kind: string; title: string }[];
+  defects_resolved: { id: string; priority: DiffPriorityField; kind: string; title: string }[];
+  defects_persisted: { id: string; priority: DiffPriorityField; kind: string; title: string }[];
   summary: Record<string, number>;
   error?: string;
 }

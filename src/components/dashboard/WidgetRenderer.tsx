@@ -4,26 +4,25 @@ import {
   MinusOutlined,
 } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Empty, Progress, Spin, Table, theme as antdTheme, Typography } from "antd";
-import { useEffect, useMemo, useRef } from "react";
-import ReactApexChart from "react-apexcharts";
+import {
+  Empty,
+  Progress,
+  Skeleton,
+  Table,
+  theme as antdTheme,
+  Typography,
+} from "antd";
 import type { ApexOptions } from "apexcharts";
+import { Suspense, lazy, useEffect, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
 
 import { getWidgetPackageSource } from "@/api/dashboards";
 import { useThemeStore } from "@/store/theme";
 import type { DashboardWidgetRead, WidgetDataResponse, WidgetType } from "@/types";
 
-/**
- * Turns a widget config + resolved data into either an ApexCharts
- * rendering or a Table. Per-type defaults are applied; ``chart_options``
- * from the widget merge on top (shallow per top-level section).
- *
- * The data source tells us whether it's categorical, timeseries or
- * tabular; the widget_type tells us how to draw it. Mismatches
- * (e.g. pie with a timeseries source) are still rendered — pie will
- * collapse the series into slice labels — and will look weird. That's
- * the user's call.
- */
+// PERF-06: Lazy-load react-apexcharts (~520 kB) so non-chart views & initial dashboard shell render fast!
+const ReactApexChart = lazy(() => import("react-apexcharts"));
+
 interface Props {
   widget: DashboardWidgetRead;
   data: WidgetDataResponse | undefined;
@@ -31,12 +30,13 @@ interface Props {
 }
 
 export function WidgetRenderer({ widget, data, loading }: Props) {
+  const { t } = useTranslation();
   const { token } = antdTheme.useToken();
 
   if (loading) {
     return (
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }}>
-        <Spin />
+      <div style={{ padding: 12, width: "100%" }}>
+        <Skeleton active paragraph={{ rows: 4 }} />
       </div>
     );
   }
@@ -45,19 +45,28 @@ export function WidgetRenderer({ widget, data, loading }: Props) {
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={<Typography.Text type="secondary">Ошибка данных: {data.error}</Typography.Text>}
+        description={
+          <Typography.Text type="secondary">
+            {t("dashboard.renderer.dataError", { error: data.error })}
+          </Typography.Text>
+        }
         style={{ margin: "auto" }}
       />
     );
   }
 
-  if (!data || (!data.is_tabular && (!data.series || data.series.every((s) => s.data.length === 0)))) {
+  if (
+    !data ||
+    (!data.is_tabular && (!data.series || data.series.every((s) => s.data.length === 0)))
+  ) {
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
         description={
           <Typography.Text type="secondary">
-            {widget.datasource_code ? "Нет данных" : "Источник данных не выбран"}
+            {widget.datasource_code
+              ? t("dashboard.renderer.noData")
+              : t("dashboard.renderer.noDatasource")}
           </Typography.Text>
         }
         style={{ margin: "auto" }}
@@ -84,43 +93,24 @@ export function WidgetRenderer({ widget, data, loading }: Props) {
   return <ApexWidget widget={widget} data={data} token={token} />;
 }
 
-/* ═══ Custom (Phase 3b — user-authored iframe widgets) ═════════════
- * Loads a ``WidgetPackage`` by id from ``chart_options.package_id`` and
- * renders its HTML inside a sandboxed iframe. Data flows parent →
- * iframe via ``postMessage`` every time it changes.
- *
- * Sandbox flags: ``allow-scripts`` only. No ``allow-same-origin``, so
- * the iframe gets a null origin — no access to our cookies, no fetch
- * to our API, no localStorage reads. Packages that want data get it
- * from the messages we send.
- * ──────────────────────────────────────────────────────────────── */
-function CustomWidget({
-  widget,
-  data,
-}: {
-  widget: DashboardWidgetRead;
-  data: WidgetDataResponse;
-}) {
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const packageId = (widget.chart_options as any)?.package_id as string | undefined;
-
-  const pkgQ = useQuery({
-    queryKey: ["widget-package-source", packageId],
-    queryFn: () => getWidgetPackageSource(packageId!),
-    enabled: !!packageId,
-    staleTime: 10 * 60_000,
-  });
-
-  // Build the srcdoc once per package (not per data update). Injects a
-  // small bootstrap that listens for ``widget-data`` postMessages and
-  // calls ``window.render(payload)`` — packages define that function.
-  const srcDoc = useMemo(() => {
-    if (!pkgQ.data) return undefined;
-    const bootstrap = `
+function buildThemedCustomSrcDoc(
+  htmlSource: string,
+  resolvedTheme: "dark" | "light",
+): string {
+  const defaultColor = resolvedTheme === "dark" ? "#eaeaea" : "#222";
+  const baseHead = `<meta name="color-scheme" content="${resolvedTheme}"><style>body { color: ${defaultColor}; background: transparent; }</style><script>document.documentElement.setAttribute("data-theme", "${resolvedTheme}");</script>`;
+  const bootstrap = `
 <script>
   window.__widget = null;
   window.addEventListener("message", (ev) => {
     if (ev.data && ev.data.type === "widget-data") {
+      var nextTheme = ev.data.theme || (ev.data.payload && ev.data.payload.theme);
+      if (nextTheme) {
+        document.documentElement.setAttribute("data-theme", nextTheme);
+        if (document.body) document.body.setAttribute("data-theme", nextTheme);
+        var csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (csMeta) csMeta.setAttribute("content", nextTheme);
+      }
       window.__widget = ev.data.payload;
       if (typeof window.render === "function") {
         try { window.render(ev.data.payload); } catch (e) { console.error(e); }
@@ -131,26 +121,56 @@ function CustomWidget({
     window.parent.postMessage({ type: "widget-ready" }, "*");
   });
 </script>`;
-    // Inject bootstrap just before </body>; if the package's HTML is
-    // minimal (no body), prepend at start so it always runs.
-    const html = pkgQ.data.html_source;
-    if (/<\/body>/i.test(html)) {
-      return html.replace(/<\/body>/i, `${bootstrap}</body>`);
-    }
-    return bootstrap + html;
-  }, [pkgQ.data]);
 
-  // Re-post data every time it changes (and once on load via "widget-ready").
-  // Honours manifest.allowed_sources (PER-16): if the package's manifest
-  // restricts data sources and the current widget's source isn't on that
-  // list, we DO NOT post anything — the user sees the allow-list error
-  // banner below instead of the iframe receiving silent data.
+  let out = htmlSource;
+  if (/<html\b/i.test(out) && !/<html\b[^>]*\bdata-theme=/i.test(out)) {
+    out = out.replace(/<html\b/i, `<html data-theme="${resolvedTheme}"`);
+  }
+  if (/<head\b[^>]*>/i.test(out)) {
+    out = out.replace(/<head\b[^>]*>/i, (match) => `${match}${baseHead}`);
+  } else if (/<html\b[^>]*>/i.test(out)) {
+    out = out.replace(/<html\b[^>]*>/i, (match) => `${match}<head>${baseHead}</head>`);
+  } else {
+    out = `${baseHead}${out}`;
+  }
+
+  if (/<\/body>/i.test(out)) {
+    return out.replace(/<\/body>/i, `${bootstrap}</body>`);
+  }
+  return `${out}${bootstrap}`;
+}
+
+function CustomWidget({
+  widget,
+  data,
+}: {
+  widget: DashboardWidgetRead;
+  data: WidgetDataResponse;
+}) {
+  const { t } = useTranslation();
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const resolvedTheme = useThemeStore((s) => s.resolved);
+  const packageId = (widget.chart_options as any)?.package_id as string | undefined;
+
+  const pkgQ = useQuery({
+    queryKey: ["widget-package-source", packageId],
+    queryFn: () => getWidgetPackageSource(packageId!),
+    enabled: !!packageId,
+    staleTime: 10 * 60_000,
+  });
+
+  const srcDoc = useMemo(() => {
+    if (!pkgQ.data) return undefined;
+    return buildThemedCustomSrcDoc(pkgQ.data.html_source, resolvedTheme);
+  }, [pkgQ.data, resolvedTheme]);
+
   useEffect(() => {
     const iframe = iframeRef.current;
     if (!iframe || !data) return;
 
-    const allowedSources = (pkgQ.data?.manifest as { allowed_sources?: string[] } | undefined)
-      ?.allowed_sources;
+    const allowedSources = (
+      pkgQ.data?.manifest as { allowed_sources?: string[] } | undefined
+    )?.allowed_sources;
     const sourceAllowed =
       !allowedSources ||
       allowedSources.length === 0 ||
@@ -160,34 +180,37 @@ function CustomWidget({
 
     const post = () => {
       iframe.contentWindow?.postMessage(
-        { type: "widget-data", payload: { widget, data } },
+        {
+          type: "widget-data",
+          theme: resolvedTheme,
+          payload: { widget, data, theme: resolvedTheme },
+        },
         "*",
       );
     };
 
-    // Listen for the iframe telling us it's loaded; reply with data.
     const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== iframeRef.current?.contentWindow) return;
       if (ev.data && ev.data.type === "widget-ready") post();
     };
     window.addEventListener("message", onMessage);
-    // Also try a best-effort direct post in case load already fired
     post();
     return () => window.removeEventListener("message", onMessage);
-  }, [widget, data, pkgQ.data]);
+  }, [widget, data, pkgQ.data, resolvedTheme]);
 
   if (!packageId) {
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="Пакет не выбран — укажите package_id в chart_options"
+        description={t("dashboard.renderer.packageNotSelected")}
         style={{ margin: "auto" }}
       />
     );
   }
   if (pkgQ.isLoading) {
     return (
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }}>
-        <Spin />
+      <div style={{ padding: 12, width: "100%" }}>
+        <Skeleton active paragraph={{ rows: 4 }} />
       </div>
     );
   }
@@ -195,19 +218,14 @@ function CustomWidget({
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="Пакет не найден или удалён"
+        description={t("dashboard.renderer.packageNotFound")}
         style={{ margin: "auto" }}
       />
     );
   }
-  // Manifest allow-list check (PER-16). Packages declare which data
-  // source codes they understand via manifest.allowed_sources. Missing,
-  // empty, or containing "*" means "any source". Otherwise the current
-  // widget.datasource_code must be in the list — if not, we render an
-  // alert *and* the iframe stops receiving data updates (see the
-  // useEffect above, which short-circuits when this guard fails).
-  const allowedSources = (pkgQ.data.manifest as { allowed_sources?: string[] } | undefined)
-    ?.allowed_sources;
+  const allowedSources = (
+    pkgQ.data.manifest as { allowed_sources?: string[] } | undefined
+  )?.allowed_sources;
   const isAllowed =
     !allowedSources ||
     allowedSources.length === 0 ||
@@ -219,9 +237,11 @@ function CustomWidget({
         image={Empty.PRESENTED_IMAGE_SIMPLE}
         description={
           <Typography.Text type="secondary">
-            Пакет «{pkgQ.data.code}» не поддерживает источник{" "}
-            <Typography.Text code>{widget.datasource_code ?? "—"}</Typography.Text>.
-            Разрешены: {(allowedSources ?? []).join(", ") || "—"}
+            {t("dashboard.renderer.packageSourceDisallowed", {
+              code: pkgQ.data.code,
+              source: widget.datasource_code ?? "—",
+              allowed: (allowedSources ?? []).join(", ") || "—",
+            })}
           </Typography.Text>
         }
         style={{ margin: "auto" }}
@@ -239,17 +259,6 @@ function CustomWidget({
   );
 }
 
-/* ═══ Stat / KPI ═══════════════════════════════════════════════════
- * Shows a single big number. If the source returns a multi-point
- * series, we take the last point as the "current" value and the
- * second-to-last (or first) as the "previous" for a trend indicator.
- * Options in ``chart_options`` (all optional):
- *   - label:   string override (defaults to series[0].name)
- *   - unit:    string suffix ("шт", "%", "ms", …)
- *   - precision: number of decimals
- *   - compareBaseline: "first" | "previous" (default "previous")
- *   - goodDirection: "up" | "down" (default "up"; used for trend color)
- * ──────────────────────────────────────────────────────────────── */
 function StatWidget({
   widget,
   data,
@@ -259,6 +268,10 @@ function StatWidget({
   data: WidgetDataResponse;
   token: ReturnType<typeof antdTheme.useToken>["token"];
 }) {
+  const { t, i18n } = useTranslation();
+  const locale = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en")
+    ? "en-US"
+    : "ru-RU";
   const s = data.series?.[0];
   const vals = s?.data ?? [];
   const opts = (widget.chart_options ?? {}) as {
@@ -272,7 +285,7 @@ function StatWidget({
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="Нет значения"
+        description={t("dashboard.renderer.noValue")}
         style={{ margin: "auto" }}
       />
     );
@@ -282,8 +295,8 @@ function StatWidget({
     opts.compareBaseline === "first"
       ? vals[0]
       : vals.length > 1
-      ? vals[vals.length - 2]
-      : undefined;
+        ? vals[vals.length - 2]
+        : undefined;
   const delta = baseline !== undefined ? current - baseline : undefined;
   const pct =
     delta !== undefined && baseline !== undefined && baseline !== 0
@@ -291,7 +304,7 @@ function StatWidget({
       : undefined;
 
   const precision = opts.precision ?? 0;
-  const formatted = current.toLocaleString("ru-RU", {
+  const formatted = current.toLocaleString(locale, {
     minimumFractionDigits: precision,
     maximumFractionDigits: precision,
   });
@@ -306,16 +319,21 @@ function StatWidget({
     delta === undefined || delta === 0
       ? MinusOutlined
       : delta > 0
-      ? ArrowUpOutlined
-      : ArrowDownOutlined;
+        ? ArrowUpOutlined
+        : ArrowDownOutlined;
 
   return (
     <div
       style={{
-        width: "100%", height: "100%",
-        display: "flex", flexDirection: "column",
-        alignItems: "center", justifyContent: "center",
-        padding: 12, gap: 6, textAlign: "center",
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 12,
+        gap: 6,
+        textAlign: "center",
       }}
     >
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -324,13 +342,21 @@ function StatWidget({
       <div
         style={{
           fontSize: "clamp(28px, 5vw, 48px)",
-          fontWeight: 600, letterSpacing: "-0.5px",
-          color: token.colorText, lineHeight: 1.1,
+          fontWeight: 600,
+          letterSpacing: "-0.5px",
+          color: token.colorText,
+          lineHeight: 1.1,
         }}
       >
         {formatted}
         {opts.unit && (
-          <span style={{ fontSize: "0.5em", color: token.colorTextSecondary, marginLeft: 6 }}>
+          <span
+            style={{
+              fontSize: "0.5em",
+              color: token.colorTextSecondary,
+              marginLeft: 6,
+            }}
+          >
             {opts.unit}
           </span>
         )}
@@ -338,15 +364,19 @@ function StatWidget({
       {delta !== undefined && (
         <div
           style={{
-            fontSize: 13, color: trendColor,
-            display: "flex", alignItems: "center", gap: 4,
+            fontSize: 13,
+            color: trendColor,
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
           }}
         >
           <TrendIcon />
           <span>
             {delta > 0 ? "+" : ""}
-            {delta.toLocaleString("ru-RU", {
-              minimumFractionDigits: precision, maximumFractionDigits: precision,
+            {delta.toLocaleString(locale, {
+              minimumFractionDigits: precision,
+              maximumFractionDigits: precision,
             })}
             {pct !== undefined && (
               <span style={{ opacity: 0.8, marginLeft: 4 }}>
@@ -361,17 +391,6 @@ function StatWidget({
   );
 }
 
-/* ═══ Progress ═════════════════════════════════════════════════════
- * Shows progress toward a target as an antd Progress ring/bar.
- * Takes the last value of series[0] as current. Target and style via
- * chart_options:
- *   - target:   number (default 100)
- *   - style:    "line" | "circle" | "dashboard" (default "circle")
- *   - label:    string override
- *   - unit:     string suffix
- *   - precision: number of decimals
- *   - strokeColor: string override
- * ──────────────────────────────────────────────────────────────── */
 function ProgressWidget({
   widget,
   data,
@@ -381,6 +400,10 @@ function ProgressWidget({
   data: WidgetDataResponse;
   token: ReturnType<typeof antdTheme.useToken>["token"];
 }) {
+  const { t, i18n } = useTranslation();
+  const locale = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en")
+    ? "en-US"
+    : "ru-RU";
   const s = data.series?.[0];
   const vals = s?.data ?? [];
   const opts = (widget.chart_options ?? {}) as {
@@ -402,10 +425,14 @@ function ProgressWidget({
   return (
     <div
       style={{
-        width: "100%", height: "100%",
-        display: "flex", flexDirection: "column",
-        alignItems: "center", justifyContent: "center",
-        padding: 12, gap: 8,
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 12,
+        gap: 8,
       }}
     >
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -417,9 +444,10 @@ function ProgressWidget({
             percent={pct}
             strokeColor={stroke}
             format={() =>
-              `${current.toLocaleString("ru-RU", { minimumFractionDigits: precision, maximumFractionDigits: precision })}${
-                opts.unit ? ` ${opts.unit}` : ""
-              } / ${target.toLocaleString("ru-RU")}`
+              `${current.toLocaleString(locale, {
+                minimumFractionDigits: precision,
+                maximumFractionDigits: precision,
+              })}${opts.unit ? ` ${opts.unit}` : ""} / ${target.toLocaleString(locale)}`
             }
           />
         </div>
@@ -428,23 +456,32 @@ function ProgressWidget({
           type={style}
           percent={Math.round(pct * 10) / 10}
           strokeColor={stroke}
-          format={() =>
+          format={() => (
             <span style={{ fontSize: 18, color: token.colorText }}>
-              {current.toLocaleString("ru-RU", { minimumFractionDigits: precision, maximumFractionDigits: precision })}
+              {current.toLocaleString(locale, {
+                minimumFractionDigits: precision,
+                maximumFractionDigits: precision,
+              })}
               {opts.unit && (
-                <span style={{ fontSize: 12, color: token.colorTextSecondary, marginLeft: 2 }}>
+                <span
+                  style={{
+                    fontSize: 12,
+                    color: token.colorTextSecondary,
+                    marginLeft: 2,
+                  }}
+                >
                   {opts.unit}
                 </span>
               )}
             </span>
-          }
+          )}
           size={140}
         />
       )}
       <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-        {pct.toFixed(1)}% от цели{" "}
+        {t("dashboard.renderer.percentOfTarget", { pct: pct.toFixed(1) })}{" "}
         <span style={{ opacity: 0.6 }}>
-          ({target.toLocaleString("ru-RU")}
+          ({target.toLocaleString(locale)}
           {opts.unit ? ` ${opts.unit}` : ""})
         </span>
       </Typography.Text>
@@ -452,12 +489,13 @@ function ProgressWidget({
   );
 }
 
-/* ═══ Table ════════════════════════════════════════════════════════ */
-
 function TableWidget({ data }: { widget: DashboardWidgetRead; data: WidgetDataResponse }) {
+  const { i18n } = useTranslation();
+  const locale = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en")
+    ? "en-US"
+    : "ru-RU";
   const cols = data.columns ?? [];
   const rows = data.rows ?? [];
-  // Convert columns[] + rows[][] to antd Table columns + records
   const columns = cols.map((c) => ({
     title: c.name,
     dataIndex: c.code,
@@ -465,9 +503,9 @@ function TableWidget({ data }: { widget: DashboardWidgetRead; data: WidgetDataRe
     render: (v: unknown) => {
       if (v == null) return <Typography.Text type="secondary">—</Typography.Text>;
       if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v)) {
-        return new Date(v).toLocaleString("ru-RU");
+        return new Date(v).toLocaleString(locale);
       }
-      if (typeof v === "number") return v.toLocaleString("ru-RU");
+      if (typeof v === "number") return v.toLocaleString(locale);
       return String(v);
     },
   }));
@@ -484,15 +522,11 @@ function TableWidget({ data }: { widget: DashboardWidgetRead; data: WidgetDataRe
       columns={columns}
       dataSource={dataSource}
       pagination={false}
-      scroll={{ y: "100%" }}
-      // Squeeze into widget height — the grid item's padding already
-      // accounts for the title bar.
+      scroll={{ x: "max-content", y: "100%" }}
       style={{ height: "100%" }}
     />
   );
 }
-
-/* ═══ ApexCharts ═══════════════════════════════════════════════════ */
 
 function ApexWidget({
   widget,
@@ -509,21 +543,26 @@ function ApexWidget({
 
   return (
     <div style={{ width: "100%", height: "100%" }}>
-      <ReactApexChart
-        key={`${widget.id}-${widget.widget_type}`}
-        options={options}
-        series={series as any}
-        type={chartType}
-        height="100%"
-        width="100%"
-      />
+      <Suspense
+        fallback={
+          <div style={{ padding: 12, width: "100%" }}>
+            <Skeleton active paragraph={{ rows: 4 }} />
+          </div>
+        }
+      >
+        <ReactApexChart
+          key={`${widget.id}-${widget.widget_type}`}
+          options={options}
+          series={series as any}
+          type={chartType}
+          height="100%"
+          width="100%"
+        />
+      </Suspense>
     </div>
   );
 }
 
-// Chart types that react-apexcharts's ``type`` prop accepts. We drop
-// types that the lib doesn't recognize (e.g. funnel — which Apex core
-// renders only via custom plotOptions on a bar chart).
 type ApexChartType =
   | "line"
   | "bar"
@@ -551,21 +590,28 @@ function buildApex(
   const categories = data.categories ?? [];
   const series = data.series ?? [];
 
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+
   const primary = token.colorPrimary;
-  // Derive a small palette from the primary (plus a few classic Apex
-  // accents) so multi-series charts get distinguishable colors.
-  const palette = [primary, "#1677ff", "#52c41a", "#faad14", "#722ed1", "#13c2c2", "#eb2f96", "#8c8c8c"];
+  const palette = [
+    primary,
+    "#1677ff",
+    "#52c41a",
+    "#faad14",
+    "#722ed1",
+    "#13c2c2",
+    "#eb2f96",
+    "#8c8c8c",
+  ];
 
   const common: ApexOptions = {
     chart: {
-      // Stable per-widget id so external code (e.g. WidgetShell's
-      // PNG/SVG export menu) can target this chart via
-      // ``ApexCharts.exec(widget.id, "dataURI" | "exportToSVG")``.
-      // Apex requires the id to be a string.
       id: widget.id,
       background: "transparent",
       toolbar: { show: false },
-      animations: { enabled: true, speed: 280 },
+      animations: { enabled: !prefersReducedMotion, speed: 280 },
       fontFamily: "inherit",
     },
     theme: { mode, palette: "palette1" },
@@ -580,14 +626,15 @@ function buildApex(
 
   const wt = widget.widget_type as WidgetType;
 
-  // Pie-family shows a single "ring" from series[0].data mapped onto
-  // categories — Apex expects ``series`` to be a number[] in that case.
   if (wt === "pie" || wt === "donut" || wt === "polarArea") {
     const flat = series[0]?.data ?? [];
     const options: ApexOptions = {
       ...common,
       labels: categories,
-      legend: { position: "bottom", labels: { colors: token.colorTextSecondary as string } },
+      legend: {
+        position: "bottom",
+        labels: { colors: token.colorTextSecondary as string },
+      },
     };
     const overlay = (widget.chart_options ?? {}) as ApexOptions;
     return {
@@ -599,19 +646,25 @@ function buildApex(
 
   if (wt === "radialBar") {
     const flat = series[0]?.data ?? [];
-    // radialBar wants 0-100 values; if data is outside, normalize.
     const max = Math.max(100, ...flat);
     const normalized = flat.map((v) => Math.round((v / max) * 100));
     const options: ApexOptions = {
       ...common,
       labels: categories,
-      legend: { show: true, position: "bottom", labels: { colors: token.colorTextSecondary as string } },
+      legend: {
+        show: true,
+        position: "bottom",
+        labels: { colors: token.colorTextSecondary as string },
+      },
       plotOptions: {
         radialBar: {
           dataLabels: {
             name: { show: true, color: token.colorText as string },
-            value: { show: true, color: token.colorText as string,
-              formatter: (val) => `${val}%` },
+            value: {
+              show: true,
+              color: token.colorText as string,
+              formatter: (val) => `${val}%`,
+            },
           },
         },
       },
@@ -625,9 +678,6 @@ function buildApex(
 
   if (wt === "bar" || wt === "barHorizontal") {
     const horizontal = wt === "barHorizontal";
-    // ``stacked: true`` via chart_options.chart.stacked gives stacked bars;
-    // ``stackType: "100%"`` gives 100% stacked. Users enable it from the
-    // settings drawer (Stacked checkbox).
     const overlayOpts = (widget.chart_options ?? {}) as ApexOptions;
     const stacked = (overlayOpts.chart as any)?.stacked === true;
     const options: ApexOptions = {
@@ -650,12 +700,12 @@ function buildApex(
   }
 
   if (wt === "rangeArea") {
-    // Two-line band. Users must feed the source a series with ``y:[min,max]``
-    // pairs via chart_options override — the built-in sources don't yet
-    // do this; it's mainly for advanced users.
     const options: ApexOptions = {
       ...common,
-      xaxis: { categories, labels: { style: { colors: token.colorTextSecondary as string } } },
+      xaxis: {
+        categories,
+        labels: { style: { colors: token.colorTextSecondary as string } },
+      },
       stroke: { curve: "straight", width: [0, 2] },
       fill: { opacity: [0.3, 1] },
     };
@@ -667,10 +717,6 @@ function buildApex(
   }
 
   if (wt === "mixed") {
-    // Combo chart: we render it as ``line`` with per-series type
-    // overrides (``type: "column"`` on some, ``type: "line"`` on others).
-    // Default behaviour when the source returns 2 series: first as
-    // column, rest as line. User can override via chart_options.
     const merged = series.map((s, i) => ({
       name: s.name,
       type: i === 0 ? "column" : "line",
@@ -678,7 +724,10 @@ function buildApex(
     }));
     const options: ApexOptions = {
       ...common,
-      xaxis: { categories, labels: { style: { colors: token.colorTextSecondary as string } } },
+      xaxis: {
+        categories,
+        labels: { style: { colors: token.colorTextSecondary as string } },
+      },
       yaxis: { labels: { style: { colors: token.colorTextSecondary as string } } },
       stroke: { width: [0, 3] },
     };
@@ -690,8 +739,6 @@ function buildApex(
   }
 
   if (wt === "funnel") {
-    // Funnel = bar with plotOptions.bar.isFunnel = true. Single-series,
-    // values should already be sorted by the source (top→bottom).
     const options: ApexOptions = {
       ...common,
       plotOptions: {
@@ -718,8 +765,6 @@ function buildApex(
   }
 
   if (wt === "bubble") {
-    // Bubble: [{x, y, z}]. We project category index → x, values → y,
-    // value/max*50 → z so sizes stay in a sensible range.
     const flat = series[0]?.data ?? [];
     const max = Math.max(1, ...flat);
     const projected = flat.map((y, i) => ({
@@ -729,7 +774,10 @@ function buildApex(
     }));
     const options: ApexOptions = {
       ...common,
-      xaxis: { categories, labels: { style: { colors: token.colorTextSecondary as string } } },
+      xaxis: {
+        categories,
+        labels: { style: { colors: token.colorTextSecondary as string } },
+      },
       yaxis: { labels: { style: { colors: token.colorTextSecondary as string } } },
       fill: { opacity: 0.7 },
     };
@@ -751,9 +799,13 @@ function buildApex(
       yaxis: {
         labels: { style: { colors: token.colorTextSecondary as string } },
       },
-      fill: wt === "area"
-        ? { type: "gradient", gradient: { shadeIntensity: 1, opacityFrom: 0.5, opacityTo: 0.1 } }
-        : { type: "solid" },
+      fill:
+        wt === "area"
+          ? {
+              type: "gradient",
+              gradient: { shadeIntensity: 1, opacityFrom: 0.5, opacityTo: 0.1 },
+            }
+          : { type: "solid" },
     };
     return {
       options: mergeOptions(options, (widget.chart_options ?? {}) as ApexOptions),
@@ -763,9 +815,6 @@ function buildApex(
   }
 
   if (wt === "sparkline") {
-    // Compact trendline — no axes, no grid, no legend. Packs well next
-    // to a Stat widget (user puts two side-by-side). We also strip the
-    // margins so it fills the card.
     const options: ApexOptions = {
       ...common,
       chart: {
@@ -788,16 +837,16 @@ function buildApex(
   }
 
   if (wt === "scatter") {
-    // Scatter expects [{x, y}, …] per series. Our categorical sources
-    // give ``categories + data[]`` — project categories to numeric x
-    // (index) and use data values for y.
     const projected = series.map((s) => ({
       name: s.name,
       data: (s.data ?? []).map((y, i) => ({ x: categories[i] ?? i, y })),
     }));
     const options: ApexOptions = {
       ...common,
-      xaxis: { categories, labels: { style: { colors: token.colorTextSecondary as string } } },
+      xaxis: {
+        categories,
+        labels: { style: { colors: token.colorTextSecondary as string } },
+      },
       yaxis: { labels: { style: { colors: token.colorTextSecondary as string } } },
     };
     return {
@@ -808,17 +857,24 @@ function buildApex(
   }
 
   if (wt === "heatmap") {
-    // Heatmap: one row per series, data[] is per-category cell values.
     const options: ApexOptions = {
       ...common,
-      xaxis: { categories, labels: { style: { colors: token.colorTextSecondary as string } } },
+      xaxis: {
+        categories,
+        labels: { style: { colors: token.colorTextSecondary as string } },
+      },
       dataLabels: { enabled: false },
       plotOptions: {
         heatmap: {
           shadeIntensity: 0.5,
           colorScale: {
             ranges: [
-              { from: 0, to: 0, name: "0", color: token.colorFillSecondary as string },
+              {
+                from: 0,
+                to: 0,
+                name: "0",
+                color: token.colorFillSecondary as string,
+              },
             ],
           },
         },
@@ -832,8 +888,6 @@ function buildApex(
   }
 
   if (wt === "treemap") {
-    // Treemap: single series with {x: label, y: value} pairs. We
-    // fold categories + first series into that shape.
     const flat = (series[0]?.data ?? []).map((y, i) => ({
       x: categories[i] ?? String(i),
       y,
@@ -855,7 +909,9 @@ function buildApex(
       ...common,
       xaxis: {
         categories,
-        labels: { style: { colors: Array(categories.length).fill(token.colorTextSecondary) } },
+        labels: {
+          style: { colors: Array(categories.length).fill(token.colorTextSecondary) },
+        },
       },
       stroke: { width: 2 },
       fill: { opacity: 0.3 },
@@ -869,11 +925,12 @@ function buildApex(
   }
 
   if (wt === "boxplot") {
-    // Boxplot needs [{x, y: [min, q1, median, q3, max]}] per item.
-    // Our ``runs.duration_distribution`` source already produces this.
     const options: ApexOptions = {
       ...common,
-      xaxis: { categories, labels: { style: { colors: token.colorTextSecondary as string } } },
+      xaxis: {
+        categories,
+        labels: { style: { colors: token.colorTextSecondary as string } },
+      },
       yaxis: { labels: { style: { colors: token.colorTextSecondary as string } } },
     };
     return {
@@ -886,7 +943,10 @@ function buildApex(
   if (wt === "candlestick") {
     const options: ApexOptions = {
       ...common,
-      xaxis: { categories, labels: { style: { colors: token.colorTextSecondary as string } } },
+      xaxis: {
+        categories,
+        labels: { style: { colors: token.colorTextSecondary as string } },
+      },
       yaxis: { labels: { style: { colors: token.colorTextSecondary as string } } },
     };
     return {
@@ -899,8 +959,13 @@ function buildApex(
   if (wt === "rangeBar") {
     const options: ApexOptions = {
       ...common,
-      plotOptions: { bar: { horizontal: true, borderRadius: 4, barHeight: "70%" } },
-      xaxis: { categories, labels: { style: { colors: token.colorTextSecondary as string } } },
+      plotOptions: {
+        bar: { horizontal: true, borderRadius: 4, barHeight: "70%" },
+      },
+      xaxis: {
+        categories,
+        labels: { style: { colors: token.colorTextSecondary as string } },
+      },
       yaxis: { labels: { style: { colors: token.colorTextSecondary as string } } },
     };
     return {
@@ -910,7 +975,6 @@ function buildApex(
     };
   }
 
-  // Fallback — unknown type, treat as line.
   return {
     options: {
       ...common,
@@ -922,16 +986,17 @@ function buildApex(
 }
 
 function mergeOptions(base: ApexOptions, overlay: ApexOptions): ApexOptions {
-  // Shallow merge per top-level Apex section. Deep merge would be nice
-  // but Apex has quirky nested objects; stick with shallow for now.
   const merged: ApexOptions = { ...base };
   for (const k of Object.keys(overlay) as (keyof ApexOptions)[]) {
     const baseV = (base as any)[k];
     const overlayV = (overlay as any)[k];
     if (
-      baseV && overlayV &&
-      typeof baseV === "object" && !Array.isArray(baseV) &&
-      typeof overlayV === "object" && !Array.isArray(overlayV)
+      baseV &&
+      overlayV &&
+      typeof baseV === "object" &&
+      !Array.isArray(baseV) &&
+      typeof overlayV === "object" &&
+      !Array.isArray(overlayV)
     ) {
       (merged as any)[k] = { ...baseV, ...overlayV };
     } else {

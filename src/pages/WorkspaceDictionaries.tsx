@@ -5,7 +5,7 @@ import {
   FolderOutlined,
   LockOutlined,
   PlusOutlined,
-  ReloadOutlined,
+  SearchOutlined,
   TagOutlined,
   UnorderedListOutlined,
   UserOutlined,
@@ -18,23 +18,26 @@ import {
   Card,
   Checkbox,
   Drawer,
-  Empty,
   Form,
+  Grid,
   Input,
-  List,
+  InputNumber,
   Modal,
   Popconfirm,
   Radio,
   Select,
+  Skeleton,
   Space,
   Switch,
   Table,
   Tag,
   Tooltip,
   Typography,
+  theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   createCustomDictionary,
@@ -49,15 +52,19 @@ import {
   updateDictionaryItem,
   upsertDictionaryPermission,
 } from "@/api/customDictionaries";
-import { listAdminUsers } from "@/api/users";
-import { useAuthStore } from "@/store/auth";
+import { listMembers } from "@/api/workspaces";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
+import { useUrlParam } from "@/hooks/useUrlState";
 import { useWorkspaceStore } from "@/store/workspace";
 import type {
   CustomDictionaryItemRead,
   CustomDictionaryRead,
 } from "@/types";
-import { buildTree } from "@/utils/tree";
 import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
+import { buildTree, collectSelfAndDescendantIds, flattenTree } from "@/utils/tree";
 
 interface DictRow extends CustomDictionaryRead {
   children?: DictRow[];
@@ -69,11 +76,19 @@ export interface ItemRow extends CustomDictionaryItemRead {
 }
 
 export function WorkspaceDictionaries() {
+  const { t } = useTranslation();
   const ws = useWorkspaceStore((s) => s.current);
-  const me = useAuthStore((s) => s.user);
   const qc = useQueryClient();
+  const tagColorProps = useTagColorProps();
+  const { token } = theme.useToken();
+  const screens = Grid.useBreakpoint();
+  const isCompactNav = !screens.xl;
 
-  const [selectedDictId, setSelectedDictId] = useState<string | null>(null);
+  const [selectedDictParam, setSelectedDictParam] = useUrlParam("dict", "");
+  const selectedDictId = selectedDictParam || null;
+  const setSelectedDictId = (nextId: string | null) => setSelectedDictParam(nextId ?? "");
+
+  const [dictSearch, setDictSearch] = useUrlParam("q", "");
   const [dictDrawerOpen, setDictDrawerOpen] = useState(false);
   const [editingDict, setEditingDict] = useState<CustomDictionaryRead | null>(null);
   const [permModalDict, setPermModalDict] = useState<CustomDictionaryRead | null>(null);
@@ -103,67 +118,75 @@ export function WorkspaceDictionaries() {
   const createDictM = useMutation({
     mutationFn: createCustomDictionary,
     onSuccess: (d) => {
-      notify.success("Справочник создан");
+      notify.success(t("dictionaries.dictCreated"));
       qc.invalidateQueries({ queryKey: ["custom-dicts"] });
       setSelectedDictId(d.id);
       closeDictDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const updateDictM = useMutation({
     mutationFn: ({ id, ...rest }: any) => updateCustomDictionary(id, rest),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("dictionaries.common.savedToast"));
       qc.invalidateQueries({ queryKey: ["custom-dicts"] });
       closeDictDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const deleteDictM = useMutation({
     mutationFn: deleteCustomDictionary,
     onSuccess: () => {
-      notify.success("Удалено");
+      notify.success(t("dictionaries.dictDeleted"));
       qc.invalidateQueries({ queryKey: ["custom-dicts"] });
       setSelectedDictId(null);
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const createItemM = useMutation({
     mutationFn: ({ dictId, ...payload }: any) => createDictionaryItem(dictId, payload),
     onSuccess: () => {
-      notify.success("Элемент добавлен");
+      notify.success(t("dictionaries.common.itemAddedToast"));
       qc.invalidateQueries({ queryKey: ["custom-dict-items"] });
       closeItemDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const updateItemM = useMutation({
     mutationFn: ({ id, ...rest }: any) => updateDictionaryItem(id, rest),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("dictionaries.common.savedToast"));
       qc.invalidateQueries({ queryKey: ["custom-dict-items"] });
       closeItemDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const deleteItemM = useMutation({
     mutationFn: deleteDictionaryItem,
     onSuccess: () => {
-      notify.success("Удалено");
+      notify.success(t("dictionaries.common.deletedToast"));
       qc.invalidateQueries({ queryKey: ["custom-dict-items"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   // ── Tree builders ──────────────────────────────────────────────────────
   const dictTree = useMemo<DictRow[]>(() => {
     if (!dictsQ.data) return [];
-    const tree = buildTree(dictsQ.data);
+    const q = dictSearch.trim().toLowerCase();
+    const source = q
+      ? dictsQ.data.filter(
+          (d) =>
+            d.name.toLowerCase().includes(q) ||
+            d.code.toLowerCase().includes(q),
+        )
+      : dictsQ.data;
+    const tree = buildTree(source);
     function toRow(node: any): DictRow {
       return {
         ...node.item,
@@ -172,7 +195,7 @@ export function WorkspaceDictionaries() {
       };
     }
     return tree.map(toRow);
-  }, [dictsQ.data]);
+  }, [dictsQ.data, dictSearch]);
 
   const itemsTree = useMemo<ItemRow[]>(() => {
     if (!itemsQ.data || !selectedDict) return [];
@@ -216,11 +239,12 @@ export function WorkspaceDictionaries() {
 
   function submitDict(values: any) {
     if (!ws) return;
+    const desc = values.description?.trim() ? values.description.trim() : null;
     if (editingDict) {
       updateDictM.mutate({
         id: editingDict.id,
         name: values.name,
-        description: values.description || null,
+        description: desc,
         is_restricted: values.is_restricted,
       });
     } else {
@@ -228,7 +252,7 @@ export function WorkspaceDictionaries() {
         workspace_id: ws.id,
         code: values.code,
         name: values.name,
-        description: values.description || undefined,
+        description: desc ?? undefined,
         kind: values.kind,
         is_restricted: values.is_restricted,
       });
@@ -265,9 +289,9 @@ export function WorkspaceDictionaries() {
   function submitItem(values: any) {
     if (!selectedDict) return;
     const payload: any = {
-      code: values.code || null,
+      code: values.code?.trim() ? values.code.trim() : null,
       name: values.name,
-      description: values.description || null,
+      description: values.description?.trim() ? values.description.trim() : null,
       sort_order: values.sort_order ?? 0,
     };
     if (selectedDict.kind === "hierarchical") {
@@ -281,163 +305,429 @@ export function WorkspaceDictionaries() {
     }
   }
 
-  // ── Render ─────────────────────────────────────────────────────────────
+  const itemParentOptions = useMemo(() => {
+    const data = itemsQ.data ?? [];
+    const excluded = collectSelfAndDescendantIds(data, editingItem?.id);
+    const flat = flattenTree(buildTree(data));
+    return flat
+      .filter((n) => n.item.is_group && !excluded.has(n.item.id))
+      .map((n) => ({
+        value: n.item.id,
+        label: n.depth > 0 ? `${"—".repeat(n.depth)} ${n.item.name}` : n.item.name,
+      }));
+  }, [itemsQ.data, editingItem?.id]);
+
+  const flatSelectableDicts = useMemo(() => {
+    const flat = flattenTree(buildTree(dictsQ.data ?? [])).filter((n) => !n.item.is_group);
+    const q = dictSearch.trim().toLowerCase();
+    return q
+      ? flat.filter(
+          (n) =>
+            n.item.name.toLowerCase().includes(q) ||
+            n.item.code.toLowerCase().includes(q),
+        )
+      : flat;
+  }, [dictsQ.data, dictSearch]);
+
+  const compactSelectOptions = useMemo(() => {
+    const toOpt = (n: (typeof flatSelectableDicts)[number]) => ({
+      value: n.item.id,
+      searchText: `${n.item.name} ${n.item.code}`,
+      label: (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          {n.item.kind === "hierarchical" ? <ApartmentOutlined /> : <UnorderedListOutlined />}
+          <span>{n.depth > 0 ? `${"—".repeat(n.depth)} ${n.item.name}` : n.item.name}</span>
+          {n.item.is_restricted && <LockOutlined style={{ color: token.colorError }} />}
+        </span>
+      ),
+    });
+    const linear = flatSelectableDicts.filter((n) => n.item.kind === "linear").map(toOpt);
+    const hier = flatSelectableDicts.filter((n) => n.item.kind === "hierarchical").map(toOpt);
+    const groups: { label: string; options: ReturnType<typeof toOpt>[] }[] = [];
+    if (linear.length > 0) {
+      groups.push({
+        label: t("dictionaries.workspaceDicts.groupLinear", { count: linear.length }),
+        options: linear,
+      });
+    }
+    if (hier.length > 0) {
+      groups.push({
+        label: t("dictionaries.workspaceDicts.groupHierarchical", { count: hier.length }),
+        options: hier,
+      });
+    }
+    return groups;
+  }, [flatSelectableDicts, t, token.colorError]);
+
+  const handleRefreshAll = () => {
+    dictsQ.refetch();
+    if (selectedDictId) itemsQ.refetch();
+  };
+
   if (!ws) {
-    return <Alert type="info" message="Выберите рабочее пространство" showIcon />;
+    return <Alert type="info" title={t("dictionaries.selectWorkspaceToast")} showIcon />;
   }
 
-  // Parent options for hierarchical items (only groups)
-  const itemParentOptions = (itemsQ.data ?? [])
-    .filter((it) => it.is_group)
-    .map((it) => ({ value: it.id, label: it.name }));
+  // Strip any leading "+ " from translations so icon={<PlusOutlined />} never renders "+ + Создать справочник"
+  const createDictLabel = t("dictionaries.workspaceDicts.createCta").replace(/^\+\s*/, "");
+  const addElementLabel = t("dictionaries.workspaceDicts.addElement").replace(/^\+\s*/, "");
 
   return (
     <>
-      <div style={{ display: "flex", gap: 16 }}>
-        {/* LEFT: dictionaries list */}
+      <PageHeader
+        title={t("dictionaries.workspaceDicts.title")}
+        subtitle={t("dictionaries.workspaceDicts.subtitle")}
+        onRefresh={handleRefreshAll}
+        refreshLoading={dictsQ.isFetching || itemsQ.isFetching}
+        actions={
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreateDict}>
+            {createDictLabel}
+          </Button>
+        }
+      />
+
+      <QueryErrorAlert error={dictsQ.error} onRetry={() => dictsQ.refetch()} />
+
+      <div
+        style={{
+          display: "flex",
+          flexDirection: isCompactNav ? "column" : "row",
+          gap: 16,
+          alignItems: isCompactNav ? "stretch" : "flex-start",
+        }}
+      >
+        {isCompactNav ? (
+          <Card
+            size="small"
+            title={
+              <Space size={6}>
+                <span>{t("dictionaries.title")}</span>
+                <Badge count={flatSelectableDicts.length} showZero color={token.colorPrimary} />
+              </Space>
+            }
+            style={{ width: "100%" }}
+          >
+            {dictsQ.isLoading ? (
+              <Skeleton active paragraph={{ rows: 2 }} />
+            ) : (dictsQ.data?.length ?? 0) === 0 ? (
+              <EmptyState
+                compact
+                title={t("dictionaries.workspaceDicts.emptyDictsTitle")}
+                description={t("dictionaries.workspaceDicts.emptyDictsDesc")}
+                primaryAction={
+                  <Button icon={<PlusOutlined />} onClick={openCreateDict}>
+                    {createDictLabel}
+                  </Button>
+                }
+              />
+            ) : (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <Input
+                  allowClear
+                  prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+                  placeholder={t("dictionaries.searchPlaceholder")}
+                  aria-label={t("dictionaries.searchAria")}
+                  value={dictSearch}
+                  onChange={(e) => setDictSearch(e.target.value)}
+                  style={{ flex: "1 1 170px", minWidth: 140 }}
+                />
+                <Select
+                  allowClear
+                  value={selectedDictId ?? undefined}
+                  onChange={(val) => setSelectedDictId(val ?? null)}
+                  placeholder={t("dictionaries.selectPlaceholder")}
+                  aria-label={t("dictionaries.selectAria")}
+                  options={compactSelectOptions}
+                  showSearch={{
+                    filterOption: (input, option) =>
+                      String((option as any)?.searchText ?? "")
+                        .toLowerCase()
+                        .includes(input.toLowerCase()),
+                  }}
+                  labelRender={({ value }) => {
+                    const found = (dictsQ.data ?? []).find((d) => d.id === String(value));
+                    return found ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        {found.kind === "hierarchical" ? (
+                          <ApartmentOutlined />
+                        ) : (
+                          <UnorderedListOutlined />
+                        )}
+                        <span>{found.name}</span>
+                      </span>
+                    ) : (
+                      String(value ?? "")
+                    );
+                  }}
+                  notFoundContent={t("dictionaries.notFoundByQuery")}
+                  style={{ flex: "2 1 220px", minWidth: 180 }}
+                />
+                {selectedDict && (
+                  <Space size={4}>
+                    <Tooltip title={t("dictionaries.workspaceDicts.permsTooltip")}>
+                      <Button
+                        size="small"
+                        icon={<UserOutlined />}
+                        aria-label={`${t("dictionaries.workspaceDicts.permsTooltip")}: ${selectedDict.name}`}
+                        onClick={() => setPermModalDict(selectedDict)}
+                        style={{ minWidth: 28, minHeight: 28 }}
+                      />
+                    </Tooltip>
+                    <Tooltip title={t("dictionaries.workspaceDicts.editDictTooltip")}>
+                      <Button
+                        size="small"
+                        icon={<EditOutlined />}
+                        aria-label={t("dictionaries.common.editAria", { name: selectedDict.name })}
+                        onClick={() => openEditDict(selectedDict)}
+                        style={{ minWidth: 28, minHeight: 28 }}
+                      />
+                    </Tooltip>
+                    <Popconfirm
+                      title={t("dictionaries.workspaceDicts.deleteDictConfirmTitle")}
+                      description={t("dictionaries.workspaceDicts.deleteDictConfirmDesc")}
+                      onConfirm={() => deleteDictM.mutate(selectedDict.id)}
+                      okText={t("common.delete")}
+                      cancelText={t("common.cancel")}
+                      okButtonProps={{ danger: true }}
+                    >
+                      <Tooltip title={t("common.delete")}>
+                        <Button
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          aria-label={t("dictionaries.common.deleteAria", { name: selectedDict.name })}
+                          style={{ minWidth: 28, minHeight: 28 }}
+                        />
+                      </Tooltip>
+                    </Popconfirm>
+                  </Space>
+                )}
+              </div>
+            )}
+          </Card>
+        ) : (
+          <Card
+            size="small"
+            title={
+              <Space size={6}>
+                <span>{t("dictionaries.title")}</span>
+                <Badge count={dictsQ.data?.length ?? 0} color={token.colorPrimary} />
+              </Space>
+            }
+            style={{ width: 280, flexShrink: 0 }}
+            styles={{ body: { padding: 0 } }}
+          >
+            {dictsQ.isLoading ? (
+              <div style={{ padding: 16 }}>
+                <Skeleton active paragraph={{ rows: 5 }} />
+              </div>
+            ) : (dictsQ.data?.length ?? 0) === 0 ? (
+              <EmptyState
+                compact
+                title={t("dictionaries.workspaceDicts.emptyDictsTitle")}
+                description={t("dictionaries.workspaceDicts.emptyDictsDesc")}
+                primaryAction={
+                  <Button size="small" icon={<PlusOutlined />} onClick={openCreateDict}>
+                    {createDictLabel}
+                  </Button>
+                }
+              />
+            ) : (
+              <>
+                <div style={{ padding: "8px 10px 6px", borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+                  <Input
+                    size="small"
+                    allowClear
+                    prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
+                    placeholder={t("dictionaries.searchPlaceholder")}
+                    aria-label={t("dictionaries.searchAria")}
+                    value={dictSearch}
+                    onChange={(e) => setDictSearch(e.target.value)}
+                  />
+                </div>
+                {dictTree.length === 0 ? (
+                  <EmptyState compact title={t("dictionaries.notFoundByQuery")} />
+                ) : (
+                  <ul
+                    role="list"
+                    style={{
+                      listStyle: "none",
+                      margin: 0,
+                      padding: 0,
+                    }}
+                  >
+                    {dictTree.map((d) => (
+                      <DictListItem
+                        key={d.id}
+                        d={d}
+                        selectedId={selectedDictId}
+                        onSelect={setSelectedDictId}
+                        onEdit={openEditDict}
+                        onDelete={(id) => deleteDictM.mutate(id)}
+                        onPerms={setPermModalDict}
+                        depth={0}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </Card>
+        )}
+
+        {/* RIGHT (or BOTTOM): items of selected dictionary */}
         <Card
           size="small"
+          style={{ flex: 1, minWidth: 0, width: isCompactNav ? "100%" : undefined }}
+          styles={{ header: { padding: "10px 12px" } }}
           title={
-            <Space>
-              <span>Справочники</span>
-              <Badge count={dictsQ.data?.length ?? 0} />
-            </Space>
-          }
-          extra={
-            <Space size="small">
-              <Tooltip title="Обновить">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 8,
+                width: "100%",
+                whiteSpace: "normal",
+              }}
+            >
+              {selectedDict ? (
+                <Space wrap size={6}>
+                  <Typography.Text strong>{selectedDict.name}</Typography.Text>
+                  <Tag
+                    {...tagColorProps(
+                      selectedDict.kind === "hierarchical" ? "purple" : "blue",
+                      { marginRight: 0, whiteSpace: "nowrap" },
+                    )}
+                  >
+                    {selectedDict.kind === "hierarchical"
+                      ? t("dictionaries.workspaceDicts.kindHierarchical")
+                      : t("dictionaries.workspaceDicts.kindLinear")}
+                  </Tag>
+                  {selectedDict.is_restricted && (
+                    <Tooltip title={t("dictionaries.workspaceDicts.restrictedTooltip")}>
+                      <Tag
+                        {...tagColorProps("red", { marginRight: 0, whiteSpace: "nowrap" })}
+                        icon={<LockOutlined />}
+                      >
+                        {t("dictionaries.workspaceDicts.restrictedTag")}
+                      </Tag>
+                    </Tooltip>
+                  )}
+                </Space>
+              ) : (
+                <span>{t("dictionaries.workspaceDicts.elementsHeading")}</span>
+              )}
+              {selectedDict && (
                 <Button
                   size="small"
-                  icon={<ReloadOutlined />}
-                  onClick={() => qc.invalidateQueries({ queryKey: ["custom-dicts"] })}
-                />
-              </Tooltip>
-              <Button
-                size="small"
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={openCreateDict}
-              >
-                Новый
-              </Button>
-            </Space>
-          }
-          style={{ width: 360, flexShrink: 0 }}
-          styles={{ body: { padding: 0 } }}
-        >
-          {(dictsQ.data?.length ?? 0) === 0 ? (
-            <Empty description="Справочников нет" image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: 24 }} />
-          ) : (
-            <List
-              dataSource={dictTree}
-              renderItem={(d) => (
-                <DictListItem
-                  d={d}
-                  selectedId={selectedDictId}
-                  onSelect={setSelectedDictId}
-                  onEdit={openEditDict}
-                  onDelete={(id) => deleteDictM.mutate(id)}
-                  onPerms={setPermModalDict}
-                  myUserId={me?.id ?? ""}
-                  depth={0}
-                />
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => openCreateItem(null)}
+                >
+                  {addElementLabel}
+                </Button>
               )}
-            />
-          )}
-        </Card>
-
-        {/* RIGHT: items of selected dictionary */}
-        <Card
-          size="small"
-          style={{ flex: 1, minWidth: 0 }}
-          title={
-            selectedDict ? (
-              <Space>
-                <Typography.Text strong>{selectedDict.name}</Typography.Text>
-                <Tag color={selectedDict.kind === "hierarchical" ? "purple" : "blue"}>
-                  {selectedDict.kind === "hierarchical" ? "Иерархический" : "Линейный"}
-                </Tag>
-                {selectedDict.is_restricted && (
-                  <Tooltip title="Доступ ограничен">
-                    <Tag color="red" icon={<LockOutlined />}>ACL</Tag>
-                  </Tooltip>
-                )}
-              </Space>
-            ) : (
-              "Элементы"
-            )
-          }
-          extra={
-            selectedDict && (
-              <Button
-                size="small"
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={() => openCreateItem(null)}
-              >
-                Добавить элемент
-              </Button>
-            )
+            </div>
           }
         >
           {!selectedDict ? (
-            <Empty description="Выберите справочник слева" />
-          ) : (
-            <ItemsTable
-              kind={selectedDict.kind}
-              items={itemsTree}
-              loading={itemsQ.isLoading}
-              onAddChild={openCreateItem}
-              onEdit={openEditItem}
-              onDelete={(id) => deleteItemM.mutate(id)}
+            <EmptyState
+              compact
+              title={
+                isCompactNav
+                  ? t("dictionaries.workspaceDicts.selectDictAbove")
+                  : t("dictionaries.workspaceDicts.selectDictLeft")
+              }
             />
+          ) : (
+            <>
+              <QueryErrorAlert error={itemsQ.error} onRetry={() => itemsQ.refetch()} />
+              <ItemsTable
+                kind={selectedDict.kind}
+                items={itemsTree}
+                loading={itemsQ.isLoading}
+                onAddChild={openCreateItem}
+                onEdit={openEditItem}
+                onDelete={(id) => deleteItemM.mutate(id)}
+              />
+            </>
           )}
         </Card>
       </div>
 
       {/* Dictionary drawer */}
       <Drawer
-        title={editingDict ? `Редактирование: ${editingDict.name}` : "Новый справочник"}
+        title={
+          editingDict
+            ? t("dictionaries.common.editTitle", { name: editingDict.name })
+            : t("dictionaries.newDictTitle")
+        }
         open={dictDrawerOpen}
         onClose={closeDictDrawer}
-        width={480}
-        extra={
-          <Button
-            type="primary"
-            loading={createDictM.isPending || updateDictM.isPending}
-            onClick={() => dictForm.submit()}
-          >
-            {editingDict ? "Сохранить" : "Создать"}
-          </Button>
+        size={480}
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={closeDictDrawer}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={createDictM.isPending || updateDictM.isPending}
+              onClick={() => dictForm.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
       >
         <Form form={dictForm} layout="vertical" onFinish={submitDict}>
           {!editingDict && (
             <Form.Item
               name="code"
-              label="Код"
+              label={t("dictionaries.common.code")}
               rules={[
-                { required: true, message: "Обязательно" },
-                { pattern: /^[a-z][a-z0-9_]*$/, message: "Только a-z, 0-9, _" },
+                { required: true, message: t("dictionaries.common.requiredMsg") },
+                {
+                  pattern: /^[a-z][a-z0-9_]*$/,
+                  message: t("dictionaries.common.codePatternMsg"),
+                },
               ]}
             >
-              <Input placeholder="cities" />
+              <Input
+                autoFocus
+                placeholder={t("dictionaries.workspaceDicts.codePlaceholder")}
+              />
             </Form.Item>
           )}
-          <Form.Item name="name" label="Название" rules={[{ required: true }]}>
-            <Input placeholder="Города" />
+          <Form.Item
+            name="name"
+            label={t("dictionaries.common.name")}
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+          >
+            <Input
+              autoFocus={Boolean(editingDict)}
+              placeholder={t("dictionaries.workspaceDicts.namePlaceholder")}
+            />
           </Form.Item>
-          <Form.Item name="description" label="Описание">
+          <Form.Item name="description" label={t("dictionaries.common.description")}>
             <Input.TextArea rows={2} />
           </Form.Item>
           {!editingDict && (
-            <Form.Item name="kind" label="Тип справочника" rules={[{ required: true }]}>
+            <Form.Item
+              name="kind"
+              label={t("dictionaries.workspaceDicts.kindLabel")}
+              rules={[{ required: true }]}
+            >
               <Radio.Group>
                 <Radio value="linear">
-                  <UnorderedListOutlined /> Линейный (плоский список)
+                  <UnorderedListOutlined />{" "}
+                  {t("dictionaries.workspaceDicts.kindLinearLong")}
                 </Radio>
                 <Radio value="hierarchical">
-                  <ApartmentOutlined /> Иерархический (с группами)
+                  <ApartmentOutlined />{" "}
+                  {t("dictionaries.workspaceDicts.kindHierarchicalLong")}
                 </Radio>
               </Radio.Group>
             </Form.Item>
@@ -445,10 +735,10 @@ export function WorkspaceDictionaries() {
           <Form.Item
             name="is_restricted"
             valuePropName="checked"
-            extra="Когда включено — доступ только тем, кому явно выдан"
+            extra={t("dictionaries.workspaceDicts.restrictedExtra")}
           >
             <Checkbox>
-              <LockOutlined /> Ограничить доступ (персональные права)
+              <LockOutlined /> {t("dictionaries.workspaceDicts.restrictedCheckbox")}
             </Checkbox>
           </Form.Item>
         </Form>
@@ -458,50 +748,73 @@ export function WorkspaceDictionaries() {
       <Drawer
         title={
           editingItem
-            ? `Редактирование: ${editingItem.name}`
+            ? t("dictionaries.common.editTitle", { name: editingItem.name })
             : selectedDict?.kind === "hierarchical"
-            ? "Новый элемент / группа"
-            : "Новый элемент"
+              ? t("dictionaries.workspaceDicts.newElementOrGroupTitle")
+              : t("dictionaries.workspaceDicts.newElementTitle")
         }
         open={itemDrawerOpen}
         onClose={closeItemDrawer}
-        width={480}
-        extra={
-          <Button
-            type="primary"
-            loading={createItemM.isPending || updateItemM.isPending}
-            onClick={() => itemForm.submit()}
-          >
-            {editingItem ? "Сохранить" : "Создать"}
-          </Button>
+        size={480}
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={closeItemDrawer}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={createItemM.isPending || updateItemM.isPending}
+              onClick={() => itemForm.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
       >
         <Form form={itemForm} layout="vertical" onFinish={submitItem}>
-          <Form.Item name="code" label="Код (опционально)">
-            <Input placeholder="msk" />
+          <Form.Item
+            name="code"
+            label={t("dictionaries.workspaceDicts.codeOptional")}
+          >
+            <Input
+              autoFocus
+              placeholder={t("dictionaries.workspaceDicts.itemCodePlaceholder")}
+            />
           </Form.Item>
-          <Form.Item name="name" label="Название" rules={[{ required: true }]}>
-            <Input placeholder="Москва" />
+          <Form.Item
+            name="name"
+            label={t("dictionaries.common.name")}
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+          >
+            <Input
+              placeholder={t("dictionaries.workspaceDicts.itemNamePlaceholder")}
+            />
           </Form.Item>
-          <Form.Item name="description" label="Описание">
+          <Form.Item name="description" label={t("dictionaries.common.description")}>
             <Input.TextArea rows={2} />
           </Form.Item>
           {selectedDict?.kind === "hierarchical" && (
             <>
-              <Form.Item name="parent_id" label="Родительская группа">
+              <Form.Item
+                name="parent_id"
+                label={t("dictionaries.common.parentGroup")}
+              >
                 <Select
                   allowClear
-                  placeholder="Корневой уровень"
+                  placeholder={t("dictionaries.common.rootLevel")}
                   options={itemParentOptions}
                 />
               </Form.Item>
               <Form.Item name="is_group" valuePropName="checked">
-                <Checkbox>Это группа (контейнер для других элементов)</Checkbox>
+                <Checkbox>{t("dictionaries.workspaceDicts.isGroupCheckbox")}</Checkbox>
               </Form.Item>
             </>
           )}
-          <Form.Item name="sort_order" label="Порядок сортировки">
-            <Input type="number" />
+          <Form.Item
+            name="sort_order"
+            label={t("dictionaries.common.sortOrder")}
+          >
+            <InputNumber style={{ width: "100%" }} />
           </Form.Item>
         </Form>
       </Drawer>
@@ -516,7 +829,7 @@ export function WorkspaceDictionaries() {
   );
 }
 
-// ── DictListItem ──────────────────────────────────────────────────────────
+// ── Semantic accessible DictListItem (zero nested interactive controls) ─────
 function DictListItem({
   d,
   selectedId,
@@ -524,7 +837,6 @@ function DictListItem({
   onEdit,
   onDelete,
   onPerms,
-  myUserId,
   depth,
 }: {
   d: DictRow;
@@ -533,69 +845,141 @@ function DictListItem({
   onEdit: (d: CustomDictionaryRead) => void;
   onDelete: (id: string) => void;
   onPerms: (d: CustomDictionaryRead) => void;
-  myUserId: string;
   depth: number;
 }) {
+  const { t } = useTranslation();
   const isSelected = d.id === selectedId;
+  const { token } = theme.useToken();
+
   return (
     <>
-      <List.Item
+      <li
         style={{
-          padding: "8px 12px",
-          paddingLeft: 12 + depth * 16,
-          background: isSelected ? "#FFF8F6" : undefined,
-          cursor: d.is_group ? "default" : "pointer",
-          borderLeft: isSelected ? "3px solid #EE3424" : "3px solid transparent",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 4,
+          padding: "6px 8px",
+          paddingLeft: 10 + depth * 16,
+          background: isSelected ? token.colorPrimaryBg : undefined,
+          borderLeft: isSelected
+            ? `3px solid ${token.colorPrimary}`
+            : "3px solid transparent",
+          borderBottom: `1px solid ${token.colorSplit}`,
         }}
-        onClick={() => !d.is_group && onSelect(d.id)}
       >
-        <Space style={{ width: "100%", justifyContent: "space-between" }}>
-          <Space size={6}>
-            {d.is_group ? <FolderOutlined /> : d.kind === "hierarchical" ? <ApartmentOutlined /> : <UnorderedListOutlined />}
-            <span style={{ fontWeight: isSelected ? 600 : 400 }}>{d.name}</span>
-            {d.is_restricted && <LockOutlined style={{ color: "#cf1322" }} />}
-          </Space>
-          <Space size={2}>
-            <Tooltip title="Права доступа">
-              <Button
-                size="small"
-                type="text"
-                icon={<UserOutlined />}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPerms(d);
-                }}
-              />
-            </Tooltip>
-            <Tooltip title="Редактировать">
-              <Button
-                size="small"
-                type="text"
-                icon={<EditOutlined />}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEdit(d);
-                }}
-              />
-            </Tooltip>
-            <Popconfirm
-              title="Удалить?"
-              onConfirm={() => onDelete(d.id)}
-              okText="Удалить"
-              cancelText="Отмена"
-              okButtonProps={{ danger: true }}
+        {d.is_group ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              minWidth: 0,
+              flex: 1,
+              padding: "2px 4px",
+            }}
+          >
+            <FolderOutlined style={{ color: token.colorPrimary, flexShrink: 0 }} />
+            <span
+              title={d.name}
+              style={{
+                fontWeight: 600,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
             >
+              {d.name}
+            </span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="ta-ws-dict-select-btn"
+            aria-current={isSelected ? "true" : undefined}
+            onClick={() => onSelect(d.id)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              minWidth: 0,
+              flex: 1,
+              padding: "3px 4px",
+              border: "none",
+              borderRadius: token.borderRadiusSM,
+              background: "transparent",
+              color: isSelected ? token.colorPrimary : token.colorText,
+              fontWeight: isSelected ? 600 : 400,
+              fontSize: 13,
+              textAlign: "left",
+              cursor: "pointer",
+            }}
+          >
+            <span style={{ flexShrink: 0, display: "inline-flex" }}>
+              {d.kind === "hierarchical" ? (
+                <ApartmentOutlined />
+              ) : (
+                <UnorderedListOutlined />
+              )}
+            </span>
+            <span
+              title={d.name}
+              style={{
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {d.name}
+            </span>
+            {d.is_restricted && (
+              <LockOutlined style={{ color: token.colorError, flexShrink: 0 }} />
+            )}
+          </button>
+        )}
+
+        <Space size={2} style={{ flexShrink: 0 }}>
+          <Tooltip title={t("dictionaries.workspaceDicts.permsTooltip")}>
+            <Button
+              size="small"
+              type="text"
+              icon={<UserOutlined />}
+              aria-label={`${t("dictionaries.workspaceDicts.permsTooltip")}: ${d.name}`}
+              onClick={() => onPerms(d)}
+              style={{ minWidth: 28, minHeight: 28 }}
+            />
+          </Tooltip>
+          <Tooltip title={t("common.edit")}>
+            <Button
+              size="small"
+              type="text"
+              icon={<EditOutlined />}
+              aria-label={t("dictionaries.common.editAria", { name: d.name })}
+              onClick={() => onEdit(d)}
+              style={{ minWidth: 28, minHeight: 28 }}
+            />
+          </Tooltip>
+          <Popconfirm
+            title={t("dictionaries.workspaceDicts.deleteDictConfirmTitle")}
+            description={t("dictionaries.workspaceDicts.deleteDictConfirmDesc")}
+            onConfirm={() => onDelete(d.id)}
+            okText={t("common.delete")}
+            cancelText={t("common.cancel")}
+            okButtonProps={{ danger: true }}
+          >
+            <Tooltip title={t("common.delete")}>
               <Button
                 size="small"
                 type="text"
                 danger
                 icon={<DeleteOutlined />}
-                onClick={(e) => e.stopPropagation()}
+                aria-label={t("dictionaries.common.deleteAria", { name: d.name })}
+                style={{ minWidth: 28, minHeight: 28 }}
               />
-            </Popconfirm>
-          </Space>
+            </Tooltip>
+          </Popconfirm>
         </Space>
-      </List.Item>
+      </li>
       {d.children?.map((c) => (
         <DictListItem
           key={c.id}
@@ -605,7 +989,6 @@ function DictListItem({
           onEdit={onEdit}
           onDelete={onDelete}
           onPerms={onPerms}
-          myUserId={myUserId}
           depth={depth + 1}
         />
       ))}
@@ -614,8 +997,6 @@ function DictListItem({
 }
 
 // ── ItemsTable ────────────────────────────────────────────────────────────
-// Exported so PER-124 (single-layout Dictionaries page) can reuse the
-// items table inside per-dictionary tabs without copy-pasting it.
 export function ItemsTable({
   kind,
   items,
@@ -631,57 +1012,126 @@ export function ItemsTable({
   onEdit: (item: CustomDictionaryItemRead) => void;
   onDelete: (id: string) => void;
 }) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const addElementLabel = t("dictionaries.workspaceDicts.addElement").replace(/^\+\s*/, "");
+
   const columns: ColumnsType<ItemRow> = [
     {
-      title: "Название",
+      title: t("dictionaries.common.name"),
       dataIndex: "name",
       key: "name",
+      minWidth: 185,
+      ellipsis: { showTitle: true },
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (name: string, rec: ItemRow) => (
-        <Space>
-          {kind === "hierarchical" ? (
-            rec.is_group ? <FolderOutlined style={{ color: "#EE3424" }} /> : <TagOutlined />
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            maxWidth: kind === "hierarchical" ? "calc(100% - 26px)" : "100%",
+            overflow: "hidden",
+            verticalAlign: "middle",
+          }}
+        >
+          {kind === "hierarchical" && rec.is_group ? (
+            <FolderOutlined style={{ color: token.colorPrimary, flexShrink: 0 }} />
           ) : (
-            <TagOutlined />
+            <TagOutlined style={{ flexShrink: 0 }} />
           )}
-          <span style={{ fontWeight: rec.is_group ? 600 : 400 }}>{name}</span>
-        </Space>
+          <Typography.Text
+            ellipsis={{ tooltip: name }}
+            style={{ fontWeight: rec.is_group ? 600 : 400, minWidth: 0 }}
+          >
+            {name}
+          </Typography.Text>
+        </span>
       ),
     },
     {
-      title: "Код",
+      title: t("dictionaries.common.code"),
       dataIndex: "code",
       key: "code",
-      width: 140,
-      render: (v: string | null) => (v ? <Typography.Text code>{v}</Typography.Text> : "—"),
+      width: 124,
+      ellipsis: { showTitle: true },
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (v: string | null) =>
+        v ? (
+          <Typography.Text
+            code
+            ellipsis={{ tooltip: v }}
+            style={{ display: "block", maxWidth: "100%", fontSize: 12, whiteSpace: "nowrap" }}
+          >
+            {v}
+          </Typography.Text>
+        ) : (
+          "—"
+        ),
     },
     {
-      title: "Описание",
+      title: t("dictionaries.common.description"),
       dataIndex: "description",
       key: "description",
-      ellipsis: true,
+      minWidth: 180,
+      ellipsis: { showTitle: true },
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+      render: (desc: string | null | undefined) =>
+        desc ? (
+          <Typography.Text
+            ellipsis={{ tooltip: desc }}
+            style={{ display: "block", maxWidth: "100%" }}
+          >
+            {desc}
+          </Typography.Text>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
     },
     {
-      title: "Действия",
+      title: t("common.actions"),
       key: "actions",
-      width: 160,
+      width: 112,
+      fixed: "right" as const,
+      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (_: unknown, rec: ItemRow) => (
-        <Space size="small">
+        <Space size={4}>
           {kind === "hierarchical" && rec.is_group && (
-            <Tooltip title="Добавить в эту группу">
-              <Button size="small" icon={<PlusOutlined />} onClick={() => onAddChild(rec.id)} />
+            <Tooltip title={t("dictionaries.common.addToGroupTooltip")}>
+              <Button
+                size="small"
+                icon={<PlusOutlined />}
+                aria-label={t("dictionaries.common.addChildAria", { name: rec.name })}
+                onClick={() => onAddChild(rec.id)}
+                style={{ minWidth: 28, minHeight: 28 }}
+              />
             </Tooltip>
           )}
-          <Tooltip title="Редактировать">
-            <Button size="small" icon={<EditOutlined />} onClick={() => onEdit(rec)} />
+          <Tooltip title={t("common.edit")}>
+            <Button
+              size="small"
+              icon={<EditOutlined />}
+              aria-label={t("dictionaries.common.editAria", { name: rec.name })}
+              onClick={() => onEdit(rec)}
+              style={{ minWidth: 28, minHeight: 28 }}
+            />
           </Tooltip>
           <Popconfirm
-            title="Удалить?"
+            title={t("dictionaries.common.deleteConfirm")}
             onConfirm={() => onDelete(rec.id)}
-            okText="Удалить"
-            cancelText="Отмена"
+            okText={t("common.delete")}
+            cancelText={t("common.cancel")}
             okButtonProps={{ danger: true }}
           >
-            <Button size="small" danger icon={<DeleteOutlined />} />
+            <Tooltip title={t("common.delete")}>
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                aria-label={t("dictionaries.common.deleteAria", { name: rec.name })}
+                style={{ minWidth: 28, minHeight: 28 }}
+              />
+            </Tooltip>
           </Popconfirm>
         </Space>
       ),
@@ -691,12 +1141,30 @@ export function ItemsTable({
   return (
     <Table<ItemRow>
       rowKey="key"
+      scroll={{ x: "max-content" }}
       columns={columns}
       dataSource={items}
       loading={loading}
       pagination={false}
       size="small"
       expandable={kind === "hierarchical" ? { defaultExpandAllRows: true } : undefined}
+      locale={{
+        emptyText: loading ? undefined : (
+          <EmptyState
+            compact
+            title={t("dictionaries.emptyList")}
+            primaryAction={
+              <Button
+                size="small"
+                icon={<PlusOutlined />}
+                onClick={() => onAddChild(null)}
+              >
+                {addElementLabel}
+              </Button>
+            }
+          />
+        ),
+      }}
     />
   );
 }
@@ -709,6 +1177,7 @@ export function PermissionsModal({
   dict: CustomDictionaryRead;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
@@ -716,9 +1185,10 @@ export function PermissionsModal({
     queryKey: ["dict-perms", dict.id],
     queryFn: () => listDictionaryPermissions(dict.id),
   });
-  const usersQ = useQuery({
-    queryKey: ["admin-users"],
-    queryFn: listAdminUsers,
+  const membersQ = useQuery({
+    queryKey: ["workspace-members", dict.workspace_id],
+    queryFn: () => listMembers(dict.workspace_id),
+    enabled: Boolean(dict.workspace_id),
   });
 
   const upsertM = useMutation({
@@ -727,52 +1197,60 @@ export function PermissionsModal({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["dict-perms", dict.id] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const removeM = useMutation({
     mutationFn: (userId: string) => removeDictionaryPermission(dict.id, userId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["dict-perms", dict.id] }),
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const existingUserIds = new Set((permsQ.data ?? []).map((p) => p.user_id));
-  const availableUsers = (usersQ.data ?? []).filter((u) => !existingUserIds.has(u.id));
+  const availableUsers = (membersQ.data ?? []).filter((m) => !existingUserIds.has(m.user_id));
 
   return (
     <Modal
-      title={`Права: ${dict.name}`}
+      title={t("dictionaries.workspaceDicts.permsModalTitle", { name: dict.name })}
       open
       onCancel={onClose}
       footer={null}
-      width={640}
+      width="min(640px, calc(100vw - 48px))"
+      destroyOnHidden
     >
       {!dict.is_restricted && (
         <Alert
           type="info"
-          message="Доступ открыт всем участникам пространства"
-          description="Чтобы права заработали — включите «Ограничить доступ» в настройках справочника."
+          title={t("dictionaries.workspaceDicts.permsOpenAlertTitle")}
+          description={t("dictionaries.workspaceDicts.permsOpenAlertDesc")}
           showIcon
           style={{ marginBottom: 16 }}
         />
       )}
 
-      <Card size="small" title="Добавить пользователя" style={{ marginBottom: 16 }}>
+      <Card
+        size="small"
+        title={t("dictionaries.workspaceDicts.addMemberCardTitle")}
+        style={{ marginBottom: 16 }}
+      >
         <Space.Compact style={{ width: "100%" }}>
           <Select
-            showSearch
             value={selectedUserId}
             onChange={setSelectedUserId}
-            placeholder="Выберите пользователя"
+            placeholder={t("dictionaries.workspaceDicts.selectMemberPlaceholder")}
+            aria-label={t("dictionaries.workspaceDicts.selectMemberPlaceholder")}
+            loading={membersQ.isLoading}
             style={{ flex: 1 }}
-            options={availableUsers.map((u) => ({ value: u.id, label: u.email }))}
-            filterOption={(input, option) =>
-              (option?.label ?? "").toLowerCase().includes(input.toLowerCase())
-            }
+            options={availableUsers.map((m) => ({ value: m.user_id, label: m.user_email }))}
+            showSearch={{
+              filterOption: (input, option) =>
+                String(option?.label ?? "").toLowerCase().includes(input.toLowerCase()),
+            }}
           />
           <Button
             type="primary"
-            disabled={!selectedUserId}
+            disabled={!selectedUserId || upsertM.isPending}
+            loading={upsertM.isPending}
             onClick={() => {
               if (selectedUserId) {
                 upsertM.mutate({
@@ -784,7 +1262,7 @@ export function PermissionsModal({
               }
             }}
           >
-            Добавить
+            {t("dictionaries.workspaceDicts.addMemberBtn")}
           </Button>
         </Space.Compact>
       </Card>
@@ -795,15 +1273,22 @@ export function PermissionsModal({
         dataSource={permsQ.data ?? []}
         loading={permsQ.isLoading}
         pagination={false}
+        scroll={{ x: "max-content" }}
         columns={[
-          { title: "Email", dataIndex: "user_email" },
           {
-            title: "Просматривать",
+            title: t("dictionaries.workspaceDicts.emailCol"),
+            dataIndex: "user_email",
+            minWidth: 180,
+          },
+          {
+            title: t("dictionaries.workspaceDicts.canViewCol"),
             dataIndex: "can_view",
             width: 130,
             render: (v: boolean, rec: any) => (
               <Switch
                 checked={v}
+                aria-label={`${t("dictionaries.workspaceDicts.canViewCol")}: ${rec.user_email}`}
+                loading={upsertM.isPending && upsertM.variables?.user_id === rec.user_id}
                 onChange={(checked) =>
                   upsertM.mutate({
                     user_id: rec.user_id,
@@ -815,12 +1300,14 @@ export function PermissionsModal({
             ),
           },
           {
-            title: "Редактировать",
+            title: t("dictionaries.workspaceDicts.canEditCol"),
             dataIndex: "can_edit",
             width: 130,
             render: (v: boolean, rec: any) => (
               <Switch
                 checked={v}
+                aria-label={`${t("dictionaries.workspaceDicts.canEditCol")}: ${rec.user_email}`}
+                loading={upsertM.isPending && upsertM.variables?.user_id === rec.user_id}
                 onChange={(checked) =>
                   upsertM.mutate({
                     user_id: rec.user_id,
@@ -837,12 +1324,20 @@ export function PermissionsModal({
             width: 60,
             render: (_: unknown, rec: any) => (
               <Popconfirm
-                title="Убрать?"
+                title={t("dictionaries.workspaceDicts.removePermConfirm")}
                 onConfirm={() => removeM.mutate(rec.user_id)}
-                okText="Да"
-                cancelText="Нет"
+                okText={t("common.delete")}
+                cancelText={t("common.cancel")}
+                okButtonProps={{ danger: true }}
               >
-                <Button size="small" danger icon={<DeleteOutlined />} />
+                <Button
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  aria-label={t("dictionaries.common.deleteAria", { name: rec.user_email })}
+                  loading={removeM.isPending && removeM.variables === rec.user_id}
+                  style={{ minWidth: 28, minHeight: 28 }}
+                />
               </Popconfirm>
             ),
           },

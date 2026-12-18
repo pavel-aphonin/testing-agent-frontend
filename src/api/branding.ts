@@ -1,4 +1,4 @@
-import { apiClient } from "@/api/client";
+import { apiClient, resolveApiBaseUrl } from "@/api/client";
 import type { BrandingRead } from "@/types";
 
 /**
@@ -75,9 +75,7 @@ export async function resetBranding(): Promise<BrandingRead> {
 /** Resolve a stored ``logo_path`` into a full URL the browser can fetch. */
 export function brandingAssetUrl(relPath: string | null | undefined): string | null {
   if (!relPath) return null;
-  const base = import.meta.env.VITE_API_BASE_URL ?? "";
-  // Files are stored as "branding/<name>" and mounted at /branding-assets/
-  // which strips the "branding/" prefix.
+  const base = resolveApiBaseUrl();
   const clean = relPath.replace(/^branding\//, "");
   return `${base}/branding-assets/${clean}`;
 }

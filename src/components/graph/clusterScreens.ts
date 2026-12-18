@@ -17,6 +17,7 @@
  * cluster level.
  */
 
+import i18n from "@/i18n";
 import type { RunEdgeSummary, RunScreenSummary } from "@/types";
 
 export interface ClusterResult {
@@ -37,10 +38,13 @@ export interface ClusterResult {
 
 const _SPLIT_RE = /[.\/]| - | — /;
 
-function _clusterKey(name: string | null | undefined): string {
-  if (!name) return "(unnamed)";
+function _clusterKey(
+  name: string | null | undefined,
+  untitledFallback: string,
+): string {
+  if (!name) return untitledFallback;
   const trimmed = name.trim();
-  if (!trimmed) return "(unnamed)";
+  if (!trimmed) return untitledFallback;
   const parts = trimmed.split(_SPLIT_RE);
   return parts[0]!.trim();
 }
@@ -48,10 +52,17 @@ function _clusterKey(name: string | null | undefined): string {
 export function clusterScreens(
   screens: RunScreenSummary[],
   edges: RunEdgeSummary[],
-  options: { threshold?: number; minClusterSize?: number } = {},
+  options: {
+    threshold?: number;
+    minClusterSize?: number;
+    untitledFallback?: string;
+  } = {},
 ): ClusterResult {
   const threshold = options.threshold ?? 100;
   const minClusterSize = options.minClusterSize ?? 3;
+  const untitledFallback =
+    options.untitledFallback ??
+    i18n.t("runProgress.untitledScreen", { defaultValue: "Без названия" });
 
   const baseResult: Omit<ClusterResult, "clustered"> = {
     screens,
@@ -70,7 +81,7 @@ export function clusterScreens(
   // for their long tail.
   const buckets = new Map<string, RunScreenSummary[]>();
   for (const s of screens) {
-    const key = _clusterKey(s.name);
+    const key = _clusterKey(s.name, untitledFallback);
     const arr = buckets.get(key) ?? [];
     arr.push(s);
     buckets.set(key, arr);

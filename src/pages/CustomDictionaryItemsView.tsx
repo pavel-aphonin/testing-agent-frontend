@@ -1,11 +1,5 @@
 /**
  * Items view for a single custom (per-workspace) dictionary.
- *
- * PER-124 single-layout Dictionaries page renders one of these inside
- * each per-dictionary tab. Compared to the old two-pane
- * ``WorkspaceDictionaries.tsx``, this component has no left column —
- * the dictionary itself is already picked by selecting the tab on
- * the Dictionaries page, so there's nothing left to pick here.
  */
 import {
   ApartmentOutlined,
@@ -24,6 +18,7 @@ import {
   Drawer,
   Form,
   Input,
+  InputNumber,
   Popconfirm,
   Select,
   Space,
@@ -32,6 +27,7 @@ import {
   Typography,
 } from "antd";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   createDictionaryItem,
@@ -41,39 +37,33 @@ import {
   updateCustomDictionary,
   updateDictionaryItem,
 } from "@/api/customDictionaries";
-import type {
-  CustomDictionaryItemRead,
-  CustomDictionaryRead,
-} from "@/types";
-import { buildTree } from "@/utils/tree";
-import { notify } from "@/utils/notify";
-
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import {
   ItemsTable,
   PermissionsModal,
   type ItemRow,
 } from "@/pages/WorkspaceDictionaries";
+import type {
+  CustomDictionaryItemRead,
+  CustomDictionaryRead,
+} from "@/types";
+import { notify } from "@/utils/notify";
+import { useTagColorProps } from "@/utils/tagColor";
+import { buildTree, collectSelfAndDescendantIds, flattenTree } from "@/utils/tree";
 
-/** Items table + Drawer for create/edit + buttons to edit/delete the
- * dictionary itself. PermissionsModal opens from the title bar.
- */
 export function CustomDictionaryItemsView({
   dict,
   onDictDeleted,
 }: {
-  /** The dictionary whose items we're showing. */
   dict: CustomDictionaryRead;
-  /** Called after the dictionary itself is deleted so the parent can
-   * unselect this tab. */
   onDictDeleted?: (id: string) => void;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
+  const tagColorProps = useTagColorProps();
 
   const [itemDrawerOpen, setItemDrawerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<CustomDictionaryItemRead | null>(null);
-  // parent_id of the item being created — only used for hierarchical
-  // dictionaries when the user clicks "+" on a group row. The state
-  // is hooked into the form's initial values, not displayed directly.
   const [, setParentItemId] = useState<string | null>(null);
   const [editDrawerOpen, setEditDrawerOpen] = useState(false);
   const [permModalOpen, setPermModalOpen] = useState(false);
@@ -88,56 +78,62 @@ export function CustomDictionaryItemsView({
 
   // ── Mutations ──────────────────────────────────────────────────────────
   const updateDictM = useMutation({
-    mutationFn: ({ id, ...rest }: { id: string; name?: string; description?: string; is_restricted?: boolean }) =>
-      updateCustomDictionary(id, rest),
+    mutationFn: ({
+      id,
+      ...rest
+    }: {
+      id: string;
+      name?: string;
+      description?: string | null;
+      is_restricted?: boolean;
+    }) => updateCustomDictionary(id, rest as any),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("dictionaries.common.savedToast"));
       qc.invalidateQueries({ queryKey: ["custom-dicts"] });
       setEditDrawerOpen(false);
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const deleteDictM = useMutation({
     mutationFn: deleteCustomDictionary,
     onSuccess: () => {
-      notify.success("Справочник удалён");
+      notify.success(t("dictionaries.dictDeleted"));
       qc.invalidateQueries({ queryKey: ["custom-dicts"] });
       onDictDeleted?.(dict.id);
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const createItemM = useMutation({
     mutationFn: (payload: any) => createDictionaryItem(dict.id, payload),
     onSuccess: () => {
-      notify.success("Элемент добавлен");
+      notify.success(t("dictionaries.common.itemAddedToast"));
       qc.invalidateQueries({ queryKey: ["custom-dict-items", dict.id] });
       closeItemDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const updateItemM = useMutation({
     mutationFn: ({ id, ...rest }: any) => updateDictionaryItem(id, rest),
     onSuccess: () => {
-      notify.success("Сохранено");
+      notify.success(t("dictionaries.common.savedToast"));
       qc.invalidateQueries({ queryKey: ["custom-dict-items", dict.id] });
       closeItemDrawer();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const deleteItemM = useMutation({
     mutationFn: deleteDictionaryItem,
     onSuccess: () => {
-      notify.success("Удалено");
+      notify.success(t("dictionaries.common.deletedToast"));
       qc.invalidateQueries({ queryKey: ["custom-dict-items", dict.id] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? "Ошибка"),
+    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
-  // ── Tree builder for hierarchical kind ────────────────────────────────
   const itemsTree = useMemo<ItemRow[]>(() => {
     const data = itemsQ.data ?? [];
     if (dict.kind === "linear") {
@@ -154,10 +150,17 @@ export function CustomDictionaryItemsView({
     return tree.map(toRow);
   }, [itemsQ.data, dict.kind]);
 
-  // Parent options for the item form (only groups can be parents).
-  const itemParentOptions = (itemsQ.data ?? [])
-    .filter((it) => it.is_group)
-    .map((it) => ({ value: it.id, label: it.name }));
+  const itemParentOptions = useMemo(() => {
+    const data = itemsQ.data ?? [];
+    const excluded = collectSelfAndDescendantIds(data, editingItem?.id);
+    const flat = flattenTree(buildTree(data));
+    return flat
+      .filter((n) => n.item.is_group && !excluded.has(n.item.id))
+      .map((n) => ({
+        value: n.item.id,
+        label: n.depth > 0 ? `${"—".repeat(n.depth)} ${n.item.name}` : n.item.name,
+      }));
+  }, [itemsQ.data, editingItem?.id]);
 
   // ── Item drawer handlers ──────────────────────────────────────────────
   function openCreateItem(parentId: string | null = null) {
@@ -188,9 +191,9 @@ export function CustomDictionaryItemsView({
   }
   function submitItem(values: any) {
     const payload: any = {
-      code: values.code || null,
+      code: values.code?.trim() ? values.code.trim() : null,
       name: values.name,
-      description: values.description || null,
+      description: values.description?.trim() ? values.description.trim() : null,
       sort_order: values.sort_order ?? 0,
     };
     if (dict.kind === "hierarchical") {
@@ -214,78 +217,110 @@ export function CustomDictionaryItemsView({
     setEditDrawerOpen(true);
   }
   function submitEditDict(values: any) {
-    // ``description`` is optional on the backend side too — coerce
-    // empty strings to undefined so the PUT clears the field rather
-    // than storing an empty string.
     updateDictM.mutate({
       id: dict.id,
       name: values.name,
-      description: values.description || undefined,
+      description: values.description?.trim() ? values.description.trim() : null,
       is_restricted: values.is_restricted,
     });
   }
 
-  // ── Render ────────────────────────────────────────────────────────────
   return (
     <>
       <Card
         size="small"
+        styles={{ header: { padding: "10px 12px" } }}
         title={
-          <Space>
-            <Typography.Text strong>{dict.name}</Typography.Text>
-            <Tag color={dict.kind === "hierarchical" ? "purple" : "blue"}>
-              {dict.kind === "hierarchical" ? "Иерархический" : "Линейный"}
-            </Tag>
-            <Tag color="default">пользовательский</Tag>
-            {dict.is_restricted && (
-              <Tooltip title="Доступ ограничен">
-                <Tag color="red" icon={<LockOutlined />}>ACL</Tag>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+              width: "100%",
+              whiteSpace: "normal",
+            }}
+          >
+            <Space wrap size={6}>
+              <Typography.Text strong>{dict.name}</Typography.Text>
+              <Tag
+                {...tagColorProps(
+                  dict.kind === "hierarchical" ? "purple" : "blue",
+                  { marginRight: 0 },
+                )}
+              >
+                {dict.kind === "hierarchical"
+                  ? t("dictionaries.workspaceDicts.kindHierarchical")
+                  : t("dictionaries.workspaceDicts.kindLinear")}
+              </Tag>
+              <Tag style={{ marginRight: 0 }}>{t("dictionaries.customFullTag")}</Tag>
+              {dict.is_restricted && (
+                <Tooltip title={t("dictionaries.workspaceDicts.restrictedTooltip")}>
+                  <Tag
+                    {...tagColorProps("red", { marginRight: 0 })}
+                    icon={<LockOutlined />}
+                  >
+                    {t("dictionaries.workspaceDicts.restrictedTag")}
+                  </Tag>
+                </Tooltip>
+              )}
+            </Space>
+            <Space wrap size="small">
+              <Tooltip title={t("common.refresh")}>
+                <Button
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  loading={itemsQ.isFetching}
+                  aria-label={t("common.refresh")}
+                  onClick={() =>
+                    qc.invalidateQueries({ queryKey: ["custom-dict-items", dict.id] })
+                  }
+                  style={{ minWidth: 28, minHeight: 28 }}
+                />
               </Tooltip>
-            )}
-          </Space>
-        }
-        extra={
-          <Space size="small">
-            <Tooltip title="Обновить">
+              <Button size="small" icon={<EditOutlined />} onClick={openEditDict}>
+                {t("dictionaries.workspaceDicts.dictBtn")}
+              </Button>
               <Button
                 size="small"
-                icon={<ReloadOutlined />}
-                onClick={() =>
-                  qc.invalidateQueries({ queryKey: ["custom-dict-items", dict.id] })
-                }
-              />
-            </Tooltip>
-            <Button size="small" icon={<EditOutlined />} onClick={openEditDict}>
-              Справочник
-            </Button>
-            <Button
-              size="small"
-              icon={<LockOutlined />}
-              onClick={() => setPermModalOpen(true)}
-            >
-              Права
-            </Button>
-            <Popconfirm
-              title="Удалить справочник?"
-              description="Все элементы внутри будут удалены."
-              onConfirm={() => deleteDictM.mutate(dict.id)}
-              okText="Удалить"
-              cancelText="Отмена"
-              okButtonProps={{ danger: true }}
-            >
-              <Button size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-            <Button
-              size="small"
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => openCreateItem(null)}
-            >
-              Добавить элемент
-            </Button>
-          </Space>
+                icon={<LockOutlined />}
+                onClick={() => setPermModalOpen(true)}
+              >
+                {t("dictionaries.workspaceDicts.permsBtn")}
+              </Button>
+              <Popconfirm
+                title={t("dictionaries.workspaceDicts.deleteDictConfirmTitle")}
+                description={t("dictionaries.workspaceDicts.deleteDictConfirmDesc")}
+                onConfirm={() => deleteDictM.mutate(dict.id)}
+                okText={t("common.delete")}
+                cancelText={t("common.cancel")}
+                okButtonProps={{ danger: true }}
+              >
+                <Tooltip title={t("common.delete")}>
+                  <Button
+                    size="small"
+                    danger
+                    icon={<DeleteOutlined />}
+                    aria-label={t("dictionaries.common.deleteAria", { name: dict.name })}
+                    loading={deleteDictM.isPending}
+                    style={{ minWidth: 28, minHeight: 28 }}
+                  />
+                </Tooltip>
+              </Popconfirm>
+              <Button
+                size="small"
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => openCreateItem(null)}
+              >
+                {t("dictionaries.workspaceDicts.addElement")}
+              </Button>
+            </Space>
+          </div>
         }
       >
+        <QueryErrorAlert error={itemsQ.error} onRetry={() => itemsQ.refetch()} />
         <ItemsTable
           kind={dict.kind}
           items={itemsTree}
@@ -300,93 +335,128 @@ export function CustomDictionaryItemsView({
       <Drawer
         title={
           editingItem
-            ? `Редактирование: ${editingItem.name}`
+            ? t("dictionaries.common.editTitle", { name: editingItem.name })
             : dict.kind === "hierarchical"
-            ? "Новый элемент / группа"
-            : "Новый элемент"
+              ? t("dictionaries.workspaceDicts.newElementOrGroupTitle")
+              : t("dictionaries.workspaceDicts.newElementTitle")
         }
         open={itemDrawerOpen}
         onClose={closeItemDrawer}
-        width={480}
-        extra={
-          <Button
-            type="primary"
-            loading={createItemM.isPending || updateItemM.isPending}
-            onClick={() => itemForm.submit()}
-          >
-            {editingItem ? "Сохранить" : "Создать"}
-          </Button>
+        size={480}
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={closeItemDrawer}>{t("common.cancel")}</Button>
+            <Button
+              type="primary"
+              loading={createItemM.isPending || updateItemM.isPending}
+              onClick={() => itemForm.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
       >
         <Form form={itemForm} layout="vertical" onFinish={submitItem}>
-          <Form.Item name="code" label="Код (опционально)">
-            <Input placeholder="msk" />
+          <Form.Item
+            name="code"
+            label={t("dictionaries.workspaceDicts.codeOptional")}
+          >
+            <Input
+              autoFocus
+              placeholder={t("dictionaries.workspaceDicts.itemCodePlaceholder")}
+            />
           </Form.Item>
-          <Form.Item name="name" label="Название" rules={[{ required: true }]}>
-            <Input placeholder="Москва" />
+          <Form.Item
+            name="name"
+            label={t("dictionaries.common.name")}
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+          >
+            <Input
+              placeholder={t("dictionaries.workspaceDicts.itemNamePlaceholder")}
+            />
           </Form.Item>
-          <Form.Item name="description" label="Описание">
+          <Form.Item name="description" label={t("dictionaries.common.description")}>
             <Input.TextArea rows={2} />
           </Form.Item>
           {dict.kind === "hierarchical" && (
             <>
-              <Form.Item name="parent_id" label="Родительская группа">
+              <Form.Item
+                name="parent_id"
+                label={t("dictionaries.common.parentGroup")}
+              >
                 <Select
                   allowClear
-                  placeholder="Корневой уровень"
+                  placeholder={t("dictionaries.common.rootLevel")}
                   options={itemParentOptions}
                 />
               </Form.Item>
               <Form.Item name="is_group" valuePropName="checked">
-                <Checkbox>Это группа (контейнер для других элементов)</Checkbox>
+                <Checkbox>{t("dictionaries.workspaceDicts.isGroupCheckbox")}</Checkbox>
               </Form.Item>
             </>
           )}
-          <Form.Item name="sort_order" label="Порядок сортировки">
-            <Input type="number" />
+          <Form.Item
+            name="sort_order"
+            label={t("dictionaries.common.sortOrder")}
+          >
+            <InputNumber style={{ width: "100%" }} />
           </Form.Item>
         </Form>
       </Drawer>
 
       {/* Dictionary edit drawer */}
       <Drawer
-        title={`Редактирование: ${dict.name}`}
+        title={t("dictionaries.common.editTitle", { name: dict.name })}
         open={editDrawerOpen}
         onClose={() => setEditDrawerOpen(false)}
-        width={480}
-        extra={
-          <Button
-            type="primary"
-            loading={updateDictM.isPending}
-            onClick={() => dictForm.submit()}
-          >
-            Сохранить
-          </Button>
+        size={480}
+        destroyOnHidden
+        styles={{ footer: { textAlign: "right" } }}
+        footer={
+          <Space>
+            <Button onClick={() => setEditDrawerOpen(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="primary"
+              loading={updateDictM.isPending}
+              onClick={() => dictForm.submit()}
+            >
+              {t("common.save")}
+            </Button>
+          </Space>
         }
       >
         <Form form={dictForm} layout="vertical" onFinish={submitEditDict}>
-          <Form.Item name="name" label="Название" rules={[{ required: true }]}>
-            <Input />
+          <Form.Item
+            name="name"
+            label={t("dictionaries.common.name")}
+            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+          >
+            <Input autoFocus />
           </Form.Item>
-          <Form.Item name="description" label="Описание">
+          <Form.Item name="description" label={t("dictionaries.common.description")}>
             <Input.TextArea rows={2} />
           </Form.Item>
           <Form.Item
             name="is_restricted"
             valuePropName="checked"
-            extra="Когда включено — доступ только тем, кому явно выдан"
+            extra={t("dictionaries.workspaceDicts.restrictedExtra")}
           >
             <Checkbox>
-              <LockOutlined /> Ограничить доступ (персональные права)
+              <LockOutlined /> {t("dictionaries.workspaceDicts.restrictedCheckbox")}
             </Checkbox>
           </Form.Item>
-          {/* `code` and `kind` are intentionally read-only after creation:
-              they shape the existing items' codes and tree layout, so
-              changing them mid-flight would orphan rows. */}
           <Typography.Paragraph type="secondary" style={{ marginTop: 16 }}>
-            <UnorderedListOutlined /> Код: <Typography.Text code>{dict.code}</Typography.Text>
+            <UnorderedListOutlined /> {t("dictionaries.workspaceDicts.readOnlyMetaCode")}{" "}
+            <Typography.Text code>{dict.code}</Typography.Text>
             <br />
-            <ApartmentOutlined /> Тип: {dict.kind === "hierarchical" ? "Иерархический" : "Линейный"}
+            <ApartmentOutlined /> {t("dictionaries.workspaceDicts.readOnlyMetaKind")}{" "}
+            {dict.kind === "hierarchical"
+              ? t("dictionaries.workspaceDicts.kindHierarchical")
+              : t("dictionaries.workspaceDicts.kindLinear")}
           </Typography.Paragraph>
         </Form>
       </Drawer>

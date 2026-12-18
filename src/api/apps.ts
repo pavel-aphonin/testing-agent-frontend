@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, resolveApiBaseUrl } from "./client";
 import type {
   AppInstallationRead,
   AppPackageRead,
@@ -98,7 +98,7 @@ export async function deleteReview(id: string): Promise<void> {
 // Served by a no-auth StaticFiles mount — the HTML/JS/CSS is public
 // code, the installation token gates the API calls the iframe makes.
 export function bundleFileUrl(pkgCode: string, version: string, path: string): string {
-  const base = import.meta.env.VITE_API_BASE_URL ?? "";
+  const base = resolveApiBaseUrl();
   const clean = path.replace(/^\/+/, "");
   return `${base}/app-bundles/${pkgCode}/${version}/${clean}`;
 }
@@ -106,7 +106,7 @@ export function bundleFileUrl(pkgCode: string, version: string, path: string): s
 /** Absolute URL for a relative logo_path stored on the package. */
 export function bundleAssetUrl(relPath: string | null | undefined): string | null {
   if (!relPath) return null;
-  const base = import.meta.env.VITE_API_BASE_URL ?? "";
+  const base = resolveApiBaseUrl();
   const clean = relPath.replace(/^\/+/, "");
   return `${base}/${clean}`;
 }
