@@ -96,6 +96,7 @@ const AppsStore = lazyNamed(() => import("@/pages/AppsStore"), "AppsStore");
 const AppDetail = lazyNamed(() => import("@/pages/AppDetail"), "AppDetail");
 const AdminApps = lazyNamed(() => import("@/pages/AdminApps"), "AdminApps");
 const RunnersPage = lazyNamed(() => import("@/pages/RunnersPage"), "RunnersPage");
+const LandingPage = lazyNamed(() => import("@/pages/LandingPage"), "LandingPage");
 
 type UserThemeOverridesValue = ReturnType<typeof useUserThemeOverrides>;
 
@@ -240,6 +241,8 @@ export default function App() {
           }
         >
           <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/welcome" element={<LandingPage />} />
             <Route path="/login" element={<Login />} />
 
             <Route
@@ -249,7 +252,6 @@ export default function App() {
                 </ProtectedRoute>
               }
             >
-              <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="/runs" element={<Runs />} />
               <Route path="/runs/:id/progress" element={<RunProgress />} />
               <Route path="/runs/:id/results" element={<RunResults />} />

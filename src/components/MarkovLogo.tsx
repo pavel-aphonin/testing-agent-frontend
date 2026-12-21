@@ -6,11 +6,11 @@ import { BRAND_MARK_RED } from "@/hooks/useBranding";
 /**
  * Product logo — renders one of three modes depending on custom branding:
  *
- *   1. No custom images → deterministic hover crossfade "М" → Alfa "A+bar"
+ *   1. No custom images → clean built-in Markov "М" ("M" in EN) mark on brand red
  *   2. Only `logoUrl` set → static <img> with the admin-uploaded logo
  *   3. Both `logoUrl` and `logoBackUrl` set → hover crossfade between the two
  *
- * Respects `prefers-reduced-motion: reduce` (disabling the hover flip/crossfade)
+ * Respects `prefers-reduced-motion: reduce` (disabling custom hover crossfade)
  * and keeps back-face elements hidden from assistive technologies (`alt=""` and
  * `aria-hidden="true"`) so screen readers never announce the brand twice.
  */
@@ -63,9 +63,6 @@ export function MarkovLogo({
   const reducedMotion = usePrefersReducedMotion();
 
   const fontSize = Math.round(size * 0.56);
-  const aFont = Math.round(size * 0.5);
-  const barW = Math.round(size * 0.44);
-  const barH = Math.max(2, Math.round(size * 0.078));
   const radius = Math.round(size / 4);
 
   const outerClass = ["ta-markov-logo", className].filter(Boolean).join(" ");
@@ -157,7 +154,7 @@ export function MarkovLogo({
     );
   }
 
-  // ── Case 1 (default): built-in Markov "М" → hover Alfa "A+bar" ───────────
+  // ── Case 1 (default): built-in static Markov "М" / "M" mark ─────────────
   return (
     <span
       className={outerClass}
@@ -178,10 +175,8 @@ export function MarkovLogo({
         userSelect: "none",
       }}
     >
-      {/* Default face — single "М" (aria-hidden because outer role="img" carries aria-label) */}
       <span
         aria-hidden="true"
-        className={reducedMotion ? undefined : "ta-markov-front"}
         style={{
           position: "absolute",
           inset: 0,
@@ -196,26 +191,6 @@ export function MarkovLogo({
       >
         {markGlyph}
       </span>
-      {/* Hover face — Alfa mark: white "A" + horizontal bar */}
-      {!reducedMotion && (
-        <span
-          aria-hidden="true"
-          className="ta-markov-back"
-          style={{
-            position: "absolute",
-            inset: 0,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "#fff",
-            gap: Math.max(1, Math.round(size * 0.03)),
-          }}
-        >
-          <span style={{ fontSize: aFont, fontWeight: 800, lineHeight: 1 }}>A</span>
-          <span style={{ width: barW, height: barH, background: "#fff", borderRadius: 1 }} />
-        </span>
-      )}
     </span>
   );
 }

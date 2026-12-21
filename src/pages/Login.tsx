@@ -1,8 +1,8 @@
-import { LockOutlined, MailOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, LockOutlined, MailOutlined } from "@ant-design/icons";
 import { Alert, Button, Card, Form, Input, Space, Typography, theme } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { fetchMe, login } from "@/api/auth";
 import { ThemeSwitcher } from "@/components/AppLayout";
@@ -114,6 +114,31 @@ export function Login() {
         background: "transparent",
       }}
     >
+      <Link
+        to="/"
+        style={{
+          position: "fixed",
+          top: 18,
+          left: 18,
+          zIndex: 10,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "6px 12px",
+          borderRadius: 999,
+          fontSize: 13,
+          fontWeight: 500,
+          textDecoration: "none",
+          color: token.colorTextSecondary,
+          background: token.colorBgContainer,
+          border: `1px solid ${token.colorBorderSecondary}`,
+          boxShadow: token.boxShadowTertiary,
+        }}
+      >
+        <ArrowLeftOutlined style={{ fontSize: 12 }} />
+        <span>{isEn ? "Overview" : "О платформе"}</span>
+      </Link>
+
       <div
         className="ta-login-toolbar"
         style={{

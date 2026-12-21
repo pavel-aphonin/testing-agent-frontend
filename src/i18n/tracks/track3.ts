@@ -246,7 +246,7 @@ export const track3Translations = {
       brand: {
         infoTitle: "Эти настройки применяются ко всей системе",
         infoDesc:
-          "Здесь можно заменить название и логотип Маркова на ваши. Пустые поля означают использование значений по умолчанию (анимированный флип и «Марков»). Изменения видят все пользователи, включая экран входа.",
+          "Здесь можно заменить название и логотип Маркова на ваши. Пустые поля означают использование значений по умолчанию (знак «М» и «Марков»). Изменения видят все пользователи, включая экран входа.",
         previewCaption: "Так выглядит в боковой панели и на странице входа",
         nameHeading: "Название",
         productNameLabel: "Название продукта",
@@ -1504,7 +1504,7 @@ export const track3Translations = {
       brand: {
         infoTitle: "System-wide branding settings",
         infoDesc:
-          "Customize the product name and logos across the entire platform. Leave fields empty to use the built-in Markov defaults (animated flip logo and 'Markov'). Changes apply to all users, including the sign-in screen.",
+          "Customize the product name and logos across the entire platform. Leave fields empty to use the built-in Markov defaults (built-in 'M' mark and 'Markov'). Changes apply to all users, including the sign-in screen.",
         previewCaption: "Preview in sidebar header and sign-in screen",
         nameHeading: "Product name",
         productNameLabel: "Product name",
