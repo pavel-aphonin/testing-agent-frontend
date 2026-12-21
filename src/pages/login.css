@@ -48,3 +48,20 @@
   .login-access { font-size:14px; margin-top:20px; padding-top:16px }
   .login-page .login-back { font-size:15px }
 }
+
+@media (min-width:640px) and (max-height:520px) {
+  .login-page header { height:52px }
+  .login-panel {
+    width:min(740px,100% - 40px); padding:18px 24px; border-radius:24px;
+    display:grid; grid-template-columns: 42% 1fr; column-gap:22px;
+    align-items:center; align-content:center;
+  }
+  .login-panel .ta-markov-logo { align-self:end }
+  .login-page .login-panel h1 { font-size:24px; margin:10px 0; grid-column:1 }
+  .login-panel .ta-login-form { grid-column:2; grid-row:1 / 5 }
+  .login-panel .ant-alert { grid-column:1; margin:4px 0 !important }
+  .login-access { grid-column:1; font-size:14px; padding-top:10px; margin:0 }
+  .login-panel .ta-login-form .ant-input-affix-wrapper { min-height:44px }
+  .login-panel .ta-login-form .primary { height:46px }
+  .login-page .lp-legal { margin:0 }
+}

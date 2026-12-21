@@ -123,7 +123,7 @@ export function LandingPage() {
     <section id="top" tabIndex={-1} className="lp-hero">
       {dark && <Stars />}
       <header className="lp-width">
-        <a className="lp-brand" href="#top" onClick={jump}>{logo(36)}{brand}</a>
+        <a className="lp-brand" aria-label={brand} href="#top" onClick={jump}>{logo(36)}{brand}</a>
         <nav aria-label={en ? "Sections" : "Разделы"}>{nav()}</nav>
         <div className="lp-tools">
           <button onClick={toggleLanguage} aria-label={en ? "Русский" : "English"}>{en ? "RU" : "EN"}</button>
@@ -212,7 +212,7 @@ export function LandingPage() {
         <div><h2>{t.next}</h2><p>{t.cta}</p></div>
         <button className="pill" onClick={access}>{t.request}{icon("Arr3")}</button>
       </div>
-      <div className="lp-bottom"><a href="#top" onClick={jump} className="lp-brand">{logo(28)}{brand}</a>
+      <div className="lp-bottom"><a href="#top" onClick={jump} className="lp-brand" aria-label={brand}>{logo(28)}{brand}</a>
         {signIn}<a href="#top" onClick={jump}>{t.top}</a>
       </div>
       <Copyright en={en} />
@@ -224,7 +224,7 @@ export function LandingPage() {
       <div className={"lp-panel " + panel} key={panel}>
         <button className="lp-close" aria-label={en ? "Close" : "Закрыть"} onClick={close}>{icon("Close", 18)}</button>
         {panel === "menu" && <>
-          <div className="lp-brand" id="lp-title">{logo(32)}{brand}</div>
+          <div className="lp-brand" id="lp-title"><span aria-hidden="true">{logo(30)}</span>{brand}</div>
           <nav>{nav(true)}</nav>
           <div className="menu-tools">{preferences}</div>
           <button className="pill primary" onClick={access}>{t.request}{icon("Arr")}</button>
