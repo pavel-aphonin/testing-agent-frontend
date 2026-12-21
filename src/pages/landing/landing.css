@@ -43,7 +43,7 @@
 .landing header nav { display:flex; flex:1; justify-content:center; gap:clamp(10px,2.6vw,42px) }
 .lp-tools button,.landing .lp-menu,.landing .lp-close { min-width:44px }
 .landing .sign-in { min-height:44px; padding:8px 20px }
-.landing .lp-menu,.lp-hint span+span,.compact-label,.lp-preferences,.lp-lead span+span { display:none }
+.landing .lp-menu,.lp-hint span+span,.compact-label,.lp-preferences,.tablet-copy { display:none }
 .lp-hero { position:relative; isolation:isolate; text-align:center; max-width:1440px; margin:auto; padding-bottom:3px }
 .lp-intro { position:relative; z-index:2; margin-top:21px; padding-inline:18px }
 .lp-kicker { font-size:19px; font-weight:590; line-height:26px }
@@ -121,7 +121,7 @@
 .landing footer { padding-top:69px; padding-bottom:16px }
 .lp-banner { display:flex; align-items:center; justify-content:space-between; position:relative; isolation:isolate; overflow:hidden; padding:40px 7% 40px 54px; gap:24px; min-height:250px; border-radius:28px; color:white; background:linear-gradient(154deg,#151e33,#19274a) }
 .lp-banner h2 { font-size:46px; margin:0 0 20px }
-.lp-banner p { max-width:510px; color:#e3eafb; font-size:20px }
+.lp-banner p { max-width:538px; color:#e3eafb; font-size:19px }
 .lp-banner .pill { min-width:250px; color:#17203b; background:white; min-height:55px }
 .lp-orbits { position:absolute; right:17%; top:62%; z-index:-1 }
 .lp-orbits img { position:absolute; width:680px; transform:translate(-50%,-50%) }
@@ -234,12 +234,13 @@
   .lp-steps li { min-height:355px }
   .lp-options article { padding:25px; min-height:297px }
   .lp-options h3 { font-size:25px }
+  .lp-options p { font-size:18px }
   .landing #mac { column-gap:34px; padding:72px 0 53px; min-height:449px }
   .lp-mac-copy h2 { font-size:43px }
   .lp-download { gap:12px 16px }
   .landing footer { padding-top:44px; padding-bottom:6px; min-height:406px }
   .lp-banner h2 { font-size:44px; margin-top:0 }
-  .lp-banner { padding:40px 5% }
+  .lp-banner { padding:44px 5% 36px 4.27% }
   .lp-banner > div:nth-child(2) { align-self:flex-start }
   .lp-bottom { margin-top:32px }
 }
@@ -255,6 +256,8 @@
   .lp-intro { margin-top:31px }
   .landing h1 { font-size:min(7.91vw,66px); line-height:1.06; margin:17px 0 22px }
   .landing h1 span { display:block; width:fit-content; margin:auto }
+  .desktop-copy { display:none }
+  .tablet-copy { display:inline }
   .lp-lead { margin:auto; max-width:650px; font-size:21px; line-height:29px }
   .lp-intro .lp-actions { margin-top:49px }
   .lp-hint { margin-bottom:17px }
@@ -281,13 +284,14 @@
   .lp-example img { width:23px; height:23px }
   .lp-steps h3 { font-size:21px }
   .lp-options h3 { font-size:22px }
+  .lp-options p { font-size:16px }
   .landing #mac { display:block; padding:42px 0 33px; min-height:691px }
   .lp-mac-copy { text-align:center }
   .lp-section#demo,.lp-section#infra { padding-bottom:64px }
   .landing footer { padding-bottom:5px; min-height:385px }
   .lp-mac-copy p:last-child { max-width:620px; margin:0 auto 50px }
   .lp-download { margin-top:29px; justify-content:center; text-align:center }
-  .lp-banner { padding:40px 32px; min-height:234px }
+  .lp-banner { padding:44px 32px 36px; min-height:234px }
   .lp-banner h2 { margin-bottom:28px }
   .lp-banner .pill { min-width:219px }
   .lp-banner h2 { font-size:35px }
@@ -312,8 +316,7 @@
   .landing h1 { font-size:clamp(30px,10.51vw,54px); line-height:1.122; margin:10px 0 17px }
   .landing h1 span { display:block; width:fit-content; margin:auto }
   .lp-lead { font-size:clamp(16px,4.36vw,19px); line-height:23px; text-wrap:balance }
-  .lp-lead > span:first-of-type { display:none }
-  .lp-lead span+span { display:inline }
+  .desktop-copy { display:none }
   .lp-preferences { display:flex; gap:12px; margin-top:21px; flex-wrap:wrap }
   .lp-preferences button { background:var(--paper); border:1px solid var(--line); font-size:14px; min-width:93px; padding:8px 16px }
   .lp-intro .lp-actions { margin-top:25px; gap:9px; flex-wrap:nowrap }
@@ -354,7 +357,7 @@
   .lp-steps h3 { margin:13px 0 6px }
   .lp-steps p { line-height:22px }
   .lp-options article { padding:23px 19px 11px; min-height:231px }
-  .lp-options p { margin:17px 0 8px }
+  .lp-options p { font-size:16px; margin:17px 0 8px }
   .landing #mac { display:block; padding:42px 0 40px; min-height:724px }
   .lp-mac-copy h2 { margin-bottom:17px }
   #mac dl { margin-top:30px }
@@ -368,8 +371,9 @@
   .lp-download small { order:1; font-size:13px }
   .lp-download button { order:2 }
   .landing footer { padding-top:42px; padding-bottom:21px }
-  .lp-banner { display:flex; flex-direction:column; align-items:stretch; padding:40px 22px; min-height:324px }
-  .lp-banner h2 { font-size:29px; margin:0 0 30px }
+  .lp-banner { display:flex; text-align:center; flex-direction:column; align-items:stretch; padding:40px 22px; min-height:324px }
+  .lp-banner > div:nth-child(2) { align-self:stretch }
+  .lp-banner h2 { font-size:clamp(24px,7.44vw,29px); margin:0 0 30px }
   .lp-banner p { font-size:17px }
   .lp-banner .pill { margin-top:auto; width:100%; min-width:0 }
   .lp-orbits { top:80%; right:44% }

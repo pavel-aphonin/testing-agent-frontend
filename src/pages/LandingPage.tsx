@@ -135,8 +135,14 @@ export function LandingPage() {
       <div className="lp-intro">
         <p className="lp-kicker">{t.platform}</p>
         <h1>{t.headline[0]} <span>{t.headline[1]}</span></h1>
-        <p className="lp-lead">{t.lead[0]} <br /><span>{t.lead[1]}</span>
-          <span>{en ? <>See how Markov spots a $5 fee<br /> before you confirm.</> : "Посмотрите, как Марков находит лишние 50 ₽ на экране подтверждения."}</span>
+        <p className="lp-lead">
+          <span className="desktop-copy">{t.lead[0]}<br />{t.lead[1]}</span>
+          <span className="tablet-copy">{t.lead[0]} {en
+            ? <>See how Markov spots<br /> a $5 fee on the confirmation screen.</>
+            : <>Посмотрите, как Марков<br /> находит лишние 50 ₽ на экране подтверждения.</>}</span>
+          <span className="phone-copy">{t.lead[0]} {en
+            ? <><br />See how Markov spots a $5 fee<br /> before you confirm.</>
+            : "Посмотрите, как Марков находит лишние 50 ₽ на экране подтверждения."}</span>
         </p>
         <div className="lp-actions">
           <a className="pill primary" href="#demo" onClick={jump}>{t.demo}{icon("Arr")}</a>
