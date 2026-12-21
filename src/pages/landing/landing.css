@@ -39,7 +39,13 @@
 .landing header,.lp-tools,.lp-actions,.lp-bottom,.lp-options h3,.lp-panel li { display:flex; align-items:center }
 .landing header { height:88px; gap:18px; position:relative; z-index:3 }
 .landing .lp-brand { display:flex; align-items:center; gap:11px; font-weight:700; font-size:21px; letter-spacing:-.016em }
-.landing .ta-markov-logo { background-color:#ee3424 !important }
+.landing.dark .ta-focus {
+  --focus-0: #ff6145;
+  --focus-1: #ed3344;
+  --focus-2: #ff503d;
+  --focus-3: #c92945;
+  --focus-4: #fff9f5;
+}
 .landing header nav { display:flex; flex:1; justify-content:center; gap:clamp(10px,2.6vw,42px) }
 .lp-tools button,.landing .lp-menu,.landing .lp-close { min-width:44px }
 .landing .sign-in { min-height:44px; padding:8px 20px }
@@ -167,7 +173,7 @@
 .lp-result { min-height:264px }
 .lp-result.failure { min-height:285px }
 .lp-result p { font-size:17px; margin-bottom:24px; max-width:100% }
-.lp-mark { display:grid; place-items:center; width:36px; height:36px; color:white; background:#ee3424; border-radius:10px; font-size:21px; font-weight:800 }
+.lp-mark { display:grid; place-items:center; width:36px; height:36px;  }
 .lp-result > div { display:grid; place-items:center }
 .lp-result img { grid-area:1/1 }
 .lp-panel.menu .lp-brand { justify-content:start; margin-bottom:25px }
@@ -303,7 +309,7 @@
   .landing.dark { --bg:linear-gradient(#0d111b 11.122%,#0e121d 26.797%,#151c2b 45.624%,#0e131e 63.701%,#151b2a 79.976%,#0d111b 98.513%) }
   .phone-copy { display:inline }
   .wide-copy { display:none }
-  .landing header .ta-markov-logo { width:30px !important; min-width:30px !important; height:30px !important; border-radius:8px !important; font-size:17px !important }
+  .landing header .ta-markov-logo { width:30px !important; min-width:30px !important; height:30px !important }
   .landing .lp-width { max-width:540px }
   .landing header { height:68px; gap:6px }
   .landing header nav,.lp-tools,.lp-hint span:first-child,.landing header .sign-in img { display:none }

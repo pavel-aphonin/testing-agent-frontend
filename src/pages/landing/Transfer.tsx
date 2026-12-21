@@ -1,3 +1,4 @@
+import { FocusMark } from "@/components/BrandMark";
 import { screenFor } from "./Screens";
 import { Orbit } from "./Orbit";
 import { asset, type Palette } from "./art";
@@ -129,9 +130,7 @@ export function Transfer({ theme, en, id, title, expected, actual }: {
       </div>
       <div className="run40">
         <div className="brand41">
-          <p className="label42">
-            {en ? "M" : "М"}
-          </p>
+          <FocusMark />
         </div>
         <p className="label43">
           {en ? "Markov" : "Марков"}

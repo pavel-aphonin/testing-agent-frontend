@@ -42,8 +42,8 @@
 .transfer .label38 { font-weight: 580; line-height: 1.60771cqw; left: 5.62708cqw; font-size: 1.28618cqw; color: var(--white); top: 1.16528cqw; }
 .transfer .home39 { background: var(--ink); height: 0.32153cqw; left: 7.47569cqw; border-radius: 0.16076cqw; top: 42.28194cqw; width: 7.23458cqw; }
 .transfer .run40 { backdrop-filter: blur(16px); background: #ffffffde; border-width: 1px; border-color: #fffffff0; border-style: solid; box-shadow: 0cqw 1.18056cqw 1.59722cqw #0d153d29; height: 12.67549cqw; left: 13.54167cqw; border-radius: 1.97771cqw; top: 7.70833cqw; width: 26.25cqw; }
-.transfer .brand41 { background: #ee3424; left: 1.63889cqw; border-radius: 0.65174cqw; height: 2.60701cqw; width: 2.60701cqw; top: 1.54861cqw; }
-.transfer .label42 { font-weight: 860; line-height: 1.97771cqw; left: 0.58403cqw; font-size: 1.51208cqw; color: var(--white); top: 0.31458cqw; }
+.transfer .brand41 { left: 1.63889cqw; border-radius: 0.65174cqw; height: 2.60701cqw; width: 2.60701cqw; top: 1.54861cqw; }
+
 .transfer .label43 { font-weight: 700; line-height: 2.06764cqw; left: 5.23472cqw; font-size: 1.61813cqw; color: var(--ink); top: 1.81806cqw; letter-spacing: -.007em; }
 .transfer .example44 { background: var(--tint); display: grid; place-items: center; height: 2.42722cqw; left: 17.01111cqw; border-radius: 1.25854cqw; top: 1.54861cqw; width: 6.83222cqw; }
 .transfer .label45 { font-weight: 580; line-height: 1.52826cqw; position: relative; font-size: 1.16868cqw; color: var(--sub); }
@@ -116,7 +116,7 @@
   .transfer .home39 { height: 0.68842cqw; left: 16.00789cqw; border-radius: 0.34421cqw; top: 90.54211cqw; width: 15.49211cqw; }
   .transfer .run40 { border-color: var(--paper); box-shadow: 0cqw 2.36842cqw 2.89474cqw #0d153d29; height: 23.38132cqw; left: 49.21053cqw; border-radius: 3.64816cqw; top: 9.73684cqw; width: 48.42105cqw; }
   .transfer .brand41 { left: 2.88684cqw; border-radius: 1.20211cqw; height: 4.80895cqw; width: 4.80895cqw; top: 2.72105cqw; }
-  .transfer .label42 { line-height: 3.64816cqw; left: 1.07895cqw; font-size: 2.78921cqw; top: 0.58158cqw; }
+
   .transfer .label43 { line-height: 3.81395cqw; left: 9.52105cqw; font-size: 2.98474cqw; top: 3.21842cqw; }
   .transfer .example44 { height: 4.47737cqw; left: 31.24474cqw; border-radius: 2.32158cqw; top: 2.72105cqw; width: 12.76868cqw; }
   .transfer .label45 { line-height: 2.81895cqw; font-size: 2.15579cqw; }

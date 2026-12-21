@@ -40,7 +40,7 @@ export function BrandingSync() {
     // Built-in Markov favicon lives in `public/markov.svg`. When admin
     // branding is reset we go back to it; otherwise we point the single
     // `<link rel="icon">` to the uploaded file.
-    const DEFAULT_HREF = "/markov.svg?v=2";
+    const DEFAULT_HREF = "/markov.svg?v=focus1";
     const DEFAULT_TYPE = "image/svg+xml";
     const link: HTMLLinkElement =
       document.querySelector("link[rel~='icon']") ??

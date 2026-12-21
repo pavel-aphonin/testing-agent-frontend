@@ -105,7 +105,16 @@ button:focus-visible,
   transform: translateY(-2px);
 }
 
-/* Deterministic MarkovLogo crossfade: default "М" (opacity 1) -> :hover "А" */
+/* The console sidebar stays dark in both themes. */
+.ant-layout-sider .ta-focus {
+  --focus-0: #ff6145;
+  --focus-1: #ed3344;
+  --focus-2: #ff503d;
+  --focus-3: #c92945;
+  --focus-4: #fff9f5;
+}
+
+/* Custom two-sided workspace branding. */
 .ta-markov-logo .ta-markov-front {
   opacity: 1;
   transition: opacity 180ms ease;

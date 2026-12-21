@@ -1,3 +1,4 @@
+import { FocusMark } from "@/components/BrandMark";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { resolveApiBaseUrl } from "@/api/base";
 import { asset, type Palette } from "./art";
@@ -64,7 +65,7 @@ export function Access({ copy, en, close, theme }: { theme: Palette; copy: Copy;
     </div>;
   }
   return <form aria-busy={sending} onSubmit={submit} noValidate>
-    <div className="lp-mark" aria-hidden="true">{en ? "M" : "М"}</div>
+    <div className="lp-mark" aria-hidden="true"><FocusMark /></div>
     <h2 id="lp-title">{copy.request}</h2>
     <p>{f.intro}</p>
     <label htmlFor="lp-email">{f.email}</label>

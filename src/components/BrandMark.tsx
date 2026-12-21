@@ -5,7 +5,7 @@ export const BRAND_MARK_RED = "#EE3424";
 /**
  * Product logo — renders one of three modes depending on custom branding:
  *
- *   1. No custom images → clean built-in Markov "М" ("M" in EN) mark on brand red
+ *   1. No custom images → transparent Focus mark
  *   2. Only `logoUrl` set → static <img> with the admin-uploaded logo
  *   3. Both `logoUrl` and `logoBackUrl` set → hover crossfade between the two
  *
@@ -49,14 +49,12 @@ function usePrefersReducedMotion(): boolean {
 }
 
 export function BrandMark({
-  size = 32, className, logoUrl, logoBackUrl, isEn, logoAlt, brandMarkLabel,
+  size = 32, className, logoUrl, logoBackUrl, logoAlt, brandMarkLabel,
 }: LogoProps & { isEn: boolean; logoAlt: string; brandMarkLabel: string }) {
   const [failed, setFailed] = useState<string>();
   if (failed && (failed === logoUrl || failed === logoBackUrl)) logoUrl = null;
-  const markGlyph = isEn ? "M" : "М";
   const reducedMotion = usePrefersReducedMotion();
 
-  const fontSize = Math.round(size * 0.56);
   const radius = Math.round(size / 4);
 
   const outerClass = ["ta-markov-logo", className].filter(Boolean).join(" ");
@@ -148,43 +146,27 @@ export function BrandMark({
     );
   }
 
-  // ── Case 1 (default): built-in static Markov "М" / "M" mark ─────────────
   return (
     <span
       className={outerClass}
       role="img"
       aria-label={brandMarkLabel}
-      style={{
-        width: size,
-        height: size,
-        minWidth: size,
-        borderRadius: radius,
-        flexShrink: 0,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        position: "relative",
-        background: BRAND_MARK_RED,
-        overflow: "hidden",
-        userSelect: "none",
-      }}
+      style={{ width: size, height: size, minWidth: size, flexShrink: 0, display: "inline-flex" }}
     >
-      <span
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize,
-          fontWeight: 800,
-          lineHeight: 1,
-          color: "#fff",
-        }}
-      >
-        {markGlyph}
-      </span>
+      <FocusMark />
     </span>
+  );
+}
+
+// Inline paths keep the logo visible without an additional CDN request.
+export function FocusMark() {
+  return (
+    <svg className="ta-focus" width="100%" height="100%" viewBox="0 0 1024 1024" aria-hidden="true">
+      <path d="M143.36 245.76Q143.36 225.28 159.744 239.616L368.64 417.792L307.2 512L387.072 634.88L291.84 784.384Q286.72 793.6 271.36 793.6L158.72 793.6Q143.36 793.6 143.36 778.24Z" fillRule="evenodd" fill="var(--focus-0,#ff4b32)"/>
+      <path d="M880.64 245.76Q880.64 225.28 864.256 239.616L655.36 417.792L716.8 512L636.928 634.88L732.16 784.384Q737.28 793.6 752.64 793.6L865.28 793.6Q880.64 793.6 880.64 778.24Z" fillRule="evenodd" fill="var(--focus-1,#d21e42)"/>
+      <path d="M143.36 256L307.2 512L143.36 778.24Z" fillRule="evenodd" fill="var(--focus-2,#f03230)"/>
+      <path d="M880.64 256L716.8 512L880.64 778.24Z" fillRule="evenodd" fill="var(--focus-3,#ae123a)"/>
+      <path d="M512 296.96L650.24 512L512 727.04L373.76 512Z" fillRule="evenodd" fill="var(--focus-4,#1c263f)"/>
+    </svg>
   );
 }

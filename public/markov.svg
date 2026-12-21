@@ -1,13 +1,1 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- Product mark: rounded red square + bold white "М" (Cyrillic). Mirrors
-       the front face of the MarkovLogo component; kept simple (no back-face
-       flip) because favicons are shown at 16-32px where the flip is invisible. -->
-  <rect width="64" height="64" rx="14" fill="#EE3424"/>
-  <text
-    x="50%" y="50%"
-    dominant-baseline="central" text-anchor="middle"
-    font-family="-apple-system, Helvetica, Arial, sans-serif"
-    font-weight="800" font-size="40" fill="#fff"
-  >М</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><style>:root{--diamond:#20283e}@media(prefers-color-scheme:dark){:root{--diamond:#fff}}</style><path d="M92.16 194.56L348.16 409.6L276.48 512L368.64 655.36L261.12 829.44H92.16Z" fill-rule="evenodd" fill="#ff5639"/><path d="M931.84 194.56L675.84 409.6L747.52 512L655.36 655.36L762.88 829.44H931.84Z" fill-rule="evenodd" fill="#de2741"/><path style="fill:var(--diamond)" d="M512 266.24L665.6 512L512 757.76L358.4 512Z" fill-rule="evenodd" fill="#ffffff"/></svg>

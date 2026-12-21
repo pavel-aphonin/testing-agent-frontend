@@ -2,7 +2,7 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/markov.svg?v=2" />
+    <link rel="icon" type="image/svg+xml" href="/markov.svg?v=focus1" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Марков</title>
     <script>
@@ -88,17 +88,17 @@
         visibility: hidden;
         pointer-events: none;
       }
+      html[data-boot-theme="dark"] .logo {
+  --focus-0: #ff6145;
+  --focus-1: #ed3344;
+  --focus-2: #ff503d;
+  --focus-3: #c92945;
+  --focus-4: #fff9f5;
+      }
       #ta-boot-splash .logo {
         width: 64px;
         height: 64px;
-        border-radius: 12px;
-        background: var(--ta-color-primary, #d42416);
-        color: #fff;
-        font-weight: 700;
-        font-size: 32px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        display: block;
       }
       #ta-boot-splash .ring {
         width: 28px;
@@ -125,7 +125,7 @@
   </head>
   <body>
     <div id="ta-boot-splash" aria-hidden="true">
-      <div class="logo">М</div>
+      <svg class="logo" aria-hidden="true" viewBox="0 0 1024 1024"><path d="M143.36 245.76Q143.36 225.28 159.744 239.616L368.64 417.792L307.2 512L387.072 634.88L291.84 784.384Q286.72 793.6 271.36 793.6L158.72 793.6Q143.36 793.6 143.36 778.24Z" fill-rule="evenodd" fill="var(--focus-0,#ff4b32)"/><path d="M880.64 245.76Q880.64 225.28 864.256 239.616L655.36 417.792L716.8 512L636.928 634.88L732.16 784.384Q737.28 793.6 752.64 793.6L865.28 793.6Q880.64 793.6 880.64 778.24Z" fill-rule="evenodd" fill="var(--focus-1,#d21e42)"/><path d="M143.36 256L307.2 512L143.36 778.24Z" fill-rule="evenodd" fill="var(--focus-2,#f03230)"/><path d="M880.64 256L716.8 512L880.64 778.24Z" fill-rule="evenodd" fill="var(--focus-3,#ae123a)"/><path d="M512 296.96L650.24 512L512 727.04L373.76 512Z" fill-rule="evenodd" fill="var(--focus-4,#1c263f)"/></svg>
       <div class="ring"></div>
     </div>
     <div id="root"></div>
