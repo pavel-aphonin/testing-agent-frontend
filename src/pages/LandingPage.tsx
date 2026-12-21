@@ -4,7 +4,8 @@ import { MarkovLogo } from "@/components/MarkovLogo";
 import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
-import { resolveAppConsoleHref } from "@/utils/domainRouting";
+import { Copyright } from "./landing/Copyright";
+import { resolveAppConsoleHref, withPreferences } from "@/utils/domainRouting";
 import { Access } from "./landing/Access";
 import { asset, type Asset } from "./landing/art";
 import { content } from "./landing/content";
@@ -27,12 +28,14 @@ export function LandingPage() {
   const branding = useBranding();
   const brand = branding.productName && ![DEFAULT_BRANDING.productName, "Марков", "Markov"].includes(branding.productName)
     ? branding.productName : t.name;
-  const login = resolveAppConsoleHref(authed ? "/dashboard" : "/login");
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const mode = useThemeStore(s => s.mode);
+  const login = withPreferences(resolveAppConsoleHref(authed ? "/dashboard" : "/login"), currentLang, mode);
+  const [panel, setPanel] = useState<Panel | null>(() => location.hash === "#access" ? "access" : null);
   const dialog = useRef<HTMLDialogElement>(null);
   const animation = useRef(0);
   const toggleTheme = () => setMode(dark ? "light" : "dark");
-  const close = () => dialog.current?.close();
+  const busy = () => !!dialog.current?.querySelector('form[aria-busy="true"]');
+  const close = () => { if (!busy()) dialog.current?.close(); };
   const access = () => setPanel("access");
   const icon = (name: Asset, width = 19) => <img alt="" width={width} height={width} src={asset(theme, name)} />;
   const logo = (size: number) => <MarkovLogo size={size} logoUrl={branding.logoUrl} logoBackUrl={branding.logoBackUrl} />;
@@ -66,6 +69,7 @@ export function LandingPage() {
   useEffect(() => {
     const initial = { capabilities: "how", architecture: "infra", deployment: "infra", macos: "mac" } as Record<string, string>;
     const hash = location.hash.slice(1);
+    if (hash === "access") history.replaceState(history.state, "", location.pathname + location.search);
     if (hash) document.getElementById(initial[hash] ?? hash)?.scrollIntoView();
     const stop = () => cancelAnimationFrame(animation.current);
     window.addEventListener("wheel", stop);
@@ -76,6 +80,14 @@ export function LandingPage() {
       window.removeEventListener("touchstart", stop);
     };
   }, []);
+
+  useEffect(() => {
+    if (panel !== "menu") return;
+    const wide = matchMedia("(min-width:740px)");
+    const resize = () => { if (wide.matches) dialog.current?.close(); };
+    wide.addEventListener("change", resize);
+    return () => wide.removeEventListener("change", resize);
+  }, [panel]);
 
   function jump(event: MouseEvent<HTMLAnchorElement>) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -99,8 +111,8 @@ export function LandingPage() {
     animation.current = requestAnimationFrame(frame);
   }
 
-  const nav = anchors.map((id, i) => <a key={id} href={"#" + id} onClick={jump}>
-    <span className="full-label">{t.nav[i]}</span><span className="compact-label">{t.compact[i]}</span>
+  const nav = (menu = false) => anchors.map((id, i) => <a key={id} href={"#" + id} onClick={jump}>
+    <span className="full-label">{t.nav[i]}</span><span className="compact-label">{t.compact[i]}</span>{menu && icon("MenuArrow")}
   </a>);
   const preferences = <>
     <button onClick={toggleLanguage}>{en ? "Русский" : "English"}</button>
@@ -112,7 +124,7 @@ export function LandingPage() {
       {dark && <Stars />}
       <header className="lp-width">
         <a className="lp-brand" href="#top" onClick={jump}>{logo(36)}{brand}</a>
-        <nav aria-label={en ? "Sections" : "Разделы"}>{nav}</nav>
+        <nav aria-label={en ? "Sections" : "Разделы"}>{nav()}</nav>
         <div className="lp-tools">
           <button onClick={toggleLanguage} aria-label={en ? "Русский" : "English"}>{en ? "RU" : "EN"}</button>
           <button aria-label={switchLabel} title={switchLabel} onClick={toggleTheme}>{icon("Switch", 20)}</button>
@@ -159,7 +171,10 @@ export function LandingPage() {
           <span>{icon(stepIcons[i], 29)}</span>
           <div>{step.label}<strong>{step.value}</strong></div>
         </div></div>
-        <h3>{step.title}</h3><p>{step.body}</p>
+        <h3>{step.title}</h3><p>{i === 2 && !en ? <>
+          <span className="wide-copy">{step.body}</span>
+          <span className="phone-copy">Покажите разработчику карту экранов и шаг, на котором произошла ошибка.</span>
+        </> : step.body}</p>
       </li>)}</ol>
     </section>
     <section className="lp-width lp-section" id="infra" tabIndex={-1}>
@@ -181,7 +196,8 @@ export function LandingPage() {
       <div className="lp-download">
         <a href={download} download className="pill">{t.download}{icon("Down")}</a>
         <button onClick={() => setPanel("setup")}>{t.setup}{icon("Diag1")}</button>
-        <small>Apple Silicon　·　ZIP　·　{en ? "1.7 MB" : "1,7 МБ"}　·　v0.16.8</small>
+        <small>Apple Silicon　·　ZIP　·　{en ? __MAC_DOWNLOAD__.sizeMB + " MB" : __MAC_DOWNLOAD__.sizeMB.replace(".", ",") + " МБ"}
+          {__MAC_DOWNLOAD__.version && "　·　v" + __MAC_DOWNLOAD__.version}</small>
       </div>
     </section>
     <footer className="lp-width">
@@ -193,16 +209,18 @@ export function LandingPage() {
       <div className="lp-bottom"><a href="#top" onClick={jump} className="lp-brand">{logo(28)}{brand}</a>
         {signIn}<a href="#top" onClick={jump}>{t.top}</a>
       </div>
+      <Copyright en={en} />
       <div className="lp-preferences">{preferences}</div>
     </footer>
     <dialog ref={dialog} aria-labelledby="lp-title" onClose={() => setPanel(null)}
+      onCancel={event => { if (busy()) event.preventDefault(); }}
       onClick={event => { if (event.target === dialog.current) close(); }}>
       <div className={"lp-panel " + panel} key={panel}>
         <button className="lp-close" aria-label={en ? "Close" : "Закрыть"} onClick={close}>{icon("Close", 18)}</button>
         {panel === "menu" && <>
           <div className="lp-brand" id="lp-title">{logo(32)}{brand}</div>
-          <nav>{nav}</nav>
-          {preferences}
+          <nav>{nav(true)}</nav>
+          <div className="menu-tools">{preferences}</div>
           <button className="pill primary" onClick={access}>{t.request}{icon("Arr")}</button>
         </>}
         {panel === "report" && <>
@@ -213,11 +231,12 @@ export function LandingPage() {
           <div className="lp-actions"><button className="pill" onClick={close}>{t.instructions.back}</button>
           <button className="pill primary" onClick={access}>{t.request}</button></div>
         </>}
-        {panel === "access" && <Access copy={t} en={en} close={close} />}
+        {panel === "access" && <Access theme={theme} copy={t} en={en} close={close} />}
         {panel === "setup" && <>
+          {icon("Screen", 28)}
           <h2 id="lp-title">{t.guide.title}</h2>
           {t.guide.items.map(([name, body]) => <div key={name}><h3>{name}</h3><p>{body}</p></div>)}
-          <button className="pill primary" onClick={close}>{t.guide.done}</button>
+          <button className="pill" onClick={close}>{t.guide.done}</button>
         </>}
       </div>
     </dialog>

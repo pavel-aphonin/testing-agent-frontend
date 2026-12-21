@@ -1,3 +1,5 @@
+import type { ThemeMode } from "@/store/theme";
+
 /**
  * Host-aware routing between the public product landing (`markovagent.app`)
  * and the web application console (`app.markovagent.app` / `console.*` / `cloud.*`).
@@ -45,4 +47,13 @@ export function resolveLandingHref(): { href: string; external: boolean } {
     return { href: "https://markovagent.app", external: true };
   }
   return { href: "/", external: false };
+}
+
+// Local storage is isolated by origin. Transfer only presentation preferences.
+export function withPreferences(href: string, lang: "en" | "ru", theme: ThemeMode) {
+  if (href.startsWith("/")) return href;
+  const url = new URL(href);
+  url.searchParams.set("lang", lang);
+  url.searchParams.set("theme", theme);
+  return url.href;
 }

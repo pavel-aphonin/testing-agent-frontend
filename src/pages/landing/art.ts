@@ -1,6 +1,13 @@
 // Local Figma exports. Shared assets use the same file in both palettes.
 const art = {
   "dark": {
+    "Screen": "dark-Screen.svg",
+    "FormArrow": "dark-FormArrow.svg",
+    "Success": "dark-Success.svg",
+    "Failure": "dark-Failure.svg",
+    "Tick": "dark-Tick.svg",
+    "Warning": "dark-Warning.svg",
+    "MenuArrow": "dark-MenuArrow.svg",
     "Point": "dark-Point.png",
     "Point1": "dark-Point1.png",
     "Light": "dark-Light.svg",
@@ -62,6 +69,13 @@ const art = {
     "Switch": "dark-Sun.svg"
   },
   "light": {
+    "Screen": "light-Screen.svg",
+    "FormArrow": "light-FormArrow.svg",
+    "Success": "light-Success.svg",
+    "Failure": "light-Failure.svg",
+    "Tick": "light-Tick.svg",
+    "Warning": "light-Warning.svg",
+    "MenuArrow": "light-MenuArrow.svg",
     "Point": "light-Point.png",
     "Point1": "light-Point1.png",
     "Light": "light-Light.svg",

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
@@ -6,6 +7,17 @@ import { defineConfig } from "vite";
 const pkg = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, "./package.json"), "utf-8"),
 ) as { version?: string };
+const archive = path.resolve(__dirname, "public/downloads/MarkovAgent-macos-arm64.zip");
+const sizeMB = (fs.statSync(archive).size / 1e6).toFixed(1);
+function macVersion() {
+  try {
+    const info = execFileSync("unzip", ["-p", archive, "MarkovAgent.app/Contents/Info.plist"], { encoding: "utf8" });
+    return info.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([\d.]+)<\/string>/)?.[1];
+  } catch {
+    // Builds without unzip still show the actual file size.
+    return undefined;
+  }
+}
 const now = new Date();
 const buildDate = [
   now.getFullYear(),
@@ -16,6 +28,7 @@ const buildDate = [
 export default defineConfig({
   plugins: [react()],
   define: {
+    __MAC_DOWNLOAD__: JSON.stringify({ sizeMB, version: macVersion() }),
     __APP_VERSION__: JSON.stringify(pkg.version ?? "0.14.0"),
     __APP_BUILD__: JSON.stringify(buildDate),
   },

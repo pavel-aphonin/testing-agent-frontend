@@ -1,16 +1,23 @@
 import { ArrowLeftOutlined, LockOutlined, MailOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Form, Input, Space, Typography, theme } from "antd";
+import { Alert, Button, Form, Input, theme } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { fetchMe, login } from "@/api/auth";
 import { ThemeSwitcher } from "@/components/AppLayout";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { useSwitchLanguage } from "@/components/LanguageSwitcher";
 import { MarkovLogo } from "@/components/MarkovLogo";
 import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
 import { useAuthStore } from "@/store/auth";
-import { resolveLandingHref } from "@/utils/domainRouting";
+import { resolveLandingHref, withPreferences } from "@/utils/domainRouting";
+import { useThemeStore } from "@/store/theme";
+import { Stars } from "./landing/Stars";
+import { asset } from "./landing/art";
+import { content } from "./landing/content";
+import { Copyright } from "./landing/Copyright";
+import "./landing/landing.css";
+import "./login.css";
 
 interface LoginForm {
   email: string;
@@ -22,7 +29,7 @@ interface LocationState {
 }
 
 export function Login() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const setSession = useAuthStore((s) => s.setSession);
@@ -31,9 +38,11 @@ export function Login() {
   const branding = useBranding();
   const { token } = theme.useToken();
 
-  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
-    .toLowerCase()
-    .startsWith("en");
+  const { currentLang, isEn, toggleLanguage } = useSwitchLanguage();
+  const mode = useThemeStore(s => s.mode);
+  const palette = useThemeStore(s => s.resolved);
+  const home = withPreferences(resolveLandingHref().href, currentLang, mode);
+  const copy = content[currentLang];
   const isDefaultBrand =
     !branding.productName ||
     branding.productName === DEFAULT_BRANDING.productName ||
@@ -46,6 +55,7 @@ export function Login() {
     : branding.productName;
 
   const onFinish = async (values: LoginForm) => {
+    if (submitting) return;
     setError(null);
     setSubmitting(true);
     try {
@@ -101,149 +111,30 @@ export function Login() {
   };
 
   return (
-    <main
-      style={{
-        minHeight: "100dvh",
-        width: "100%",
-        position: "relative",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "64px 16px 32px",
-        boxSizing: "border-box",
-        background: "transparent",
-      }}
-    >
-      {(() => {
-        const backTarget = resolveLandingHref();
-        const pillStyle: React.CSSProperties = {
-          position: "fixed",
-          top: 18,
-          left: 18,
-          zIndex: 10,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "6px 12px",
-          borderRadius: 999,
-          fontSize: 13,
-          fontWeight: 500,
-          textDecoration: "none",
-          color: token.colorTextSecondary,
-          background: token.colorBgContainer,
-          border: `1px solid ${token.colorBorderSecondary}`,
-          boxShadow: token.boxShadowTertiary,
-        };
-        return backTarget.external ? (
-          <a href={backTarget.href} style={pillStyle}>
-            <ArrowLeftOutlined style={{ fontSize: 12 }} />
-            <span>{isEn ? "Overview" : "О платформе"}</span>
-          </a>
-        ) : (
-          <Link to={backTarget.href} style={pillStyle}>
-            <ArrowLeftOutlined style={{ fontSize: 12 }} />
-            <span>{isEn ? "Overview" : "О платформе"}</span>
-          </Link>
-        );
-      })()}
-
-      <div
-        className="ta-login-toolbar"
-        style={{
-          position: "fixed",
-          top: 16,
-          right: 16,
-          zIndex: 10,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 4,
-          padding: "4px 6px",
-          borderRadius: 999,
-          background: token.colorBgContainer,
-          border: `1px solid ${token.colorBorderSecondary}`,
-          boxShadow: token.boxShadowTertiary,
-        }}
-      >
-        <Space size={2} align="center">
-          <LanguageSwitcher compact />
-          <span
-            aria-hidden="true"
-            style={{
-              width: 1,
-              height: 14,
-              background: token.colorBorderSecondary,
-              display: "inline-block",
-            }}
-          />
-          <ThemeSwitcher />
-        </Space>
+    <main className={"landing login-page " + palette} lang={currentLang}>
+      <div className="login-sky" aria-hidden="true">
+        {(["Light", "Light1", "Light2", "Point", "Point1"] as const).map(key =>
+          <img key={key} src={asset(palette, key)} alt="" />)}
       </div>
-
-      <Card
-        styles={{
-          body: {
-            padding: "32px 28px 28px",
-          },
-        }}
-        style={{
-          width: "100%",
-          maxWidth: 400,
-          position: "relative",
-          borderRadius: 16,
-          border: `1px solid ${token.colorBorderSecondary}`,
-          overflow: "hidden",
-          boxShadow: token.boxShadowSecondary,
-        }}
-      >
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 3,
-            background: token.colorPrimary,
-          }}
-        />
-        <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
-          <MarkovLogo
-            size={56}
-            durationSec={6}
-            logoUrl={branding.logoUrl}
-            logoBackUrl={branding.logoBackUrl}
-          />
+      {palette === "dark" && <Stars />}
+      <header className="lp-width">
+        <a href={home} className="login-back">
+          <ArrowLeftOutlined />{isEn ? "Overview" : "О платформе"}
+        </a>
+        <div className="ta-login-toolbar">
+          <button onClick={toggleLanguage} aria-label={isEn ? "Русский" : "English"}>
+            {isEn ? "RU" : "EN"}
+          </button>
+          <ThemeSwitcher compact />
         </div>
-        <Typography.Title
-          level={3}
-          style={{
-            textAlign: "center",
-            marginTop: 0,
-            marginBottom: 6,
-            fontSize: 22,
-            lineHeight: 1.3,
-          }}
-        >
-          {t("auth.loginHeading", {
-            productName: displayProductName,
-            defaultValue: isEn
-              ? `Sign in to ${displayProductName}`
-              : `Вход в «${displayProductName}»`,
+      </header>
+      <section className="login-panel">
+        <MarkovLogo size={52} durationSec={6} logoUrl={branding.logoUrl} logoBackUrl={branding.logoBackUrl} />
+        <h1>
+          {t("auth.loginHeading", { productName: displayProductName,
+            defaultValue: isEn ? `Sign in to ${displayProductName}` : `Вход в «${displayProductName}»`,
           })}
-        </Typography.Title>
-        <Typography.Paragraph
-          style={{
-            textAlign: "center",
-            marginBottom: 24,
-            fontSize: 13.5,
-            lineHeight: 1.45,
-            color: token.colorTextSecondary,
-          }}
-        >
-          {t("auth.loginSubtitle")}
-        </Typography.Paragraph>
-
+        </h1>
         {error && (
           <Alert
             type="error"
@@ -260,6 +151,8 @@ export function Login() {
           size="large"
           requiredMark={false}
           onFinish={onFinish}
+          noValidate
+          scrollToFirstError={{ focus: true }}
           autoComplete="on"
         >
           <Form.Item
@@ -270,11 +163,13 @@ export function Login() {
             })}
             rules={[
               { required: true, message: t("auth.emailRequired") },
-              { type: "email", message: t("auth.emailRequired") },
+              { type: "email", message: isEn ? "Enter a valid email address." : "Проверьте адрес почты." },
             ]}
           >
             <Input
-              autoFocus
+              type="email"
+              inputMode="email"
+              autoCapitalize="none"
               aria-label={t("auth.emailAria", {
                 defaultValue: isEn ? "Email address" : "Адрес электронной почты",
               })}
@@ -308,13 +203,18 @@ export function Login() {
               htmlType="submit"
               block
               loading={submitting}
-              style={{ height: 42, fontWeight: 600 }}
+              className="pill primary"
             >
               {t("auth.loginButton")}
             </Button>
           </Form.Item>
         </Form>
-      </Card>
+        <div className="login-access">
+          <p>{isEn ? "New accounts are by invitation only." : "Регистрация только по приглашению."}</p>
+          <a href={home + "#access"}>{copy.request}<img alt="" width="17" src={asset(palette, "Arr2")} /></a>
+        </div>
+      </section>
+      <Copyright en={isEn} />
     </main>
   );
 }

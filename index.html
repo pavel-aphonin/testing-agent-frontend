@@ -9,6 +9,21 @@
       (function () {
         var dark = false;
         try {
+          // Apply the handoff before the splash and store initialization.
+          if ((location.hostname === "app.markovagent.app" && ["/login", "/dashboard"].includes(location.pathname)) ||
+              (location.hostname === "markovagent.app" && location.pathname === "/")) {
+            var url = new URL(location.href);
+            var lang = url.searchParams.get("lang");
+            var preference = url.searchParams.get("theme");
+            if (["en", "ru"].includes(lang) && ["light", "dark", "system"].includes(preference)) {
+              localStorage.setItem("ta-language", lang);
+              localStorage.setItem("ta-language-explicit", "1");
+              localStorage.setItem("ta-theme", JSON.stringify({state: {mode: preference}, version: 0}));
+              url.searchParams.delete("lang");
+              url.searchParams.delete("theme");
+              history.replaceState(history.state, "", url);
+            }
+          }
           var raw = localStorage.getItem("ta-theme");
           var mode = raw ? (JSON.parse(raw).state || {}).mode : "system";
           dark =

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { resolveApiBaseUrl } from "@/api/client";
+import { asset, type Palette } from "./art";
 import type { Copy } from "./content";
 
 type Status = "editing" | "invalid" | "sending" | "received" | "failed";
 
-export function Access({ copy, en, close }: { copy: Copy; en: boolean; close: () => void }) {
+export function Access({ copy, en, close, theme }: { theme: Palette; copy: Copy; en: boolean; close: () => void }) {
   const f = copy.form;
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>("editing");
@@ -49,14 +50,17 @@ export function Access({ copy, en, close }: { copy: Copy; en: boolean; close: ()
   }
   if (status === "failed" || status === "received") {
     const ok = status === "received";
-    return <div className="lp-result">
-      <div className={ok ? "success" : "failure"} aria-hidden="true">{ok ? "✓" : "!"}</div>
+    return <div className={"lp-result " + (ok ? "success" : "failure")}>
+      <div aria-hidden="true">
+        <img src={asset(theme, ok ? "Success" : "Failure")} width="48" alt="" />
+        <img src={asset(theme, ok ? "Tick" : "Warning")} width="26" alt="" />
+      </div>
       <h2 tabIndex={-1} ref={result} id="lp-title">{ok ? f.received : f.failed}</h2>
       <p>{ok ? f.response.replace("{email}", () => email.trim()) : f.retry}</p>
       <button className="pill primary" onClick={ok ? close : () => setStatus("editing")}>{ok ? f.done : f.back}</button>
     </div>;
   }
-  return <form onSubmit={submit} noValidate>
+  return <form aria-busy={sending} onSubmit={submit} noValidate>
     <div className="lp-mark" aria-hidden="true">{en ? "M" : "М"}</div>
     <h2 id="lp-title">{copy.request}</h2>
     <p>{f.intro}</p>
@@ -68,6 +72,7 @@ export function Access({ copy, en, close }: { copy: Copy; en: boolean; close: ()
     <div id="lp-error" role="alert">{invalid && (email ? (en ? "Enter a valid email address." : "Проверьте адрес почты.") : f.error)}</div>
     <button className="pill primary" type="submit" disabled={sending} aria-live="polite">
       {sending ? f.sending : invalid ? f.edit : f.submit}
+      {!sending && <img src={asset(theme, "FormArrow")} width="19" alt="" />}
     </button>
   </form>;
 }

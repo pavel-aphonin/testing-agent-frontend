@@ -53,7 +53,7 @@
 .lp-lead { font-size:23px; line-height:30px; letter-spacing:-.008em }
 .lp-actions { gap:22px; justify-content:center; flex-wrap:wrap }
 .lp-intro .lp-actions { margin-top:31px }
-.lp-intro .pill { min-width:182px }
+.lp-intro .pill { min-width:182px; padding-inline:14px }
 .lp-intro .primary { min-width:215px }
 .lp-hint { font-size:15px; line-height:20px; margin:11px 0 3px }
 .lp-hero .transfer { width:100%; left:50%; transform:translateX(-50%) }
@@ -105,7 +105,9 @@
 .lp-options h3 { gap:14px; font-size:26px }
 .lp-options p { margin:22px 0 }
 .lp-options :is(a,button),.lp-download button { color:var(--blue); margin-top:auto }
-.landing #mac { padding:78px 0 76px; display:grid; grid-template-columns:1fr 50.33%; column-gap:60px }
+.lp-options :is(a,button) { font-size:14px }
+.lp-download button { margin-top:0 }
+.landing #mac { padding:78px 0 58px; min-height:461px; display:grid; grid-template-columns:1fr 50.33%; column-gap:60px }
 .lp-mac-copy h2 { font-size:48px; margin-bottom:20px }
 .lp-mac-copy p:last-child { max-width:470px }
 #mac dl { grid-row:1/3; grid-column:2; align-self:start; border-bottom:1px solid var(--line) }
@@ -113,10 +115,10 @@
 #mac dt,#mac strong { display:block; font-size:20px; color:var(--blue); font-weight:590 }
 #mac strong { color:var(--ink); margin-bottom:3px }
 #mac dd { color:var(--sub); font-size:16px }
-.lp-download { margin-top:29px; display:flex; align-items:center; flex-wrap:wrap; gap:14px 21px }
+.lp-download { margin-top:47px; display:flex; align-items:center; flex-wrap:wrap; gap:14px 21px }
 .lp-download .pill { min-width:270px; min-height:52px }
 .lp-download small { font-size:14px; flex-basis:100% }
-.landing footer { padding-top:69px; padding-bottom:40px }
+.landing footer { padding-top:69px; padding-bottom:16px }
 .lp-banner { display:flex; align-items:center; justify-content:space-between; position:relative; isolation:isolate; overflow:hidden; padding:40px 7% 40px 54px; gap:24px; min-height:250px; border-radius:28px; color:white; background:linear-gradient(154deg,#151e33,#19274a) }
 .lp-banner h2 { font-size:46px; margin:0 0 20px }
 .lp-banner p { max-width:510px; color:#e3eafb; font-size:20px }
@@ -126,7 +128,7 @@
 .lp-orbits img:nth-child(2) { width:244px }
 .lp-orbits img:nth-child(3) { width:338px }
 .lp-orbits img:nth-child(4) { width:442px }
-.lp-bottom { gap:42px; margin-top:42px }
+.lp-bottom { gap:clamp(40px,8vw,120px); margin-top:42px }
 .lp-bottom .lp-brand { margin-right:auto }
 .lp-bottom .sign-in { padding:0; border:0; background:none }
 .lp-bottom a:not(.lp-brand) { font-size:14px }
@@ -135,36 +137,71 @@
 .landing dialog[open] { animation:lp-enter .16s ease-out }
 .landing dialog::backdrop { background:#060e2366; backdrop-filter:blur(5px) }
 @keyframes lp-enter { from { transform:translateY(8px); opacity:0 } }
-.lp-panel { padding:26px; font-size:16px; overflow-wrap:anywhere }
-.lp-panel .lp-close { position:absolute; right:13px; top:12px; background:var(--tint) }
-.lp-panel h2 { font-size:27px; margin:22px 0 10px }
-.lp-panel.setup h2 { margin:4px 38px 20px 0 }
-.lp-panel h3 { font-size:17px; margin:13px 0 4px }
-.lp-panel.setup > div,.lp-panel li { padding:8px 0; border-top:1px solid var(--line) }
-.lp-panel.setup p { font-size:15px }
-.lp-panel ol { margin:22px 0 12px }
-.lp-panel li { gap:14px; padding-block:14px }
-.lp-panel li b { display:grid; place-items:center; width:32px; height:32px; flex:none; background:var(--wash); color:var(--blue); border-radius:50% }
-.lp-panel strong { color:var(--red) }
-.lp-panel .lp-actions { margin-top:24px; gap:12px }
-.lp-panel .lp-actions button { flex:auto; padding:10px 14px }
-.lp-panel :where(form,.lp-result) .pill,.lp-panel > .pill { margin-top:18px; width:100% }
-.lp-panel label { display:block; margin:24px 0 8px; font-size:15px; font-weight:590 }
-.lp-panel input { font:inherit; padding:12px 16px; min-height:52px; width:100%; border-radius:15px; background:var(--tint); color:inherit; border:1px solid var(--line) }
+.lp-panel { padding:24px 32px; font-size:16px; overflow-wrap:anywhere }
+.lp-panel .lp-close { position:absolute; right:12px; top:12px; background:var(--tint) }
+.lp-panel:has(form[aria-busy="true"]) .lp-close { visibility:hidden }
+.landing .lp-panel h2 { font-size:30px; margin:22px 0 14px }
+.lp-panel.setup,.lp-panel.report,.lp-panel form,.lp-result { display:flex; flex-direction:column; align-items:flex-start }
+.lp-panel.setup { min-height:614px; padding-inline:29px }
+.landing .lp-panel.setup h2 { margin:20px 0 4px; font-size:28px }
+.lp-panel h3 { font-size:17px; margin:20px 0 6px }
+.lp-panel.setup p { line-height:1.3 }
+.lp-panel.setup > div:last-of-type { margin-bottom:24px }
+.lp-panel.report { min-height:550px; padding-inline:28px }
+.lp-panel ol { margin:18px 0 }
+.lp-panel li { gap:14px; padding-block:11px; line-height:1.35 }
+.lp-panel li b { display:grid; place-items:center; width:26px; height:26px; flex:none; background:var(--wash); color:var(--blue); border-radius:50%; font-size:14px }
+.lp-panel strong { color:var(--red); padding:11px; background:var(--rose); width:100%; border-radius:12px; text-align:center; margin-bottom:22px }
+.lp-panel .lp-actions { margin-top:auto; gap:10px; width:100% }
+.lp-panel .lp-actions button { flex:1; padding:10px 6px }
+.lp-panel .lp-actions .primary { flex:1.17 }
+.lp-panel :where(form,.lp-result) .pill,.lp-panel > .pill { margin-top:auto; width:100% }
+.lp-panel form { min-height:362px }
+.lp-panel form p { text-wrap:pretty }
+.lp-panel label { margin:24px 0 7px; font-size:15px; font-weight:590 }
+.lp-panel input { font:inherit; padding:12px 16px; min-height:51px; width:100%; border-radius:12px; background:var(--tint); color:inherit; border:1px solid var(--sub) }
+.lp-panel input::placeholder { color:var(--sub) }
 .lp-panel input[aria-invalid="true"] { border-color:var(--red); outline-color:var(--red) }
-.lp-panel button:disabled { opacity:.6; cursor:wait }
-#lp-error { min-height:22px; margin-top:5px; color:var(--red); font-size:14px }
-.lp-result { text-align:center; padding-top:20px }
-.lp-result > div,.lp-mark { display:grid; place-items:center; width:44px; height:44px; color:white; background:#ee3424; border-radius:12px; font-size:25px; font-weight:800 }
-.lp-result > div { margin:auto; border-radius:50%; background:var(--red); color:var(--paper) }
-.lp-result .success { background:#276d54; color:white }
-.lp-panel.menu .lp-brand { justify-content:start; margin-bottom:16px }
-.lp-panel.menu nav a,.lp-panel.menu > button:not(.pill,.lp-close) { width:100%; border-top:1px solid var(--line); min-height:54px; justify-content:space-between; border-radius:0 }
+.lp-panel .primary:disabled { background:var(--wash); color:var(--blue); cursor:wait; box-shadow:none }
+#lp-error { min-height:22px; margin:5px 0 12px; color:var(--red); font-size:14px }
+.lp-result { min-height:264px }
+.lp-result.failure { min-height:285px }
+.lp-result p { font-size:17px; margin-bottom:24px; max-width:100% }
+.lp-mark { display:grid; place-items:center; width:36px; height:36px; color:white; background:#ee3424; border-radius:10px; font-size:21px; font-weight:800 }
+.lp-result > div { display:grid; place-items:center }
+.lp-result img { grid-area:1/1 }
+.lp-panel.menu .lp-brand { justify-content:start; margin-bottom:25px }
+.lp-panel.menu nav a { width:100%; border-top:1px solid var(--line); min-height:54px; justify-content:space-between; border-radius:0 }
+.menu-tools { display:flex; gap:10px; margin:12px 0 15px }
+.menu-tools button { flex:1; border:1px solid var(--line); font-size:15px }
+.menu-tools button+button { flex:1.6 }
+.lp-legal { display:block; font-size:14px; line-height:18px }
+.lp-legal a { font-size:inherit; color:inherit; text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--line) }
+.landing footer .lp-legal { margin:-7px 0 -13px }
+.phone-copy { display:none }
 @media (hover:hover) {
   .landing :is(a,button):not(.pill):hover,.lp-bottom .sign-in:hover { color:var(--blue); text-decoration:underline; text-underline-offset:.24em }
   .landing .pill:hover { box-shadow:0 4px 18px var(--shadow); border-color:var(--blue) }
   .landing .primary:hover { background:#ad2516; border-color:transparent }
   .lp-tools button:hover,.lp-menu:hover { background:var(--tint) }
+}
+@media (min-width:740px) {
+  .lp-bottom .sign-in { min-width:92px }
+  .lp-bottom > a:last-child { min-width:120px }
+  .lp-trace li { min-height:61px }
+  .lp-trace li+li .lp-status::before { height:32px }
+  .lp-trace { padding-block:33px 16px }
+  .lp-trace ol { margin-top:22px }
+  .lp-finding dl div { padding-block:16px }
+  .lp-options p { margin-top:27px }
+}
+@media (min-width:1024px) and (max-width:1299px) {
+  .lp-hero { display:flow-root }
+  .lp-hero .transfer { margin-bottom:-6px }
+  .lp-finding dl div { padding-block:19px }
+  .lp-finding dl { margin-bottom:12px }
+  .lp-report .lp-finding { padding-bottom:42px }
+  .lp-report .lp-finding dl { margin-bottom:8px }
 }
 @media (max-width:1299px) {
   .landing { --pad:4.86vw; --gap:22px; font-size:17px }
@@ -176,7 +213,7 @@
   .landing h1 { font-size:5.19vw; line-height:1.19; margin:4px 0 10px }
   .lp-lead { font-size:20px; line-height:26px }
   .lp-intro .lp-actions { margin-top:19px }
-  .lp-hint { margin-bottom:-11px }
+  .lp-hint { margin-bottom:-5px }
   .lp-hero .transfer { width:84.42% }
   .lp-hero { padding:0 }
 
@@ -186,6 +223,8 @@
   .lp-section h2,.lp-section#how h2,.lp-section#infra h2 { margin-bottom:38px }
   .lp-report { grid-template-columns:40% 1fr }
   .lp-trace,.lp-finding { padding:32px 34px; min-height:377px }
+  .lp-trace { padding:33px 34px 6px }
+  .lp-trace ol { margin-top:37px }
   .lp-finding h3 { font-size:29px }
   .lp-trace h3 { font-size:21px }
   .lp-trace li { font-size:16px; gap:12px }
@@ -195,14 +234,14 @@
   .lp-steps li { min-height:355px }
   .lp-options article { padding:25px; min-height:297px }
   .lp-options h3 { font-size:25px }
-  .landing #mac { column-gap:34px; padding-top:72px }
+  .landing #mac { column-gap:34px; padding:72px 0 53px; min-height:449px }
   .lp-mac-copy h2 { font-size:43px }
   .lp-download { gap:12px 16px }
-  .lp-download .pill { min-width:240px }
-  .landing footer { padding-top:55px; padding-bottom:15px }
+  .landing footer { padding-top:44px; padding-bottom:6px; min-height:406px }
   .lp-banner h2 { font-size:44px; margin-top:0 }
-  .lp-banner { padding:36px 5% }
-  .lp-panel h2 { font-size:27px }
+  .lp-banner { padding:40px 5% }
+  .lp-banner > div:nth-child(2) { align-self:flex-start }
+  .lp-bottom { margin-top:32px }
 }
 @media (min-width:740px) and (max-width:1023px) {
   .landing { --pad:4.32vw; --gap:16px; font-size:16px }
@@ -224,88 +263,99 @@
   .lp-section h2 { font-size:44px; margin-bottom:45px }
   .lp-section#how h2,.lp-section#infra h2 { margin-bottom:45px }
   .lp-report { grid-template-columns:44.36% 1fr; border-radius:28px }
-  .lp-trace,.lp-finding { padding:26px; min-height:395px }
+  .lp-trace,.lp-finding { padding:33px 26px 20px; min-height:395px }
+  .lp-trace ol { margin-top:39px }
+  .lp-finding { padding-bottom:31px }
   .lp-trace h3 { font-size:19px }
   .lp-trace li { font-size:15px; gap:9px }
   .lp-trace time { font-size:13px }
   .lp-finding h3 { margin:21px 0 15px; font-size:26px }
-  .lp-finding dl div { display:block; padding:10px 0; font-size:16px }
+  .lp-finding dl div { display:block; padding:13px 0; font-size:16px }
+  .lp-finding dl { margin-bottom:10px }
   .lp-finding dt { font-size:14px; margin-bottom:4px }
   .lp-steps li { min-height:360px }
-  .lp-example { padding:10px }
-  .lp-example > div { padding:9px; gap:7px; font-size:12px }
-  .lp-example strong { font-size:17px }
-  .lp-example span { width:39px; height:39px; border-radius:12px }
+  .lp-example { padding:12px }
+  .lp-example > div { flex-direction:column; justify-content:center; text-align:center; padding:10px 4px; gap:9px; font-size:14px; min-height:133px }
+  .lp-example strong { font-size:20px }
+  .lp-example span { width:43px; height:43px; border-radius:12px }
+  .lp-example img { width:23px; height:23px }
   .lp-steps h3 { font-size:21px }
   .lp-options h3 { font-size:22px }
-  .landing #mac { display:block; padding:42px 0 49px }
+  .landing #mac { display:block; padding:42px 0 33px; min-height:691px }
   .lp-mac-copy { text-align:center }
   .lp-section#demo,.lp-section#infra { padding-bottom:64px }
-  .landing footer { padding-bottom:10px }
-  .lp-mac-copy p:last-child { max-width:620px; margin:0 auto 34px }
-  .lp-download { justify-content:center; text-align:center }
-  .lp-banner { padding:32px; min-height:234px }
+  .landing footer { padding-bottom:5px; min-height:385px }
+  .lp-mac-copy p:last-child { max-width:620px; margin:0 auto 50px }
+  .lp-download { margin-top:29px; justify-content:center; text-align:center }
+  .lp-banner { padding:40px 32px; min-height:234px }
+  .lp-banner h2 { margin-bottom:28px }
   .lp-banner .pill { min-width:219px }
   .lp-banner h2 { font-size:35px }
   .lp-banner p { font-size:17px }
 }
 @media (max-width:739px) {
-  .landing { --pad:min(5.13vw,28px); --gap:12px; font-size:16px }
+  .landing { --pad:min(5.13vw,28px); --gap:12px; font-size:16px;
+    --bg:linear-gradient(#fff 11.122%,#fafbfd 26.797%,#eff4fc 45.624%,#fafbfd 63.701%,#eff4fa 79.976%,#fafbfd 98.513%) }
+  .landing.dark { --bg:linear-gradient(#0d111b 11.122%,#0e121d 26.797%,#151c2b 45.624%,#0e131e 63.701%,#151b2a 79.976%,#0d111b 98.513%) }
+  .phone-copy { display:inline }
+  .wide-copy { display:none }
+  .landing header .ta-markov-logo { width:30px !important; height:30px !important; font-size:17px !important }
   .landing .lp-width { max-width:540px }
   .landing header { height:68px; gap:6px }
   .landing header nav,.lp-tools,.lp-hint span:first-child,.landing header .sign-in img { display:none }
   .landing .lp-menu,.lp-hint span+span { display:inline-flex }
-  .landing .lp-brand { font-size:18px; gap:8px }
+  .landing .lp-brand { font-size:20px; gap:8px }
   .landing header .sign-in { margin-left:auto; padding:8px 20px; font-size:14px }
   .lp-hero { max-width:590px; padding-bottom:13px }
   .lp-intro { margin-top:22px; padding:0 var(--pad) }
   .lp-intro .lp-kicker { font-size:clamp(13px,4.1vw,17px) }
   .landing h1 { font-size:clamp(30px,10.51vw,54px); line-height:1.122; margin:10px 0 17px }
   .landing h1 span { display:block; width:fit-content; margin:auto }
-  .lp-lead { font-size:clamp(16px,4.62vw,19px); line-height:23px; text-wrap:balance }
+  .lp-lead { font-size:clamp(16px,4.36vw,19px); line-height:23px; text-wrap:balance }
   .lp-lead > span:first-of-type { display:none }
   .lp-lead span+span { display:inline }
-  .lp-preferences { display:flex; gap:12px; margin-top:45px; flex-wrap:wrap }
+  .lp-preferences { display:flex; gap:12px; margin-top:21px; flex-wrap:wrap }
   .lp-preferences button { background:var(--paper); border:1px solid var(--line); font-size:14px; min-width:93px; padding:8px 16px }
   .lp-intro .lp-actions { margin-top:25px; gap:9px; flex-wrap:nowrap }
   .lp-intro .pill { min-height:48px; min-width:0; padding:9px 5px; font-size:clamp(13px,3.85vw,16px); flex:1; gap:4px }
   .lp-intro .primary { flex:1.27 }
   .lp-intro .primary img { width:16px }
-  .lp-hint { margin:14px 0 15px; font-size:14px }
+  .lp-hint { margin:14px 0 15px; font-size:13px }
   .lp-hero .transfer { width:97.44% }
   .lp-kicker { font-size:16px; line-height:23px }
   .lp-section { padding:41px 0 60px }
   .lp-section#demo { padding-bottom:77px }
-  .lp-section#infra { padding-bottom:63px }
+  .lp-section#infra { padding-bottom:55px }
   .landing h2 { font-size:clamp(27px,8.2vw,40px); margin-top:12px }
   .lp-section h2,.lp-section#how h2,.lp-section#infra h2 { margin-bottom:41px }
   .lp-report { display:block; border-radius:25px }
   .lp-trace,.lp-finding { min-height:0; padding:21px 19px }
   .lp-trace h3,.lp-finding h3,.lp-steps h3,.lp-options h3 { font-size:21px }
   .lp-trace p,.lp-trace time { font-size:13px }
-  .lp-trace li { font-size:15px; min-height:49px; gap:10px }
+  .lp-trace li { font-size:15px; min-height:48px; gap:10px }
   .lp-trace ol { margin-top:15px }
   .lp-trace { min-height:301px }
-  .lp-finding { min-height:298px }
-  .lp-trace li+li .lp-status::before { height:19px }
+  .lp-finding { min-height:308px; padding-bottom:33px }
+  .lp-trace li+li .lp-status::before { height:22px }
   .lp-status { flex-basis:27px }
   .lp-status img:first-child { width:27px; height:27px }
-  .lp-finding h3 { margin:15px 0 10px }
-  .lp-finding dl { margin-bottom:16px }
-  .lp-finding dl div { display:block; font-size:15px; padding:9px 0 }
+  .lp-finding h3 { margin:11px 0 10px }
+  .lp-finding dl { margin-bottom:10px }
+  .lp-finding dl div { display:block; font-size:15px; padding:8px 0 }
   .lp-finding dt { font-size:13px; margin-bottom:3px }
   .lp-finding button { min-width:min(250px,100%); padding-inline:15px }
   .lp-steps,.lp-options { grid-template-columns:1fr }
-  .lp-steps li { min-height:192px }
+  .lp-steps li { min-height:197px }
+  .lp-section#how { padding-bottom:45px }
   .lp-example { height:auto; padding:0; background:none; border-radius:19px }
   .lp-example > div { border:0; box-shadow:none; min-height:71px; padding:10px 16px; border-radius:19px; font-size:13px }
   .lp-example strong { font-size:19px }
   .lp-example span { width:46px; height:46px }
   .lp-steps h3 { margin:13px 0 6px }
   .lp-steps p { line-height:22px }
-  .lp-options article { padding:19px; min-height:227px }
-  .lp-options p { margin:13px 0 }
-  .landing #mac { display:block; padding:42px 0 40px }
+  .lp-options article { padding:23px 19px 11px; min-height:231px }
+  .lp-options p { margin:17px 0 8px }
+  .landing #mac { display:block; padding:42px 0 40px; min-height:724px }
   .lp-mac-copy h2 { margin-bottom:17px }
   #mac dl { margin-top:30px }
   #mac dl div { grid-template-columns:29% 1fr; min-height:86px; padding:14px 0; gap:6px }
@@ -314,20 +364,25 @@
   .lp-download { margin-top:24px; gap:10px }
   #mac dl { min-height:269px }
   .lp-mac-copy { min-height:184px }
-  .lp-download .pill { width:100% }
+  .lp-download .pill { width:100%; min-width:0 }
   .lp-download small { order:1; font-size:13px }
   .lp-download button { order:2 }
   .landing footer { padding-top:42px; padding-bottom:21px }
-  .lp-banner { display:block; padding:40px 22px; min-height:324px }
-  .lp-banner h2 { font-size:29px; margin:0 0 18px }
+  .lp-banner { display:flex; flex-direction:column; align-items:stretch; padding:40px 22px; min-height:324px }
+  .lp-banner h2 { font-size:29px; margin:0 0 30px }
   .lp-banner p { font-size:17px }
-  .lp-banner .pill { margin-top:44px; width:100%; min-width:0 }
+  .lp-banner .pill { margin-top:auto; width:100%; min-width:0 }
   .lp-orbits { top:80%; right:44% }
   .lp-bottom { gap:15px; margin-top:32px; flex-wrap:wrap }
   .lp-bottom .sign-in { gap:4px }
-  .lp-panel { padding:22px 18px }
-  .lp-panel h2 { font-size:24px }
-  .lp-panel.setup h2 { max-width:80% }
+  .landing dialog { width:min(350px,100vw - 32px); border-radius:24px }
+  .lp-panel,.lp-panel.report,.lp-panel.setup { padding:20px; font-size:15px }
+  .landing .lp-panel h2,.landing .lp-panel.setup h2 { font-size:24px }
+  .lp-panel .lp-actions .primary { flex:1.4 }
+  .lp-panel .lp-actions button { font-size:14px }
+  .lp-panel form { min-height:370px }
+  .lp-panel label { margin-top:18px }
+  .lp-panel.menu .pill { min-height:47px }
   .lp-panel .lp-actions { gap:8px }
   .lp-panel .pill { font-size:15px }
 }

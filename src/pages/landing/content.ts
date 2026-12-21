@@ -134,14 +134,14 @@ export const content = {
       "done": "Понятно"
     },
     "form": {
-      "intro": "Пришлём на рабочую почту инструкцию для первого запуска.",
+      "intro": "Рассмотрим заявку и ответим на рабочую почту. Доступ выдаём по приглашению.",
       "email": "Рабочая почта",
       "submit": "Отправить заявку",
       "sending": "Отправляем заявку…",
       "error": "Укажите рабочую почту.",
       "edit": "Ввести адрес",
       "received": "Заявка принята",
-      "response": "Пришлём инструкцию на {email}.",
+      "response": "После рассмотрения заявки ответим на {email}.",
       "done": "Готово",
       "failed": "Заявка не отправлена",
       "retry": "Проверьте подключение и отправьте заявку ещё раз. Адрес остался в форме.",
@@ -283,14 +283,14 @@ export const content = {
       "done": "Got it"
     },
     "form": {
-      "intro": "We’ll email you instructions for running your first test.",
+      "intro": "Access is by invitation only. We’ll review your request and reply to your work email.",
       "email": "Work email",
       "submit": "Submit request",
       "sending": "Sending request…",
       "error": "Enter your work email.",
       "edit": "Enter email",
       "received": "Request received",
-      "response": "We’ll send setup instructions to {email}.",
+      "response": "We’ll review your request and reply to {email}.",
       "done": "Done",
       "failed": "Request not sent",
       "retry": "Check your connection, then try again. Your email is still in the form.",

@@ -57,7 +57,7 @@ if (splash) {
   const start = performance.now();
   const check = (): void => {
     const probe = document.querySelector<HTMLElement>(
-      ".ant-card, .ant-form-item, .ant-input, .ant-btn, .ant-typography",
+      ".lp-intro .primary, .login-panel, .ant-card, .ant-form-item, .ant-input, .ant-btn, .ant-typography",
     );
     let ready = false;
     if (probe) {

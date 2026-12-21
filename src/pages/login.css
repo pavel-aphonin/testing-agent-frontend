@@ -1,0 +1,50 @@
+.landing.login-page {
+  position:relative; isolation:isolate; min-height:100dvh;
+  display:grid; grid-template-rows:auto 1fr auto; justify-items:center;
+  background:linear-gradient(var(--paper),var(--tint));
+}
+.login-page.dark { background:#0d111b }
+.login-sky { position:absolute; inset:0; z-index:-1; overflow:hidden; pointer-events:none }
+.login-sky img { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:clamp(620px,76vw,1160px); opacity:.82 }
+.login-sky img:first-child { left:30%; top:54% }
+.login-sky img:nth-child(2) { left:70%; top:44% }
+.login-sky img:nth-child(3) { top:63% }
+.login-sky img:nth-child(n+4) { width:clamp(530px,60vw,850px); opacity:.29 }
+.login-sky img:last-child { width:clamp(670px,75vw,1060px); opacity:.18 }
+.login-page header { justify-content:space-between }
+.login-page .ta-login-toolbar { display:flex; align-items:center; gap:5px }
+.login-page .ta-login-toolbar .ta-shell-btn > span { font-size:19px !important }
+.login-page .ta-login-toolbar button { min-width:44px; min-height:44px !important; color:var(--ink); font-size:16px }
+.login-panel {
+  z-index:2; align-self:center; width:min(450px,100% - 32px); padding:32px 36px 20px;
+  border:1px solid color-mix(in srgb,var(--line),white 30%); border-radius:32px;
+  background:color-mix(in srgb,var(--paper) 91%,transparent);
+  -webkit-backdrop-filter:blur(28px); backdrop-filter:blur(28px);
+  box-shadow:0 22px 66px var(--shadow); text-align:center;
+}
+.dark .login-panel { border-color:#ffffff36 }
+.login-panel .ta-markov-logo { margin-inline:auto }
+.login-page .login-panel h1 { font-size:32px; margin:16px 0 26px }
+.login-panel .ta-login-form { text-align:left; font-family:inherit }
+.login-panel .ta-login-form .ant-form-item-label > label { color:var(--ink); font-size:15px !important; font-weight:590 !important }
+.login-panel .ta-login-form .ant-input-affix-wrapper {
+  transition:box-shadow .15s, border-color .15s; font-size:16px; padding:0 15px; min-height:52px; background:var(--tint); color:var(--ink); border-radius:14px; border-color:var(--line);
+}
+.login-panel .ta-login-form .ant-input-affix-wrapper:not(.ant-input-affix-wrapper-status-error):focus-within {
+  border-color:var(--blue) !important; box-shadow:0 0 0 3px var(--wash) !important
+}
+.login-panel .ant-input::placeholder,.login-panel .ant-input-password-icon { color:var(--sub) }
+.login-panel .ant-input-affix-wrapper input { background:transparent; color:var(--ink); outline:none }
+.login-panel .ta-login-form .ant-input-affix-wrapper-status-error { border-color:var(--red) }
+.login-panel .ant-form-item-explain-error { color:var(--red) }
+.login-panel .ta-login-form .primary { background:var(--brand); color:white; font-weight:600; width:100%; height:52px }
+.login-panel .ta-login-form .primary:hover { background:#ad2516; color:white }
+.login-access { border-top:1px solid var(--line); padding-top:20px; margin-top:24px; font-size:15px }
+.login-access a { color:var(--blue) }
+.login-page .lp-legal { position:relative; z-index:2; margin:12px auto; text-align:center }
+@media (max-width:520px) {
+  .login-page .login-panel { padding:24px 20px 12px; border-radius:26px }
+  .login-page .login-panel h1 { font-size:26px; margin:12px 0 20px }
+  .login-access { font-size:14px; margin-top:20px; padding-top:16px }
+  .login-page .login-back { font-size:15px }
+}
