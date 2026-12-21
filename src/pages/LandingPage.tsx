@@ -59,6 +59,8 @@ export function LandingPage() {
   useEffect(() => {
     if (!panel) return;
     const el = dialog.current!;
+    // Safari can pause the entrance animation at zero opacity in a background tab.
+    el.toggleAttribute("data-instant", document.hidden);
     if (!el.open) el.showModal();
     el.scrollTop = 0;
     (el.querySelector("input") ?? el.querySelector("button"))?.focus();

@@ -134,7 +134,7 @@
 .lp-bottom a:not(.lp-brand) { font-size:14px }
 
 .landing dialog { color:var(--ink); padding:0; width:min(486px,100vw - 32px); max-width:none; max-height:calc(100dvh - 32px); border:1px solid var(--line); border-radius:28px; background:var(--paper); box-shadow:0 18px 80px #07112b40; overscroll-behavior:contain }
-.landing dialog[open] { animation:lp-enter .16s ease-out }
+.landing dialog[open]:not([data-instant]) { animation:lp-enter .16s ease-out }
 .landing dialog::backdrop { background:#060e2366; backdrop-filter:blur(5px) }
 @keyframes lp-enter { from { transform:translateY(8px); opacity:0 } }
 .lp-panel { padding:24px 32px; font-size:16px; overflow-wrap:anywhere }
