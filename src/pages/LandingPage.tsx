@@ -41,8 +41,15 @@ export function LandingPage() {
 
   useEffect(() => {
     document.documentElement.lang = currentLang;
-    document.title = brand + " — " + t.platform;
-    return () => { document.title = branding.shortName; };
+    // BrandingSync and useBranding also set the tab title on a language change.
+    // Keep their "page — brand" convention after those effects finish.
+    const frame = requestAnimationFrame(() => {
+      document.title = t.platform + " — " + brand;
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.title = branding.shortName;
+    };
   }, [brand, branding.shortName, t.platform, currentLang]);
 
   useEffect(() => {

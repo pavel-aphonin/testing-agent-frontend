@@ -312,6 +312,7 @@
   #mac dt,#mac strong { font-size:16px }
   #mac dd { font-size:14px }
   .lp-download { margin-top:24px; gap:10px }
+  #mac dl { min-height:269px }
   .lp-mac-copy { min-height:184px }
   .lp-download .pill { width:100% }
   .lp-download small { order:1; font-size:13px }
