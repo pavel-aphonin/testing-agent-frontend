@@ -102,48 +102,95 @@ export function Login() {
   return (
     <main
       style={{
-        minHeight: "100vh",
+        minHeight: "100dvh",
+        width: "100%",
         position: "relative",
         display: "flex",
+        flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        padding: "56px 16px 24px",
+        padding: "64px 16px 32px",
         boxSizing: "border-box",
         background: "transparent",
       }}
     >
       <div
+        className="ta-login-toolbar"
         style={{
           position: "fixed",
-          top: 14,
+          top: 16,
           right: 16,
           zIndex: 10,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+          padding: "4px 6px",
+          borderRadius: 999,
+          background: token.colorBgContainer,
+          border: `1px solid ${token.colorBorderSecondary}`,
+          boxShadow: token.boxShadowTertiary,
         }}
       >
-        <Space size={8} align="center">
-          <LanguageSwitcher />
+        <Space size={2} align="center">
+          <LanguageSwitcher compact />
+          <span
+            aria-hidden="true"
+            style={{
+              width: 1,
+              height: 14,
+              background: token.colorBorderSecondary,
+              display: "inline-block",
+            }}
+          />
           <ThemeSwitcher />
         </Space>
       </div>
 
       <Card
+        styles={{
+          body: {
+            padding: "32px 28px 28px",
+          },
+        }}
         style={{
-          width: 416,
-          maxWidth: "calc(100vw - 32px)",
-          borderTop: `3px solid ${token.colorPrimary}`,
+          width: "100%",
+          maxWidth: 400,
+          position: "relative",
+          borderRadius: 16,
+          border: `1px solid ${token.colorBorderSecondary}`,
           overflow: "hidden",
           boxShadow: token.boxShadowSecondary,
         }}
       >
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 3,
+            background: token.colorPrimary,
+          }}
+        />
         <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
           <MarkovLogo
-            size={64}
+            size={56}
             durationSec={6}
             logoUrl={branding.logoUrl}
             logoBackUrl={branding.logoBackUrl}
           />
         </div>
-        <Typography.Title level={3} style={{ textAlign: "center", marginBottom: 4 }}>
+        <Typography.Title
+          level={3}
+          style={{
+            textAlign: "center",
+            marginTop: 0,
+            marginBottom: 6,
+            fontSize: 22,
+            lineHeight: 1.3,
+          }}
+        >
           {t("auth.loginHeading", {
             productName: displayProductName,
             defaultValue: isEn
@@ -155,6 +202,8 @@ export function Login() {
           style={{
             textAlign: "center",
             marginBottom: 24,
+            fontSize: 13.5,
+            lineHeight: 1.45,
             color: token.colorTextSecondary,
           }}
         >
@@ -166,19 +215,22 @@ export function Login() {
             type="error"
             title={error}
             showIcon
-            style={{ marginBottom: 16 }}
+            style={{ marginBottom: 18, borderRadius: 10 }}
           />
         )}
 
         <Form<LoginForm>
           name="login"
+          className="ta-login-form"
           layout="vertical"
           size="large"
+          requiredMark={false}
           onFinish={onFinish}
           autoComplete="on"
         >
           <Form.Item
             name="email"
+            style={{ marginBottom: 16 }}
             label={t("login.emailLabel", {
               defaultValue: isEn ? "Email" : "Электронная почта",
             })}
@@ -192,7 +244,7 @@ export function Login() {
               aria-label={t("auth.emailAria", {
                 defaultValue: isEn ? "Email address" : "Адрес электронной почты",
               })}
-              prefix={<MailOutlined />}
+              prefix={<MailOutlined style={{ color: token.colorTextTertiary }} />}
               placeholder={t("auth.emailPlaceholder")}
               autoComplete="username"
             />
@@ -200,6 +252,7 @@ export function Login() {
 
           <Form.Item
             name="password"
+            style={{ marginBottom: 22 }}
             label={t("login.passwordLabel", {
               defaultValue: isEn ? "Password" : "Пароль",
             })}
@@ -209,7 +262,7 @@ export function Login() {
               aria-label={t("auth.passwordAria", {
                 defaultValue: isEn ? "Password" : "Пароль",
               })}
-              prefix={<LockOutlined />}
+              prefix={<LockOutlined style={{ color: token.colorTextTertiary }} />}
               placeholder={t("auth.passwordPlaceholder")}
               autoComplete="current-password"
             />
@@ -221,6 +274,7 @@ export function Login() {
               htmlType="submit"
               block
               loading={submitting}
+              style={{ height: 42, fontWeight: 600 }}
             >
               {t("auth.loginButton")}
             </Button>

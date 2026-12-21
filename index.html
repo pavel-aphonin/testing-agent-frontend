@@ -114,35 +114,6 @@
       <div class="ring"></div>
     </div>
     <div id="root"></div>
-    <script>
-      (function () {
-        var splash = document.getElementById("ta-boot-splash");
-        var root = document.getElementById("root");
-        if (!splash || !root) return;
-        var dismissed = false;
-        function hideSplash() {
-          if (dismissed) return;
-          dismissed = true;
-          splash.classList.add("fade");
-          setTimeout(function () {
-            if (splash.parentNode) splash.parentNode.removeChild(splash);
-          }, 100);
-        }
-        if (root.childElementCount > 0) {
-          requestAnimationFrame(hideSplash);
-          return;
-        }
-        if (typeof MutationObserver !== "undefined") {
-          var obs = new MutationObserver(function () {
-            if (root.childElementCount > 0) {
-              obs.disconnect();
-              requestAnimationFrame(hideSplash);
-            }
-          });
-          obs.observe(root, { childList: true });
-        }
-      })();
-    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

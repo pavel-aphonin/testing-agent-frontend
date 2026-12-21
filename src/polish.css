@@ -245,6 +245,45 @@ button:focus-visible,
   animation: taRunGlow 1.6s ease-in-out infinite;
 }
 
+/* Balanced Login card & form vertical rhythm (Ant Design 6) */
+.ta-login-form.ant-form-vertical .ant-form-item-label {
+  padding: 0 0 6px !important;
+  line-height: 1.35 !important;
+}
+
+.ta-login-form.ant-form-vertical .ant-form-item-label > label {
+  height: auto !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+}
+
+.ta-login-form .ant-input-affix-wrapper .ant-input-prefix {
+  margin-inline-end: 8px !important;
+}
+
+/* Neutral focus border on Login inputs so red brand primary doesn't mimic an error state */
+.ta-login-form .ant-input-affix-wrapper:not(.ant-input-affix-wrapper-status-error):hover {
+  border-color: var(--ant-color-text-tertiary, rgba(160, 160, 170, 0.55)) !important;
+}
+
+.ta-login-form .ant-input-affix-wrapper-focused:not(.ant-input-affix-wrapper-status-error),
+.ta-login-form .ant-input-affix-wrapper:not(.ant-input-affix-wrapper-status-error):focus-within {
+  border-color: var(--ant-color-text-secondary, rgba(210, 210, 220, 0.75)) !important;
+  box-shadow: 0 0 0 2px rgba(160, 160, 175, 0.16) !important;
+}
+
+.ta-login-toolbar .ta-shell-btn {
+  border-radius: 999px !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  padding: 4px 10px !important;
+  min-height: 28px !important;
+}
+
+.ta-login-toolbar .ta-shell-btn:hover {
+  background: var(--ant-color-fill-tertiary, rgba(128, 128, 128, 0.14)) !important;
+}
+
 /* ReactFlow attribution clean-up */
 .react-flow__attribution {
   display: none !important;
