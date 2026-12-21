@@ -31,7 +31,7 @@ export function isMarkovPrimaryDomain(host = getHostname()): boolean {
  */
 export function resolveAppConsoleHref(path: "/login" | "/dashboard" = "/login"): string {
   const host = getHostname();
-  if (isMarkovPrimaryDomain(host)) {
+  if (import.meta.env.MODE === "landing" || isMarkovPrimaryDomain(host)) {
     return `https://app.markovagent.app${path}`;
   }
   return path;

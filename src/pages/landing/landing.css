@@ -447,3 +447,35 @@ html:has(main.landing.dark),body:has(main.landing.dark) { background:#0d111b }
 @media (forced-colors:active) {
   .landing h1 span { color:CanvasText }
 }
+
+/* Report switcher. The native picker keeps all ten options keyboard accessible. */
+#demo > h2 { margin-bottom:24px }
+.lp-selector { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:8px; max-width:364px; margin:auto }
+.lp-selector svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none }
+.lp-selector button,.lp-selector label { border:1px solid var(--line); background:var(--paper); color:var(--ink); border-radius:24px }
+.lp-selector label { position:relative; display:flex; align-items:center; justify-content:center; gap:8px; padding:0 6px; font-size:16px; font-weight:590; text-align:center; line-height:1.15 }
+.lp-selector select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:16px }
+.lp-selector label:has(:focus-visible) { outline:3px solid var(--blue); outline-offset:3px }
+#demo .lp-count { font-size:14px; margin:10px 0 28px; font-variant-numeric:tabular-nums }
+.lp-trace li time { flex:none }
+.lp-example strong { overflow-wrap:anywhere }
+@media (hover:hover) {
+  .lp-selector button:hover,.lp-selector label:hover { color:var(--blue); background:var(--wash) }
+}
+@media(max-width:739px) {
+  #demo > h2 { margin-bottom:18px }
+  #demo .lp-count { margin-bottom:20px }
+  .lp-selector label { font-size:clamp(13px,3.85vw,16px); gap:5px }
+}
+.landing .lp-intro { margin-top:clamp(35px,4.1vw,68px) }
+.landing .lp-intro h1 { margin:18px auto 22px }
+.lp-intro .lp-lead { max-width:710px; margin:auto; text-wrap:balance }
+.lp-intro .lp-actions { margin-top:32px }
+.lp-intro .lp-hint { margin:14px auto 0 }
+#showcase { position:relative; z-index:2; padding:36px var(--pad) 22px }
+@media(max-width:739px) {
+  .landing .lp-intro { margin-top:28px }
+  .landing .lp-intro h1 { margin:17px auto 21px }
+  .lp-intro .lp-actions { margin-top:27px }
+  #showcase { padding-block:26px 20px }
+}

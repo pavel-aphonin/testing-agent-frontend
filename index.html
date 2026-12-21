@@ -11,7 +11,7 @@
         try {
           // Apply the handoff before the splash and store initialization.
           if ((location.hostname === "app.markovagent.app" && ["/login", "/dashboard"].includes(location.pathname)) ||
-              (location.hostname === "markovagent.app" && location.pathname === "/")) {
+              (["markovagent.app", "ru.markovagent.app"].includes(location.hostname) && location.pathname === "/")) {
             var url = new URL(location.href);
             var lang = url.searchParams.get("lang");
             var preference = url.searchParams.get("theme");

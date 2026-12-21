@@ -6,6 +6,7 @@ import { Copyright } from "./landing/Copyright";
 import { resolveAppConsoleHref, withPreferences } from "@/utils/domainRouting";
 import { Access } from "./landing/Access";
 import { asset, type Asset } from "./landing/art";
+import { reportIds, sampleReports } from "./landing/reports";
 import { content } from "./landing/content";
 import { Stars } from "./landing/Stars";
 import { Transfer } from "./landing/Transfer";
@@ -31,6 +32,15 @@ interface LandingProps {
 export function LandingPage({ currentLang, toggleLanguage, branding }: LandingProps) {
   const en = currentLang === "en";
   const t = content[currentLang];
+  const reports = sampleReports(currentLang);
+  const [example, setExample] = useState(() => Math.max(0, reportIds.indexOf(location.hash.split("-")[1])));
+  const sample = reports[example];
+  function chooseExample(index: number, section: "demo" | "showcase") {
+    const next = (index + reports.length) % reports.length;
+    setExample(next);
+    const hash = "#" + section + "-" + reportIds[next];
+    history.replaceState(history.state, "", hash);
+  }
   const theme = useThemeStore(s => s.resolved);
   const setMode = useThemeStore(s => s.setMode);
   const dark = theme === "dark";
@@ -86,11 +96,22 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
     const initial = { capabilities: "how", architecture: "infra", deployment: "infra", macos: "mac" } as Record<string, string>;
     const hash = location.hash.slice(1);
     if (hash === "access") history.replaceState(history.state, "", location.pathname + location.search);
-    if (hash) document.getElementById(initial[hash] ?? hash)?.scrollIntoView();
+    const syncExample = () => {
+      const id = location.hash.slice(1);
+      if (/^(demo|showcase)-/.test(id)) {
+        const [section, key] = id.split("-");
+        setExample(Math.max(0, reportIds.indexOf(key)));
+        document.getElementById(section)?.scrollIntoView();
+      }
+    };
+    if (/^(demo|showcase)-/.test(hash)) syncExample();
+    else if (hash) document.getElementById(initial[hash] ?? hash)?.scrollIntoView();
+    window.addEventListener("hashchange", syncExample);
     const stop = () => cancelAnimationFrame(animation.current);
     window.addEventListener("wheel", stop);
     window.addEventListener("touchstart", stop);
     return () => {
+      window.removeEventListener("hashchange", syncExample);
       stop();
       window.removeEventListener("wheel", stop);
       window.removeEventListener("touchstart", stop);
@@ -108,12 +129,14 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
   function jump(event: MouseEvent<HTMLAnchorElement>) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const hash = event.currentTarget.hash;
+
     const target = document.getElementById(hash.slice(1));
     if (!target) return;
     event.preventDefault();
     close();
     cancelAnimationFrame(animation.current);
-    if (location.hash !== hash) history.pushState(history.state, "", hash);
+    const destination = hash === "#demo" ? hash + "-" + reportIds[example] : hash;
+    if (location.hash !== destination) history.pushState(history.state, "", destination);
     if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       target.scrollIntoView({ behavior: "instant" });
       target.focus({ preventScroll: true });
@@ -131,6 +154,23 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
     animation.current = requestAnimationFrame(frame);
   }
 
+  const picker = (section: "demo" | "showcase") => (
+      <div className="lp-selector" role="group" aria-label={en ? "Sample reports" : "Примеры отчётов"}>
+        <button aria-label={en ? "Previous example" : "Предыдущий пример"} onClick={() => chooseExample(example - 1, section)}>
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6" /></svg>
+        </button>
+        <label>
+          <span aria-hidden="true">{sample.category}</span>
+          <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6" /></svg>
+          <select aria-label={en ? "Industry" : "Сфера"} value={example} onChange={e => chooseExample(Number(e.target.value), section)}>
+            {reports.map((r, i) => <option key={i} value={i}>{r.category}</option>)}
+          </select>
+        </label>
+        <button aria-label={en ? "Next example" : "Следующий пример"} onClick={() => chooseExample(example + 1, section)}>
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6" /></svg>
+        </button>
+      </div>
+  );
   const nav = (menu = false) => anchors.map((id, i) => <a key={id} href={"#" + id} onClick={jump}>
     <span className="full-label">{t.nav[i]}</span><span className="compact-label">{t.compact[i]}</span>{menu && icon("MenuArrow")}
   </a>);
@@ -155,44 +195,41 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
       <div className="lp-intro">
         <p className="lp-kicker">{t.platform}</p>
         <h1>{t.headline[0]} <span>{t.headline[1]}</span></h1>
-        <p className="lp-lead">
-          <span className="desktop-copy">{t.lead[0]}<br />{t.lead[1]}</span>
-          <span className="tablet-copy">{t.lead[0]} {en
-            ? <>See how Markov spots<br /> a $5 fee on the confirmation screen.</>
-            : <>Посмотрите, как Марков<br /> находит лишние 50 ₽ на экране подтверждения.</>}</span>
-          <span className="phone-copy">{t.lead[0]} {en
-            ? <><br />See how Markov spots a $5 fee<br /> before you confirm.</>
-            : "Посмотрите, как Марков находит лишние 50 ₽ на экране подтверждения."}</span>
-        </p>
+        <p className="lp-lead">{t.lead}</p>
         <div className="lp-actions">
           <a className="pill primary" href="#demo" onClick={jump}>{t.demo}{icon("Arr")}</a>
           <button className="pill" onClick={access}>{t.request}</button>
         </div>
         <p className="lp-hint"><span>{t.hint}</span><span>{t.shortHint}</span></p>
       </div>
-      <Transfer theme={theme} en={en} />
+      <div id="showcase">{picker("showcase")}</div>
+      <Transfer theme={theme} en={en} id={reportIds[example]} title={sample.transfer}
+        expected={sample.steps[1].value} actual={sample.steps[2].value} />
     </section>
     <section className="lp-width lp-section" id="demo" tabIndex={-1}>
-      <p className="lp-kicker">{t.nav[0]}</p><h2>{t.report}</h2>
+      <p className="lp-kicker">{en ? "Sample reports" : "Примеры отчётов"}</p>
+      <h2 aria-live="polite" aria-atomic="true">{sample.report}</h2>
+      {picker("demo")}
+      <p className="lp-count">{en ? "Example" : "Пример"} {example + 1} {en ? "of" : "из"} {reports.length}</p>
       <article className="lp-report">
         <div className="lp-trace">
-          <h3>{t.transfer}</h3><p>{en ? "Build" : "Сборка"} 2.8.1　 /　 iOS Simulator</p>
-          <ol>{t.trace.map((step, i) => <li key={i}>
+          <h3>{sample.transfer}</h3><p>{en ? "Build" : "Сборка"} 2.8.1　 /　 {sample.device}</p>
+          <ol>{sample.trace.map((step, i) => <li key={i}>
             <span className="lp-status" aria-hidden="true">{icon(i === 3 ? "Point7" : "Point6", 31)}{icon(i === 3 ? "Cross1" : "Ok3", 18)}</span>
             {step}<time>{["00:02", "00:05", "00:08", "00:11"][i]}</time>
           </li>)}</ol>
         </div>
         <div className="lp-finding">
           <span className="lp-badge">{en ? "Step 4　·　Mismatch" : "Шаг 4　·　Расхождение"}</span>
-          <h3>{t.finding}</h3>
-          <dl>{t.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          <h3>{sample.finding}</h3>
+          <dl>{sample.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           <button className="pill secondary" onClick={() => setPanel("report")}>{t.details}{icon("Arr1")}</button>
         </div>
       </article>
     </section>
     <section className="lp-width lp-section" id="how" tabIndex={-1}>
       <p className="lp-kicker">{t.how}</p><h2>{t.process}</h2>
-      <ol className="lp-steps">{t.steps.map((step, i) => <li key={i}>
+      <ol className="lp-steps">{sample.steps.map((step, i) => <li key={i}>
         <div className="lp-example"><div>
           <span>{icon(stepIcons[i], 29)}</span>
           <div>{step.label}<strong>{step.value}</strong></div>
@@ -251,10 +288,10 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
         </>}
         {panel === "report" && <>
           <span className="lp-badge">{en ? "Example　/　Step 4" : "Пример　/　Шаг 4"}</span>
-          <h2 id="lp-title">{t.instructions.title}</h2><p>{t.instructions.intro}</p>
-          <ol>{t.instructions.steps.map((step, i) => <li key={i}><b>{i+1}</b>{step}</li>)}</ol>
-          <strong>{t.instructions.result}</strong>
-          <div className="lp-actions"><button className="pill" onClick={close}>{t.instructions.back}</button>
+          <h2 id="lp-title">{sample.instructions.title}</h2><p>{sample.instructions.intro}</p>
+          <ol>{sample.instructions.steps.map((step, i) => <li key={i}><b>{i+1}</b>{step}</li>)}</ol>
+          <strong>{sample.instructions.result}</strong>
+          <div className="lp-actions"><button className="pill" onClick={close}>{sample.instructions.back}</button>
           <button className="pill primary" onClick={access}>{t.request}</button></div>
         </>}
         {panel === "access" && <Access theme={theme} copy={t} en={en} close={close} />}

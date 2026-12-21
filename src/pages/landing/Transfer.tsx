@@ -1,9 +1,13 @@
+import { screenFor } from "./Screens";
 import { Orbit } from "./Orbit";
 import { asset, type Palette } from "./art";
 import "./transfer.css";
 
 // The phone and both annotations share one proportional illustration canvas.
-export function Transfer({ theme, en }: { theme: Palette; en: boolean }) {
+export function Transfer({ theme, en, id, title, expected, actual }: {
+  theme: Palette; en: boolean; id: string; title: string; expected: string; actual: string;
+}) {
+  const screen = screenFor(id, en);
   return (
     <div className="transfer" aria-hidden="true">
       <div className="light1">
@@ -56,6 +60,14 @@ export function Transfer({ theme, en }: { theme: Palette; en: boolean }) {
               <img alt="" src={asset(theme, "Back")} />
             </picture>
           </div>
+          {screen ? <>
+            <p className="label21">{screen.title}</p>
+            {screen.art}
+            <div className="screen-details"><strong>{screen.item}</strong><span>{screen.option}</span></div>
+            <div className="fee32"><p className="label33">{screen.field}</p><p className="label34">{actual}</p></div>
+            <p className="label35">{screen.note}</p>
+            <div className="confirmation37"><p className="label38">{screen.action}</p></div>
+          </> : <>
           <p className="label21">
             {en ? "Transfer" : "Перевод"}
           </p>
@@ -111,6 +123,7 @@ export function Transfer({ theme, en }: { theme: Palette; en: boolean }) {
               {en ? "Confirm" : "Подтвердить"}
             </p>
           </div>
+          </>}
           <div className="home39" />
         </div>
       </div>
@@ -129,7 +142,7 @@ export function Transfer({ theme, en }: { theme: Palette; en: boolean }) {
           </p>
         </div>
         <p className="label46">
-          {en ? "Transfer between accounts" : "Перевод между счетами"}
+          {title}
         </p>
         <div className="point47">
           <picture>
@@ -206,20 +219,20 @@ export function Transfer({ theme, en }: { theme: Palette; en: boolean }) {
           {en ? "Mismatch" : "Расхождение"}
         </p>
         <p className="label63">
-          {en ? "Transfer fee" : "Комиссия за перевод"}
+          {screen?.issue ?? (en ? "Transfer fee" : "Комиссия за перевод")}
         </p>
         <div className="divider64" />
         <p className="label65">
           {en ? "Expected" : "По условиям"}
         </p>
         <p className="label66">
-          {en ? "$0" : "0 ₽"}
+          {expected}
         </p>
         <p className="label67">
           {en ? "Actual" : "На экране"}
         </p>
         <p className="label68">
-          {en ? "$5" : "50 ₽"}
+          {actual}
         </p>
       </div>
     </div>

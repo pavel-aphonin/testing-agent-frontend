@@ -150,3 +150,16 @@
 }
 .transfer .fee32 p { color:inherit }
 .transfer .label38 { inset:0; display:grid; place-items:center }
+.transfer .sample-art { position:absolute; left:5%; width:90%; top:16.5%; border-radius:6% / 14% }
+.transfer .screen-details { inset:38.5% 5% 42%; border-radius:6% / 15%; background:var(--paper); display:flex; flex-direction:column; justify-content:center; gap:.2em; font-size:1.28cqw; text-align:left; padding-inline:5% }
+.transfer .screen-details span { font-size:.88em; color:var(--sub) }
+.transfer :is(.label34,.label66,.label68) { width:auto; text-align:right }
+.transfer .label46 { font-size:1.41cqw }
+.transfer .label63 { font-size:1.49cqw }
+.transfer :is(.label66,.label68) { font-size:1.53cqw }
+@media (max-width:739px) {
+  .transfer .screen-details { font-size:2.74cqw }
+  .transfer .label46 { font-size:2.63cqw }
+  .transfer .label63 { font-size:2.85cqw }
+  .transfer :is(.label66,.label68) { font-size:2.9cqw }
+}

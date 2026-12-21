@@ -2,13 +2,13 @@ export const content = {
   "ru": {
     "name": "Марков",
     "nav": [
-      "Пример отчёта",
+      "Примеры отчётов",
       "Как работает",
       "Развёртывание",
       "Для Mac"
     ],
     "compact": [
-      "Отчёт",
+      "Примеры",
       "Как работает",
       "Данные",
       "Для Mac"
@@ -19,14 +19,11 @@ export const content = {
       "Найдите ошибку",
       "раньше клиента."
     ],
-    "lead": [
-      "Перевод должен быть бесплатным.",
-      "Посмотрите, как Марков находит лишние 50 ₽ до подтверждения."
-    ],
-    "demo": "Пример отчёта",
+    "lead": "Марков проходит сценарий в приложении и показывает, где результат расходится с требованиями.",
+    "demo": "Смотреть отчёт",
     "request": "Запросить доступ",
-    "hint": "Пример откроется без регистрации.",
-    "shortHint": "Пример без регистрации",
+    "hint": "10 примеров из разных сфер без регистрации.",
+    "shortHint": "10 примеров без регистрации",
     "report": "Откуда взялись 50 ₽?",
     "transfer": "Перевод между счетами",
     "trace": [
@@ -151,13 +148,13 @@ export const content = {
   "en": {
     "name": "Markov",
     "nav": [
-      "Sample report",
+      "Sample reports",
       "How it works",
       "Deployment",
       "For Mac"
     ],
     "compact": [
-      "Report",
+      "Examples",
       "How it works",
       "Data",
       "Mac"
@@ -168,14 +165,11 @@ export const content = {
       "Catch bugs",
       "before users do."
     ],
-    "lead": [
-      "The transfer should be free.",
-      "See how Markov spots a $5 fee before you confirm."
-    ],
-    "demo": "View sample report",
+    "lead": "Markov follows a user journey in your app and shows where the result differs from your requirements.",
+    "demo": "View report",
     "request": "Request access",
-    "hint": "No sign-up needed to view the report.",
-    "shortHint": "No sign-up required",
+    "hint": "10 industries. No sign-up required.",
+    "shortHint": "10 examples. No sign-up.",
     "report": "Why the $5 fee?",
     "transfer": "Transfer between accounts",
     "trace": [
