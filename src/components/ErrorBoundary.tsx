@@ -5,7 +5,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { useInRouterContext, useLocation } from "react-router-dom";
 
-import { isStaleChunkError, tryReloadOnceOnStaleChunk } from "@/App";
+import { isStaleChunkError, tryReloadOnceOnStaleChunk } from "@/utils/chunks";
 import { captureException } from "@/observability/sentry";
 
 interface InnerProps {

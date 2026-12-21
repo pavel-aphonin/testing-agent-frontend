@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { useSwitchLanguage } from "@/components/LanguageSwitcher";
-import { MarkovLogo } from "@/components/MarkovLogo";
-import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
+import { BrandMark } from "@/components/BrandMark";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
 import { Copyright } from "./landing/Copyright";
@@ -19,15 +17,25 @@ const anchors = ["demo", "how", "infra", "mac"] as const;
 const stepIcons = ["Box", "Network", "Doc"] as const;
 const download = "/downloads/MarkovAgent-macos-arm64.zip";
 
-export function LandingPage() {
-  const { isEn: en, currentLang, toggleLanguage } = useSwitchLanguage();
+interface LandingProps {
+  currentLang: "en" | "ru";
+  toggleLanguage: () => void;
+  branding: {
+    productName: string;
+    shortName: string;
+    logoUrl: string | null;
+    logoBackUrl: string | null;
+  };
+}
+
+export function LandingPage({ currentLang, toggleLanguage, branding }: LandingProps) {
+  const en = currentLang === "en";
   const t = content[currentLang];
   const theme = useThemeStore(s => s.resolved);
   const setMode = useThemeStore(s => s.setMode);
   const dark = theme === "dark";
   const authed = useAuthStore(s => !!s.token);
-  const branding = useBranding();
-  const brand = branding.productName && ![DEFAULT_BRANDING.productName, "Марков", "Markov"].includes(branding.productName)
+  const brand = branding.productName && !["Марков", "Markov"].includes(branding.productName)
     ? branding.productName : t.name;
   const mode = useThemeStore(s => s.mode);
   const login = withPreferences(resolveAppConsoleHref(authed ? "/dashboard" : "/login"), currentLang, mode);
@@ -39,7 +47,10 @@ export function LandingPage() {
   const close = () => { if (!busy()) dialog.current?.close(); };
   const access = () => setPanel("access");
   const icon = (name: Asset, width = 19) => <img alt="" width={width} height={width} src={asset(theme, name)} />;
-  const logo = (size: number) => <MarkovLogo size={size} logoUrl={branding.logoUrl} logoBackUrl={branding.logoBackUrl} />;
+  const logo = (size: number) => (
+    <BrandMark isEn={en} logoAlt={brand} brandMarkLabel={brand} size={size}
+      logoUrl={branding.logoUrl} logoBackUrl={branding.logoBackUrl} />
+  );
   const switchLabel = dark ? (en ? "Light theme" : "Светлая тема") : (en ? "Dark theme" : "Тёмная тема");
   const loginLabel = authed ? (en ? "Open app" : "Открыть") : t.login;
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { resolveApiBaseUrl } from "@/api/client";
+import { resolveApiBaseUrl } from "@/api/base";
 import { asset, type Palette } from "./art";
 import type { Copy } from "./content";
 

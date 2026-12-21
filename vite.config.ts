@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,9 +26,35 @@ const buildDate = [
   String(now.getDate()).padStart(2, "0"),
 ].join(".");
 
+// Keep the original public URLs working for tabs from older deployments.
+// New pages get self-contained SVGs and immutable, content-addressed PNGs.
+const artDir = path.resolve(__dirname, "public/landing");
+const art: Record<string, string> = {};
+const orbits = new Map<string, Buffer>();
+for (const name of fs.readdirSync(artDir)) {
+  if (!/\.(svg|png)$/.test(name)) continue;
+  const bytes = fs.readFileSync(path.join(artDir, name));
+  if (name.endsWith(".svg")) {
+    art[name] = "data:image/svg+xml;base64," + bytes.toString("base64");
+  } else {
+    const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+    const fileName = "assets/orbit-" + hash + ".png";
+    orbits.set(fileName, bytes);
+    art[name] = "/" + fileName;
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: "landing-art",
+    generateBundle() {
+      for (const [fileName, source] of orbits) {
+        this.emitFile({ type: "asset", fileName, source });
+      }
+    },
+  }],
   define: {
+    __LANDING_ART__: JSON.stringify(art),
     __MAC_DOWNLOAD__: JSON.stringify({ sizeMB, version: macVersion() }),
     __APP_VERSION__: JSON.stringify(pkg.version ?? "0.14.0"),
     __APP_BUILD__: JSON.stringify(buildDate),
@@ -44,6 +71,7 @@ export default defineConfig({
           const norm = id.replace(/\\/g, "/");
           if (!norm.includes("/node_modules/")) return undefined;
 
+          if (norm.endsWith(".css")) return undefined;
           if (norm.includes("/node_modules/@sentry/")) {
             return "vendor-sentry";
           }
@@ -101,7 +129,6 @@ export default defineConfig({
           if (
             norm.includes("/node_modules/react/") ||
             norm.includes("/node_modules/react-dom/") ||
-            norm.includes("/node_modules/react-router") ||
             norm.includes("/node_modules/scheduler/")
           ) {
             return "vendor-react";

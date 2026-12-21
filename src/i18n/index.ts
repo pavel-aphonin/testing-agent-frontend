@@ -1,3 +1,4 @@
+import { rememberLanguage, resolveInitialLang } from "./preference";
 import i18n from "i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
@@ -62,21 +63,6 @@ const en = deepMerge(
   v016RunnersTranslations.en as DictObj,
 );
 
-function resolveInitialLang(): "en" | "ru" {
-  try {
-    const saved = localStorage.getItem("ta-language");
-    if (localStorage.getItem("ta-language-explicit") && (saved === "en" || saved === "ru")) {
-      return saved;
-    }
-    if (!localStorage.getItem("ta-language-explicit")) {
-      localStorage.setItem("ta-language", "ru");
-    }
-  } catch {
-    /* ignore storage errors */
-  }
-  return "ru";
-}
-
 const initialLang = resolveInitialLang();
 
 i18n
@@ -104,14 +90,7 @@ if (typeof document !== "undefined") {
     const clean = (lng || i18n.resolvedLanguage || i18n.language || "ru").split("-")[0];
     const norm = clean === "en" ? "en" : "ru";
     document.documentElement.lang = norm;
-    try {
-      if (lng) {
-        localStorage.setItem("ta-language", norm);
-        localStorage.setItem("ta-language-explicit", "1");
-      }
-    } catch {
-      /* ignore storage errors */
-    }
+    if (lng) rememberLanguage(norm);
   };
   syncHtmlLang();
   i18n.on("languageChanged", syncHtmlLang);

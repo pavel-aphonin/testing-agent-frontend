@@ -9,7 +9,7 @@ import { useAuthStore } from "@/store/auth";
 import type { BrandingRead, ThemeModeTokens, ThemeTokens } from "@/types";
 
 /** Original Markov brand mark red — preserved exclusively for logos and brand marks. */
-export const BRAND_MARK_RED = "#EE3424";
+export { BRAND_MARK_RED } from "@/components/BrandMark";
 
 /** WCAG 2.2 AA compliant interactive primary red (>= 5.1:1 contrast on #FFFFFF). */
 export const DEFAULT_PRIMARY = "#D42416";

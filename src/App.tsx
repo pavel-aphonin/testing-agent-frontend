@@ -19,34 +19,7 @@ import { useResolvedTheme } from "@/hooks/useResolvedTheme";
 import { Login } from "@/pages/Login";
 import { useAuthStore } from "@/store/auth";
 import { isAppSubdomainHost } from "@/utils/domainRouting";
-
-export function isStaleChunkError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  return (
-    msg.includes("Failed to fetch dynamically imported module") ||
-    msg.includes("Importing a module script failed") ||
-    msg.includes("error loading dynamically imported module") ||
-    msg.includes("Unable to preload CSS") ||
-    msg.includes("ChunkLoadError")
-  );
-}
-
-export function tryReloadOnceOnStaleChunk(err: unknown): boolean {
-  if (typeof window === "undefined" || !isStaleChunkError(err)) return false;
-  try {
-    const key = "ta-chunk-reload-ts";
-    const last = Number(sessionStorage.getItem(key) || "0");
-    const now = Date.now();
-    if (now - last > 10_000) {
-      sessionStorage.setItem(key, String(now));
-      window.location.reload();
-      return true;
-    }
-  } catch {
-    /* ignore storage errors */
-  }
-  return false;
-}
+import { tryReloadOnceOnStaleChunk } from "@/utils/chunks";
 
 function lazyNamed<M extends Record<string, unknown>, K extends keyof M>(
   loader: () => Promise<M>,
@@ -97,7 +70,7 @@ const AppsStore = lazyNamed(() => import("@/pages/AppsStore"), "AppsStore");
 const AppDetail = lazyNamed(() => import("@/pages/AppDetail"), "AppDetail");
 const AdminApps = lazyNamed(() => import("@/pages/AdminApps"), "AdminApps");
 const RunnersPage = lazyNamed(() => import("@/pages/RunnersPage"), "RunnersPage");
-const LandingPage = lazyNamed(() => import("@/pages/LandingPage"), "LandingPage");
+const LandingPage = lazyNamed(() => import("@/pages/ConsoleLanding"), "ConsoleLanding");
 
 type UserThemeOverridesValue = ReturnType<typeof useUserThemeOverrides>;
 

@@ -4,6 +4,7 @@ import { Tooltip, theme as antdTheme } from "antd";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
+import { rememberLanguage } from "@/i18n/preference";
 import { updateMySettings } from "@/api/settings";
 import { useAuthStore } from "@/store/auth";
 
@@ -43,12 +44,7 @@ export function useSwitchLanguage() {
 
   const setLanguage = useCallback(
     async (next: "ru" | "en") => {
-      try {
-        localStorage.setItem("ta-language", next);
-        localStorage.setItem("ta-language-explicit", "1");
-      } catch {
-        /* ignore storage quota errors */
-      }
+      rememberLanguage(next);
       if (typeof document !== "undefined") {
         document.documentElement.lang = next;
       }

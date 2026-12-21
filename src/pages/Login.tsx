@@ -12,6 +12,7 @@ import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
 import { useAuthStore } from "@/store/auth";
 import { resolveLandingHref, withPreferences } from "@/utils/domainRouting";
 import { useThemeStore } from "@/store/theme";
+import { Orbit } from "./landing/Orbit";
 import { Stars } from "./landing/Stars";
 import { asset } from "./landing/art";
 import { content } from "./landing/content";
@@ -116,8 +117,10 @@ export function Login() {
   return (
     <main ref={page} className={"landing login-page " + palette} lang={currentLang}>
       <div className="login-sky" aria-hidden="true">
-        {(["Light", "Light1", "Light2", "Point", "Point1"] as const).map(key =>
+        {(["Light", "Light1", "Light2"] as const).map(key =>
           <img key={key} src={asset(palette, key)} alt="" />)}
+        <Orbit theme={palette} />
+        <Orbit theme={palette} outer />
       </div>
       {palette === "dark" && <Stars />}
       <header className="lp-width">

@@ -3,6 +3,9 @@ import axios from "axios";
 import { decodeJwtExp, refreshAccessToken } from "@/api/auth";
 import i18n from "@/i18n";
 import { useAuthStore } from "@/store/auth";
+import { resolveApiBaseUrl } from "./base";
+
+export { resolveApiBaseUrl };
 
 export function toWsBaseUrl(): string {
   const http = resolveApiBaseUrl();
@@ -11,30 +14,6 @@ export function toWsBaseUrl(): string {
   const proto = typeof window !== "undefined" && window.location.protocol === "https:" ? "wss:" : "ws:";
   const host = typeof window !== "undefined" ? window.location.host : "127.0.0.1:8000";
   return `${proto}//${host}${http}`;
-}
-
-export function resolveApiBaseUrl(): string {
-  const configured = (import.meta.env.VITE_API_BASE_URL || "").trim();
-  if (!configured) {
-    return typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8000";
-  }
-  if (typeof window !== "undefined") {
-    try {
-      const parsed = new URL(configured);
-      const browserHost = window.location.hostname;
-      if (
-        (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") &&
-        browserHost &&
-        parsed.hostname !== browserHost
-      ) {
-        parsed.hostname = browserHost;
-        return parsed.toString().replace(/\/$/, "");
-      }
-    } catch {
-      return configured;
-    }
-  }
-  return configured;
 }
 
 export const apiClient = axios.create({

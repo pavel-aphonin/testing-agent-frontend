@@ -140,4 +140,10 @@ const art = {
 
 export type Asset = keyof typeof art.light;
 export type Palette = keyof typeof art;
-export const asset = (palette: Palette, key: Asset) => "/landing/" + art[palette][key];
+const urls = __LANDING_ART__;
+
+export function asset(palette: Palette, key: Asset) {
+  const file = art[palette][key];
+  if (import.meta.env.DEV && file.endsWith(".png")) return "/landing/" + file;
+  return urls[file] ?? "/landing/" + file;
+}

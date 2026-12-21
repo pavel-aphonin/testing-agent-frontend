@@ -1,3 +1,4 @@
+import { Orbit } from "./Orbit";
 import { asset, type Palette } from "./art";
 import "./transfer.css";
 
@@ -29,18 +30,8 @@ export function Transfer({ theme, en }: { theme: Palette; en: boolean }) {
           </picture>
         </div>
       </div>
-      <div className="point7">
-        <picture>
-          <source media="(max-width: 739px)" srcSet={asset(theme, "SmallPoint")} />
-          <img alt="" src={asset(theme, "Point")} />
-        </picture>
-      </div>
-      <div className="point8">
-        <picture>
-          <source media="(max-width: 739px)" srcSet={asset(theme, "SmallPoint1")} />
-          <img alt="" src={asset(theme, "Point1")} />
-        </picture>
-      </div>
+      <div className="point7"><Orbit theme={theme} responsive /></div>
+      <div className="point8"><Orbit theme={theme} outer responsive /></div>
       <div className="ios9">
         <div className="ios10">
           <div className="point11">
