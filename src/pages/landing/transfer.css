@@ -1,0 +1,152 @@
+/* Artboard coordinates in proportion to the illustration width. */
+.transfer { container-type:inline-size; position:relative; aspect-ratio:1440/705; pointer-events:none; white-space:nowrap; }
+.transfer :is(div,p) { position:absolute; margin:0; }
+.transfer picture, .transfer img { display:block; width:100%; height:100%; }
+.transfer .light1 { height: 36.59722cqw; left: 8.68056cqw; top: 9.30556cqw; width: 43.75cqw; }
+.transfer .label2 { inset: -50.21% -42%; }
+.transfer .light3 { height: 36.45833cqw; left: 52.98611cqw; top: 3.40278cqw; width: 38.19444cqw; }
+.transfer .label4 { inset: -44% -42%; }
+.transfer .light5 { height: 36.31944cqw; left: 31.73611cqw; top: 12.36111cqw; width: 43.05556cqw; }
+.transfer .label6 { inset: -49.79% -42%; }
+.transfer .point7 { left: 24.65278cqw; opacity: 0.29; height: 50.69444cqw; width: 50.69444cqw; top: -8.05556cqw; }
+.transfer .point8 { left: 19.09722cqw; opacity: 0.18; height: 61.80556cqw; width: 61.80556cqw; top: -13.61111cqw; }
+.transfer .ios9 { background: #161926; border-color: #70788c; border-width: 0.16076cqw; border-style: solid; box-shadow: 0cqw 1.92924cqw 1.76847cqw #0d153d40; height: 44.69368cqw; left: 38.26389cqw; border-radius: 3.77806cqw; top: 1.52778cqw; width: 23.47222cqw; }
+.transfer .ios10 { background: var(--tint); height: 43.4075cqw; left: 0.48264cqw; overflow: hidden; border-radius: 3.21535cqw; top: 0.48264cqw; width: 22.18604cqw; }
+.transfer .point11 { left: 9.32431cqw; height: 1.28618cqw; width: 1.28618cqw; top: 0.96458cqw; }
+.transfer .island12 { background: #05060a; height: 1.84882cqw; left: 7.79722cqw; border-radius: 0.96458cqw; top: 0.72361cqw; width: 6.59153cqw; }
+.transfer .label13 { font-weight: 700; line-height: 1.20576cqw; left: 2.00972cqw; font-size: 0.96458cqw; color: var(--ink); top: 1.04514cqw; }
+.transfer .signal14 { background: var(--ink); left: 16.15694cqw; border-radius: 0.08042cqw; height: 0.24118cqw; width: 0.24118cqw; top: 1.76875cqw; }
+.transfer .signal15 { background: var(--ink); height: 0.40194cqw; left: 16.47847cqw; border-radius: 0.08042cqw; top: 1.60764cqw; width: 0.24118cqw; }
+.transfer .signal16 { background: var(--ink); height: 0.56271cqw; left: 16.8cqw; border-radius: 0.08042cqw; top: 1.44722cqw; width: 0.24118cqw; }
+.transfer .signal17 { background: var(--ink); height: 0.72347cqw; left: 17.12153cqw; border-radius: 0.08042cqw; top: 1.28611cqw; width: 0.24118cqw; }
+.transfer .battery18 { border-width: 0.08042cqw; border-color: var(--ink); border-style: solid; height: 0.72347cqw; left: 17.92569cqw; border-radius: 0.24118cqw; top: 1.28611cqw; width: 1.52729cqw; }
+.transfer .batterylevel19 { background: var(--ink); height: 0.40194cqw; left: 18.08681cqw; border-radius: 0.08042cqw; top: 1.44722cqw; width: 1.12535cqw; }
+.transfer .iconback20 { left: 1.28611cqw; height: 1.60771cqw; width: 1.60771cqw; top: 4.26042cqw; }
+.transfer .label21 { transform: translateX(-50%); font-weight: 580; line-height: 1.76847cqw; left: 11.09306cqw; font-size: 1.36653cqw; color: var(--ink); text-align: center; top: 4.17986cqw; letter-spacing: -.007em; width: 22.18604cqw; }
+.transfer .label22 { transform: translateX(-50%); font-weight: 700; line-height: 3.45653cqw; left: 11.09306cqw; font-size: 2.81347cqw; color: var(--ink); text-align: center; top: 8.19931cqw; letter-spacing: -0.021em; width: 22.18604cqw; }
+.transfer .label23 { transform: translateX(-50%); font-weight: 400; line-height: 1.52729cqw; left: 11.09306cqw; font-size: 1.12535cqw; color: var(--sub); text-align: center; top: 12.13819cqw; width: 22.18604cqw; }
+.transfer .accounts24 { background: var(--paper); height: 9.48535cqw; left: 1.04514cqw; border-radius: 1.36653cqw; top: 15.51389cqw; width: 20.09611cqw; }
+.transfer .card25 { height: 2.09cqw; left: 1.04514cqw; top: 1.44722cqw; width: 3.135cqw; }
+.transfer .label26 { font-weight: 500; line-height: 1.20576cqw; left: 5.14444cqw; font-size: 0.96458cqw; color: var(--sub); top: 1.04514cqw; }
+.transfer .label27 { font-weight: 580; line-height: 1.52729cqw; left: 5.14444cqw; font-size: 1.20576cqw; color: var(--ink); top: 2.33125cqw; }
+.transfer .divider28 { background: var(--line); height: 0.08042cqw; left: 5.14444cqw; top: 4.6625cqw; width: 13.98687cqw; }
+.transfer .card29 { height: 2.09cqw; left: 1.04514cqw; top: 5.94861cqw; width: 3.135cqw; }
+.transfer .label30 { font-weight: 500; line-height: 1.20576cqw; left: 5.14444cqw; font-size: 0.96458cqw; color: var(--sub); top: 5.54653cqw; }
+.transfer .label31 { font-weight: 580; line-height: 1.52729cqw; left: 5.14444cqw; font-size: 1.20576cqw; color: var(--ink); top: 6.83264cqw; }
+.transfer .fee32 { background: var(--rose); border-width: 0.11257cqw; border-color: var(--red); border-style: solid; height: 4.26035cqw; left: 1.04514cqw; border-radius: 1.045cqw; color: var(--red); top: 26.04444cqw; width: 20.09611cqw; }
+.transfer .label33 { font-weight: 580; line-height: 1.44694cqw; left: 0.93264cqw; font-size: 1.12535cqw; top: 1.25417cqw; }
+.transfer .label34 { transform: translateX(-100%); font-weight: 700; line-height: 1.68806cqw; left: 18.85833cqw; font-size: 1.28618cqw; text-align: right; top: 1.17361cqw; width: 7.41854cqw; }
+.transfer .label35 { font-weight: 500; line-height: 1.52729cqw; left: 2.09028cqw; font-size: 1.20576cqw; color: var(--ink); top: 31.9125cqw; }
+.transfer .label36 { transform: translateX(-100%); font-weight: 700; line-height: 1.68806cqw; left: 19.93542cqw; font-size: 1.28618cqw; color: var(--ink); text-align: right; top: 31.9125cqw; width: 7.82174cqw; }
+.transfer .confirmation37 { background: var(--blue); height: 3.93882cqw; left: 1.12569cqw; border-radius: 1.20576cqw; top: 36.09236cqw; width: 19.93535cqw; }
+.transfer .label38 { font-weight: 580; line-height: 1.60771cqw; left: 5.62708cqw; font-size: 1.28618cqw; color: var(--white); top: 1.16528cqw; }
+.transfer .home39 { background: var(--ink); height: 0.32153cqw; left: 7.47569cqw; border-radius: 0.16076cqw; top: 42.28194cqw; width: 7.23458cqw; }
+.transfer .run40 { backdrop-filter: blur(16px); background: #ffffffde; border-width: 1px; border-color: #fffffff0; border-style: solid; box-shadow: 0cqw 1.18056cqw 1.59722cqw #0d153d29; height: 12.67549cqw; left: 13.54167cqw; border-radius: 1.97771cqw; top: 7.70833cqw; width: 26.25cqw; }
+.transfer .brand41 { background: #ee3424; left: 1.63889cqw; border-radius: 0.65174cqw; height: 2.60701cqw; width: 2.60701cqw; top: 1.54861cqw; }
+.transfer .label42 { font-weight: 860; line-height: 1.97771cqw; left: 0.58403cqw; font-size: 1.51208cqw; color: var(--white); top: 0.31458cqw; }
+.transfer .label43 { font-weight: 700; line-height: 2.06764cqw; left: 5.23472cqw; font-size: 1.61813cqw; color: var(--ink); top: 1.81806cqw; letter-spacing: -.007em; }
+.transfer .example44 { background: var(--tint); display: grid; place-items: center; height: 2.42722cqw; left: 17.01111cqw; border-radius: 1.25854cqw; top: 1.54861cqw; width: 6.83222cqw; }
+.transfer .label45 { font-weight: 580; line-height: 1.52826cqw; position: relative; font-size: 1.16868cqw; color: var(--sub); }
+.transfer .label46 { font-weight: 580; line-height: 1.97771cqw; left: 1.63889cqw; font-size: 1.52826cqw; color: var(--ink); top: 5.77361cqw; letter-spacing: -.007em; }
+.transfer .point47 { left: 1.63889cqw; height: 2.1575cqw; width: 2.1575cqw; top: 8.74028cqw; }
+.transfer .iconok48 { left: 1.99792cqw; height: 1.43833cqw; width: 1.43833cqw; top: 9.1cqw; }
+.transfer .divider49 { background: var(--line); height: 0.17979cqw; left: 4.24583cqw; top: 9.72917cqw; width: 2.78681cqw; }
+.transfer .point50 { left: 7.48194cqw; height: 2.1575cqw; width: 2.1575cqw; top: 8.74028cqw; }
+.transfer .iconok51 { left: 7.84167cqw; height: 1.43833cqw; width: 1.43833cqw; top: 9.1cqw; }
+.transfer .divider52 { background: var(--line); height: 0.17979cqw; left: 10.08889cqw; top: 9.72917cqw; width: 2.78681cqw; }
+.transfer .point53 { left: 13.325cqw; height: 2.1575cqw; width: 2.1575cqw; top: 8.74028cqw; }
+.transfer .iconok54 { left: 13.68472cqw; height: 1.43833cqw; width: 1.43833cqw; top: 9.1cqw; }
+.transfer .divider55 { background: var(--line); height: 0.17979cqw; left: 15.93194cqw; top: 9.72917cqw; width: 2.78681cqw; }
+.transfer .point56 { left: 19.16875cqw; height: 2.1575cqw; width: 2.1575cqw; top: 8.74028cqw; }
+.transfer .iconcross57 { left: 19.52847cqw; height: 1.43833cqw; width: 1.43833cqw; top: 9.1cqw; }
+.transfer .vector58 { height: 2.22556cqw; left: 59.72222cqw; top: 28.26389cqw; width: 7.10465cqw; }
+.transfer .point59 { left: 59.09722cqw; height: 1.31944cqw; width: 1.31944cqw; top: 29.65278cqw; }
+.transfer .mismatch60 { backdrop-filter: blur(16px); background: #ffffffde; border-width: 1px; border-color: #fffffff0; border-style: solid; box-shadow: 0cqw 1.18056cqw 1.59722cqw #0d153d29; height: 18.60986cqw; left: 64.23611cqw; border-radius: 2.18382cqw; top: 14.65278cqw; width: 21.45833cqw; }
+.transfer .iconbug61 { left: 1.54444cqw; height: 2.08889cqw; width: 2.08889cqw; top: 1.73472cqw; }
+.transfer .label62 { font-weight: 580; line-height: 1.89896cqw; left: 4.39306cqw; font-size: 1.51917cqw; color: var(--red); top: 1.82986cqw; }
+.transfer .label63 { font-weight: 580; line-height: 2.08889cqw; left: 1.63958cqw; font-size: 1.6141cqw; color: var(--ink); top: 5.62778cqw; letter-spacing: -.007em; }
+.transfer .divider64 { background: var(--line); height: 0.09493cqw; left: 1.63958cqw; top: 9.04583cqw; width: 18.04021cqw; }
+.transfer .label65 { font-weight: 500; line-height: 1.80403cqw; left: 1.63958cqw; font-size: 1.42424cqw; color: var(--sub); top: 10.56458cqw; }
+.transfer .label66 { transform: translateX(-100%); font-weight: 700; line-height: 2.27875cqw; left: 19.48958cqw; font-size: 1.80403cqw; color: var(--ink); text-align: right; top: 10.27986cqw; letter-spacing: -.007em; width: 7.71493cqw; }
+.transfer .label67 { font-weight: 500; line-height: 1.80403cqw; left: 1.63958cqw; font-size: 1.42424cqw; color: var(--sub); top: 14.07778cqw; }
+.transfer .label68 { transform: translateX(-100%); font-weight: 700; line-height: 2.27875cqw; left: 19.48958cqw; font-size: 1.80403cqw; color: var(--red); text-align: right; top: 13.79306cqw; letter-spacing: -.007em; width: 7.71493cqw; }
+.landing.dark .transfer .label38 { color: #0d111b; }
+.landing.dark .transfer .run40 { background: #191f2ee0; border-color: #ffffff36; box-shadow: 0cqw 1.18056cqw 1.59722cqw #0d153d69; }
+.landing.dark .transfer .mismatch60 { background: #191f2ee0; border-color: #ffffff36; box-shadow: 0cqw 1.18056cqw 1.59722cqw #0d153d69; }
+@media (max-width:739px) {
+  .transfer { aspect-ratio:380/397; }
+  .transfer .light1 { height: 63.42105cqw; left: 0; top: 20.78947cqw; width: 61.05263cqw; }
+  .transfer .label2 { inset: -40.43% -42%; }
+  .transfer .light3 { height: 58.94737cqw; left: 33.15789cqw; top: 19.47368cqw; width: 61.05263cqw; }
+  .transfer .label4 { inset: -43.5% -42%; }
+  .transfer .light5 { height: 56.05263cqw; left: 22.10526cqw; top: 38.42105cqw; width: 61.05263cqw; }
+  .transfer .label6 { inset: -45.75% -42%; }
+  .transfer .point7 { left: 10.52632cqw; height: 78.94737cqw; width: 78.94737cqw; top: 4.73684cqw; }
+  .transfer .point8 { left: 0.78947cqw; height: 98.42105cqw; width: 98.42105cqw; top: -5cqw; }
+  .transfer .ios9 { border-width: 0.34421cqw; box-shadow: 0cqw 4.13132cqw 3.78684cqw #0d153d40; height: 95.70658cqw; left: 3.94737cqw; border-radius: 8.09026cqw; top: 3.94737cqw; width: 50.26316cqw; }
+  .transfer .ios10 { height: 92.95237cqw; left: 1.03158cqw; border-radius: 6.88526cqw; top: 1.03158cqw; width: 47.50895cqw; }
+  .transfer .point11 { left: 19.96842cqw; height: 2.75421cqw; width: 2.75421cqw; top: 2.06579cqw; }
+  .transfer .island12 { height: 3.95921cqw; left: 16.69737cqw; border-radius: 2.06553cqw; top: 1.55cqw; width: 14.115cqw; }
+  .transfer .label13 { line-height: 2.58211cqw; left: 4.30263cqw; font-size: 2.06553cqw; top: 2.23684cqw; }
+  .transfer .signal14 { left: 34.6cqw; border-radius: 0.17211cqw; height: 0.51632cqw; width: 0.51632cqw; top: 3.78684cqw; }
+  .transfer .signal15 { height: 0.86079cqw; left: 35.28684cqw; border-radius: 0.17211cqw; top: 3.44211cqw; width: 0.51632cqw; }
+  .transfer .signal16 { height: 1.205cqw; left: 35.97632cqw; border-radius: 0.17211cqw; top: 3.09737cqw; width: 0.51632cqw; }
+  .transfer .signal17 { height: 1.54921cqw; left: 36.66579cqw; border-radius: 0.17211cqw; top: 2.75526cqw; width: 0.51632cqw; }
+  .transfer .battery18 { border-width: 0.17211cqw; height: 1.54921cqw; left: 38.38684cqw; border-radius: 0.51632cqw; top: 2.75526cqw; width: 3.27053cqw; }
+  .transfer .batterylevel19 { height: 0.86079cqw; left: 38.72895cqw; border-radius: 0.17211cqw; top: 3.09737cqw; width: 2.41cqw; }
+  .transfer .iconback20 { left: 2.75526cqw; height: 3.44263cqw; width: 3.44263cqw; top: 9.12368cqw; }
+  .transfer .label21 { line-height: 3.78684cqw; left: 23.75526cqw; font-size: 2.92632cqw; top: 8.95cqw; width: 47.50895cqw; }
+  .transfer .label22 { line-height: 7.40184cqw; left: 23.75526cqw; font-size: 6.02474cqw; top: 17.55789cqw; width: 47.50895cqw; }
+  .transfer .label23 { line-height: 3.27053cqw; left: 23.75526cqw; font-size: 2.41cqw; top: 25.99211cqw; width: 47.50895cqw; }
+  .transfer .accounts24 { height: 20.31184cqw; left: 2.23684cqw; border-radius: 2.92632cqw; top: 33.22105cqw; width: 43.03342cqw; }
+  .transfer .card25 { height: 4.47553cqw; left: 2.23684cqw; top: 3.09737cqw; width: 6.71316cqw; }
+  .transfer .label26 { line-height: 2.58211cqw; left: 11.01579cqw; font-size: 2.06553cqw; top: 2.23684cqw; }
+  .transfer .label27 { line-height: 3.27053cqw; left: 11.01579cqw; font-size: 2.58211cqw; top: 4.99211cqw; }
+  .transfer .divider28 { height: 0.17211cqw; left: 11.01579cqw; top: 9.98421cqw; width: 29.95132cqw; }
+  .transfer .card29 { height: 4.47553cqw; left: 2.23684cqw; top: 12.73684cqw; width: 6.71316cqw; }
+  .transfer .label30 { line-height: 2.58211cqw; left: 11.01579cqw; font-size: 2.06553cqw; top: 11.87632cqw; }
+  .transfer .label31 { line-height: 3.27053cqw; left: 11.01579cqw; font-size: 2.58211cqw; top: 14.63158cqw; }
+  .transfer .fee32 { border-width: 0.24105cqw; height: 9.12316cqw; left: 2.23684cqw; border-radius: 2.23763cqw; top: 55.77105cqw; width: 43.03342cqw; }
+  .transfer .label33 { line-height: 3.09842cqw; left: 1.99737cqw; font-size: 2.41cqw; top: 2.68421cqw; }
+  .transfer .label34 { line-height: 3.61474cqw; left: 40.38158cqw; font-size: 2.75421cqw; top: 2.51316cqw; width: 15.99184cqw; }
+  .transfer .label35 { line-height: 3.27053cqw; left: 4.47632cqw; font-size: 2.58211cqw; top: 68.33684cqw; }
+  .transfer .label36 { line-height: 3.61474cqw; left: 42.68947cqw; font-size: 2.75421cqw; top: 68.33684cqw; width: 16.88026cqw; }
+  .transfer .confirmation37 { height: 8.43447cqw; left: 2.41053cqw; border-radius: 2.58211cqw; top: 77.28947cqw; width: 42.68921cqw; }
+  .transfer .label38 { line-height: 3.44263cqw; left: 15.83684cqw; font-size: 2.75421cqw; top: 2.49474cqw; }
+  .transfer .home39 { height: 0.68842cqw; left: 16.00789cqw; border-radius: 0.34421cqw; top: 90.54211cqw; width: 15.49211cqw; }
+  .transfer .run40 { border-color: var(--paper); box-shadow: 0cqw 2.36842cqw 2.89474cqw #0d153d29; height: 23.38132cqw; left: 49.21053cqw; border-radius: 3.64816cqw; top: 9.73684cqw; width: 48.42105cqw; }
+  .transfer .brand41 { left: 2.88684cqw; border-radius: 1.20211cqw; height: 4.80895cqw; width: 4.80895cqw; top: 2.72105cqw; }
+  .transfer .label42 { line-height: 3.64816cqw; left: 1.07895cqw; font-size: 2.78921cqw; top: 0.58158cqw; }
+  .transfer .label43 { line-height: 3.81395cqw; left: 9.52105cqw; font-size: 2.98474cqw; top: 3.21842cqw; }
+  .transfer .example44 { height: 4.47737cqw; left: 31.24474cqw; border-radius: 2.32158cqw; top: 2.72105cqw; width: 12.76868cqw; }
+  .transfer .label45 { line-height: 2.81895cqw; font-size: 2.15579cqw; }
+  .transfer .label46 { line-height: 3.64816cqw; left: 2.88684cqw; font-size: 2.81895cqw; top: 10.51579cqw; }
+  .transfer .point47 { left: 2.88684cqw; height: 3.97974cqw; width: 3.97974cqw; top: 15.98684cqw; }
+  .transfer .iconok48 { left: 3.55cqw; height: 2.65316cqw; width: 2.65316cqw; top: 16.65cqw; }
+  .transfer .divider49 { height: 0.33158cqw; left: 7.69737cqw; top: 17.81053cqw; width: 5.14053cqw; }
+  .transfer .point50 { left: 13.66579cqw; height: 3.97974cqw; width: 3.97974cqw; top: 15.98684cqw; }
+  .transfer .iconok51 { left: 14.32895cqw; height: 2.65316cqw; width: 2.65316cqw; top: 16.65cqw; }
+  .transfer .divider52 { height: 0.33158cqw; left: 18.47632cqw; top: 17.81053cqw; width: 5.14053cqw; }
+  .transfer .point53 { left: 24.44474cqw; height: 3.97974cqw; width: 3.97974cqw; top: 15.98684cqw; }
+  .transfer .iconok54 { left: 25.10789cqw; height: 2.65316cqw; width: 2.65316cqw; top: 16.65cqw; }
+  .transfer .divider55 { height: 0.33158cqw; left: 29.25263cqw; top: 17.81053cqw; width: 5.14053cqw; }
+  .transfer .point56 { left: 35.22368cqw; height: 3.97974cqw; width: 3.97974cqw; top: 15.98684cqw; }
+  .transfer .iconcross57 { left: 35.88684cqw; height: 2.65316cqw; width: 2.65316cqw; top: 16.65cqw; }
+  .transfer .vector58 { height: 4.53237cqw; left: 50cqw; top: 61.31579cqw; width: 14.46842cqw; }
+  .transfer .point59 { left: 48.42105cqw; height: 2.89474cqw; width: 2.89474cqw; top: 64.21053cqw; }
+  .transfer .mismatch60 { border-color: var(--paper); box-shadow: 0cqw 2.36842cqw 2.89474cqw #0d153d29; height: 35.375cqw; left: 57.63158cqw; border-radius: 4.15105cqw; top: 48.42105cqw; width: 40.78947cqw; }
+  .transfer .iconbug61 { left: 2.80526cqw; height: 3.97053cqw; width: 3.97053cqw; top: 3.16579cqw; }
+  .transfer .label62 { line-height: 3.60974cqw; left: 8.21842cqw; font-size: 2.88763cqw; top: 3.34737cqw; }
+  .transfer .label63 { line-height: 3.97053cqw; left: 2.98684cqw; font-size: 3.06816cqw; top: 10.56579cqw; }
+  .transfer .divider64 { height: 0.18053cqw; left: 2.98684cqw; top: 17.06316cqw; width: 34.29211cqw; }
+  .transfer .label65 { line-height: 3.42921cqw; left: 2.98684cqw; font-size: 2.70737cqw; top: 19.95cqw; }
+  .transfer .label66 { line-height: 4.33158cqw; left: 36.91579cqw; font-size: 3.42921cqw; top: 19.41053cqw; width: 14.59395cqw; }
+  .transfer .label67 { line-height: 3.42921cqw; left: 2.98684cqw; font-size: 2.70737cqw; top: 26.62895cqw; }
+  .transfer .label68 { line-height: 4.33158cqw; left: 36.91579cqw; font-size: 3.42921cqw; top: 26.08684cqw; width: 14.59395cqw; }
+
+  .landing.dark .transfer .run40 { box-shadow: 0cqw 2.36842cqw 2.89474cqw #0d153d69; }
+  .landing.dark .transfer .example44 { width: 12.60263cqw; }
+  .landing.dark .transfer .mismatch60 { box-shadow: 0cqw 2.36842cqw 2.89474cqw #0d153d69; }
+}
+.transfer .fee32 p { color:inherit }
+.transfer .label38 { inset:0; display:grid; place-items:center }

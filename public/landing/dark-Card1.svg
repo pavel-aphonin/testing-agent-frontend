@@ -1,0 +1,18 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="45.1438" height="30.0959" viewBox="0 0 45.1438 30.0959" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Card">
+<g clip-path="url(#clip0_0_1103)">
+<rect width="45.1438" height="30.0959" rx="6.94521" fill="url(#paint0_linear_0_1103)"/>
+<circle id="Point" cx="30.6747" cy="9.83908" r="13.7747" stroke-width="1.38904" stroke="white" stroke-opacity="0.45"/>
+<circle id="Point_2" cx="37.62" cy="17.9418" r="12.6171" stroke-width="1.38904" stroke="white" stroke-opacity="0.45"/>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_1103" x1="-4.67005" y1="7.26453" x2="40.9627" y2="36.5999" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FF8C5D"/>
+<stop offset="1" stop-color="#C22E27"/>
+</linearGradient>
+<clipPath id="clip0_0_1103">
+<rect width="45.1438" height="30.0959" rx="6.94521" fill="white"/>
+</clipPath>
+</defs>
+</svg>
