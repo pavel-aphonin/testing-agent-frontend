@@ -10,6 +10,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { MarkovLogo } from "@/components/MarkovLogo";
 import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
 import { useAuthStore } from "@/store/auth";
+import { resolveLandingHref } from "@/utils/domainRouting";
 
 interface LoginForm {
   email: string;
@@ -114,9 +115,9 @@ export function Login() {
         background: "transparent",
       }}
     >
-      <Link
-        to="/"
-        style={{
+      {(() => {
+        const backTarget = resolveLandingHref();
+        const pillStyle: React.CSSProperties = {
           position: "fixed",
           top: 18,
           left: 18,
@@ -133,11 +134,19 @@ export function Login() {
           background: token.colorBgContainer,
           border: `1px solid ${token.colorBorderSecondary}`,
           boxShadow: token.boxShadowTertiary,
-        }}
-      >
-        <ArrowLeftOutlined style={{ fontSize: 12 }} />
-        <span>{isEn ? "Overview" : "О платформе"}</span>
-      </Link>
+        };
+        return backTarget.external ? (
+          <a href={backTarget.href} style={pillStyle}>
+            <ArrowLeftOutlined style={{ fontSize: 12 }} />
+            <span>{isEn ? "Overview" : "О платформе"}</span>
+          </a>
+        ) : (
+          <Link to={backTarget.href} style={pillStyle}>
+            <ArrowLeftOutlined style={{ fontSize: 12 }} />
+            <span>{isEn ? "Overview" : "О платформе"}</span>
+          </Link>
+        );
+      })()}
 
       <div
         className="ta-login-toolbar"

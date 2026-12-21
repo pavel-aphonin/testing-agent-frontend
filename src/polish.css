@@ -299,6 +299,18 @@ button:focus-visible,
   grid-template-columns: 1fr 1fr;
 }
 
+.ta-lg-macos-shell {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.ta-lg-window-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
 .ta-landing-metrics-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -328,6 +340,8 @@ button:focus-visible,
     display: none !important;
   }
 
+  .ta-lg-macos-shell,
+  .ta-lg-window-tiers,
   .ta-landing-preview-grid,
   .ta-landing-bento-grid,
   .ta-landing-tiers-grid,

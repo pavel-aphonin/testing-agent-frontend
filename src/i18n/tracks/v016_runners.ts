@@ -58,14 +58,14 @@ export const v016RunnersTranslations = {
       tiers: {
         coreOnlyShort: "Только ядро · 16 ГБ",
         coreOnlyBadge: "Только ядро (16+ ГБ)",
-        compactAiBadge: "Компактный ИИ",
-        fullAiBadge: "Полный ИИ · 13 агентов",
+        compactAiBadge: "Компактный AI",
+        fullAiBadge: "Только AI · 13 ролей",
         coreOnlyTooltip:
           "Лёгкий режим от 16 ГБ ОЗУ: выполнение сценариев и быстрый алгоритмический обход без загрузки локальных моделей ИИ",
         compactAiTooltip:
           "Локальный компактный пакет моделей ИИ для Mac с 16–24 ГБ объединённой памяти",
         fullAiTooltip:
-          "Полный локальный ансамбль из 13 ИИ-агентов для Mac от 36 ГБ объединённой памяти",
+          "Режим «Только AI» с полным локальным конвейером из 13 ролей для Mac от 36 ГБ объединённой памяти",
       },
       status: {
         online: "В сети",
@@ -103,11 +103,11 @@ export const v016RunnersTranslations = {
         corePillRam: "От 16 ГБ ОЗУ",
         corePillZeroDownload: "0 ГБ скачиваний · Мгновенный старт",
         aiTitle:
-          "Режимы с локальным ИИ: «Компактный ИИ» (16–24 ГБ) и «Полный ИИ · 13 агентов» (от 36 ГБ ОЗУ)",
+          "Режимы с локальным ИИ: «Компактный AI» (16–24 ГБ) и «Только AI · 13 ролей» (от 36 ГБ ОЗУ)",
         aiDesc:
           "Дозагрузка пакета моделей прямо внутри приложения «Марков Агент» для macOS.",
-        aiPillCompact: "Компактный ИИ · 16–24 ГБ",
-        aiPillFull: "Полный ИИ · 13 агентов · 36+ ГБ",
+        aiPillCompact: "Компактный AI · 16–24 ГБ",
+        aiPillFull: "Только AI · 13 ролей · 36+ ГБ",
       },
       empty: {
         title: "Пока не подключено ни одного Mac",
@@ -213,13 +213,13 @@ export const v016RunnersTranslations = {
         coreOnlyShort: "Core Only · 16 GB",
         coreOnlyBadge: "Core Only (16+ GB)",
         compactAiBadge: "Compact AI",
-        fullAiBadge: "Full AI · 13 Agents",
+        fullAiBadge: "AI Only · 13 Roles",
         coreOnlyTooltip:
           "Lightweight tier for 16+ GB RAM: scenario execution and fast algorithmic traversal with 0 GB model downloads",
         compactAiTooltip:
           "Local compact AI model pack for Macs with 16–24 GB unified memory",
         fullAiTooltip:
-          "Full local 13-agent AI ensemble for Macs with 36+ GB unified memory",
+          "AI Only mode with the complete 13-role local pipeline for Macs with 36+ GB unified memory",
       },
       status: {
         online: "Online",
@@ -257,11 +257,11 @@ export const v016RunnersTranslations = {
         corePillRam: "16+ GB RAM",
         corePillZeroDownload: "0 GB Downloads · Instant Start",
         aiTitle:
-          'Local AI Modes: "Compact AI" (16–24 GB) & "Full AI · 13 Agents" (36+ GB RAM)',
+          'Local AI Modes: "Compact AI" (16–24 GB) & "AI Only · 13 Roles" (36+ GB RAM)',
         aiDesc:
           "Download the AI model pack directly inside the Markov Agent app for macOS.",
         aiPillCompact: "Compact AI · 16–24 GB",
-        aiPillFull: "Full AI · 13 Agents · 36+ GB",
+        aiPillFull: "AI Only · 13 Roles · 36+ GB",
       },
       empty: {
         title: "No Mac nodes connected yet",

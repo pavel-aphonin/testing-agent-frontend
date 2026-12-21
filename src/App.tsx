@@ -18,6 +18,7 @@ import { composeTokens, useBranding, useUserThemeOverrides } from "@/hooks/useBr
 import { useResolvedTheme } from "@/hooks/useResolvedTheme";
 import { Login } from "@/pages/Login";
 import { useAuthStore } from "@/store/auth";
+import { isAppSubdomainHost } from "@/utils/domainRouting";
 
 export function isStaleChunkError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? "");
@@ -241,7 +242,16 @@ export default function App() {
           }
         >
           <Routes>
-            <Route path="/" element={<LandingPage />} />
+            <Route
+              path="/"
+              element={
+                isAppSubdomainHost() ? (
+                  <Navigate to="/dashboard" replace />
+                ) : (
+                  <LandingPage />
+                )
+              }
+            />
             <Route path="/welcome" element={<LandingPage />} />
             <Route path="/login" element={<Login />} />
 
