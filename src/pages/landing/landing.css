@@ -431,7 +431,11 @@ html:has(main.landing.dark),body:has(main.landing.dark) { background:#0d111b }
   dialog[data-keyboard] .lp-panel label { margin-top:12px }
 }
 @media (max-height:520px) {
-  dialog[data-keyboard] .lp-panel { padding:10px 16px }
+  /* The tab bar and AutoFill strip can leave only 74px on a landscape iPhone. */
+  .landing dialog[data-keyboard] { max-height:calc(var(--visible-height) - 6px); border-radius:18px }
+  .landing dialog[data-keyboard] .lp-panel.access { padding:6px 14px }
+  dialog[data-keyboard] .lp-close { right:10px; top:7px }
+  dialog[data-keyboard] #lp-error:empty { display:none }
   dialog[data-keyboard] form :is(h2,p,label) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   dialog[data-keyboard] form { padding-right:52px; display:grid; grid-template-columns:1fr auto; gap:6px 14px }
   dialog[data-keyboard] form button { grid-column:2; grid-row:1; min-height:46px; padding-inline:12px }

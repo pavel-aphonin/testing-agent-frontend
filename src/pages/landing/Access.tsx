@@ -16,7 +16,10 @@ export function Access({ copy, en, close, theme }: { theme: Palette; copy: Copy;
   const sending = status === "sending";
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
-    if (status === "editing" || status === "invalid") input.current?.focus();
+    if (status === "invalid" && (window.visualViewport?.height ?? innerHeight) < 120) {
+      // Make room for the validation message when the keyboard fills the screen.
+      input.current?.blur();
+    } else if (status === "editing" || status === "invalid") input.current?.focus();
     else result.current?.focus();
   }, [status]);
 
