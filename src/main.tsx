@@ -54,8 +54,11 @@ createRoot(document.getElementById("root")!).render(
 // still show whatever it has rather than spin forever.
 const splash = document.getElementById("ta-boot-splash");
 if (splash) {
-  const start = performance.now();
+  // Safari suspends animation frames in background tabs. Enforce the boot
+  // deadline independently so returning to a loaded tab never replays the splash.
+  const deadline = window.setTimeout(() => splash.remove(), 1000);
   const check = (): void => {
+    if (!splash.isConnected) return;
     const probe = document.querySelector<HTMLElement>(
       ".lp-intro .primary, .login-panel, .ant-card, .ant-form-item, .ant-input, .ant-btn, .ant-typography",
     );
@@ -74,7 +77,8 @@ if (splash) {
       );
       ready = padded || styledBg;
     }
-    if (ready || performance.now() - start > 1000) {
+    if (ready) {
+      window.clearTimeout(deadline);
       splash.classList.add("fade");
       // Remove from the DOM after the fade transition so screen
       // readers don't keep announcing it.

@@ -67,6 +67,32 @@ export function LandingPage() {
   }, [panel]);
 
   useEffect(() => {
+    const viewport = window.visualViewport;
+    const el = dialog.current;
+    if (panel !== "access" || !viewport || !el) return;
+    // Safari shrinks the visual viewport when the keyboard covers a modal.
+    // Keep the email and submit action inside the unobscured region.
+    const fit = () => {
+      const keyboard = viewport.scale === 1 && window.innerHeight - viewport.height > 100;
+      el.toggleAttribute("data-keyboard", keyboard);
+      if (keyboard) {
+        el.style.setProperty("--visible-height", viewport.height + "px");
+        el.style.setProperty("--visible-top", viewport.offsetTop + "px");
+      }
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+      el.removeAttribute("data-keyboard");
+      el.style.removeProperty("--visible-height");
+      el.style.removeProperty("--visible-top");
+    };
+  }, [panel]);
+
+  useEffect(() => {
     const initial = { capabilities: "how", architecture: "infra", deployment: "infra", macos: "mac" } as Record<string, string>;
     const hash = location.hash.slice(1);
     if (hash === "access") history.replaceState(history.state, "", location.pathname + location.search);
@@ -98,12 +124,16 @@ export function LandingPage() {
     close();
     cancelAnimationFrame(animation.current);
     if (location.hash !== hash) history.pushState(history.state, "", hash);
+    if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      target.scrollIntoView({ behavior: "instant" });
+      target.focus({ preventScroll: true });
+      return;
+    }
     const from = window.scrollY;
     const offset = target.getBoundingClientRect().top;
     const start = performance.now();
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const frame = (now: number) => {
-      const p = reduce ? 1 : Math.min(1, Math.max(0, (now - start) / 270));
+      const p = Math.min(1, Math.max(0, (now - start) / 270));
       window.scrollTo(0, from + offset * (1 - Math.pow(1 - p, 3)));
       if (p < 1) animation.current = requestAnimationFrame(frame);
       else target.focus({ preventScroll: true });

@@ -420,6 +420,23 @@ html:has(main.landing.dark),body:has(main.landing.dark) { background:#0d111b }
   #lp-error { margin:2px 0 6px }
   .lp-panel .lp-result > div { margin-bottom:6px }
 }
+.landing dialog[data-keyboard] {
+  top:calc(var(--visible-top) + var(--visible-height) / 2);
+  bottom:auto; margin-block:0; translate:0 -50%; max-height:calc(var(--visible-height) - 24px);
+}
+@media (max-width:739px) {
+  dialog[data-keyboard] .lp-panel form { min-height:0 }
+  dialog[data-keyboard] .lp-mark { display:none }
+  .landing dialog[data-keyboard] h2 { margin:6px 33px 12px 0; font-size:22px }
+  dialog[data-keyboard] .lp-panel label { margin-top:12px }
+}
+@media (max-height:520px) {
+  dialog[data-keyboard] .lp-panel { padding:10px 16px }
+  dialog[data-keyboard] form :is(h2,p,label) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  dialog[data-keyboard] form { padding-right:52px; display:grid; grid-template-columns:1fr auto; gap:6px 14px }
+  dialog[data-keyboard] form button { grid-column:2; grid-row:1; min-height:46px; padding-inline:12px }
+  dialog[data-keyboard] #lp-error { grid-column:1/-1; min-height:0; margin:0 }
+}
 @media (prefers-reduced-motion:reduce) {
   .landing *, .landing dialog[open] { animation:none !important; transition:none !important }
 }
