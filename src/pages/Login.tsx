@@ -1,6 +1,6 @@
 import { ArrowLeftOutlined, LockOutlined, MailOutlined } from "@ant-design/icons";
 import { Alert, Button, Form, Input, theme } from "antd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -16,6 +16,7 @@ import { Stars } from "./landing/Stars";
 import { asset } from "./landing/art";
 import { content } from "./landing/content";
 import { Copyright } from "./landing/Copyright";
+import { useKeyboardViewport } from "./landing/useKeyboardViewport";
 import "./landing/landing.css";
 import "./login.css";
 
@@ -30,6 +31,8 @@ interface LocationState {
 
 export function Login() {
   const { t } = useTranslation();
+  const page = useRef<HTMLElement>(null);
+  useKeyboardViewport(page);
   const navigate = useNavigate();
   const location = useLocation();
   const setSession = useAuthStore((s) => s.setSession);
@@ -111,7 +114,7 @@ export function Login() {
   };
 
   return (
-    <main className={"landing login-page " + palette} lang={currentLang}>
+    <main ref={page} className={"landing login-page " + palette} lang={currentLang}>
       <div className="login-sky" aria-hidden="true">
         {(["Light", "Light1", "Light2", "Point", "Point1"] as const).map(key =>
           <img key={key} src={asset(palette, key)} alt="" />)}
@@ -193,6 +196,7 @@ export function Login() {
               })}
               prefix={<LockOutlined style={{ color: token.colorTextTertiary }} />}
               placeholder={t("auth.passwordPlaceholder")}
+              enterKeyHint="go"
               autoComplete="current-password"
             />
           </Form.Item>

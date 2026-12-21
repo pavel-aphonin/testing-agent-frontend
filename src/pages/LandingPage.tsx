@@ -11,6 +11,7 @@ import { asset, type Asset } from "./landing/art";
 import { content } from "./landing/content";
 import { Stars } from "./landing/Stars";
 import { Transfer } from "./landing/Transfer";
+import { useKeyboardViewport } from "./landing/useKeyboardViewport";
 import "./landing/landing.css";
 
 type Panel = "menu" | "report" | "setup" | "access";
@@ -66,31 +67,7 @@ export function LandingPage() {
     return () => { document.documentElement.style.overflow = overflow; };
   }, [panel]);
 
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    const el = dialog.current;
-    if (panel !== "access" || !viewport || !el) return;
-    // Safari shrinks the visual viewport when the keyboard covers a modal.
-    // Keep the email and submit action inside the unobscured region.
-    const fit = () => {
-      const keyboard = viewport.scale === 1 && window.innerHeight - viewport.height > 100;
-      el.toggleAttribute("data-keyboard", keyboard);
-      if (keyboard) {
-        el.style.setProperty("--visible-height", viewport.height + "px");
-        el.style.setProperty("--visible-top", viewport.offsetTop + "px");
-      }
-    };
-    fit();
-    viewport.addEventListener("resize", fit);
-    viewport.addEventListener("scroll", fit);
-    return () => {
-      viewport.removeEventListener("resize", fit);
-      viewport.removeEventListener("scroll", fit);
-      el.removeAttribute("data-keyboard");
-      el.style.removeProperty("--visible-height");
-      el.style.removeProperty("--visible-top");
-    };
-  }, [panel]);
+  useKeyboardViewport(dialog, panel === "access");
 
   useEffect(() => {
     const initial = { capabilities: "how", architecture: "infra", deployment: "infra", macos: "mac" } as Record<string, string>;

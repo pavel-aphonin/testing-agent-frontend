@@ -65,3 +65,14 @@
   .login-panel .ta-login-form .primary { height:46px }
   .login-page .lp-legal { margin:0 }
 }
+
+/* Reserve the space above Safari's password suggestions while typing. */
+.login-page[data-keyboard] .login-panel { align-self:start }
+@media (max-width:639px) {
+  .login-page[data-keyboard] header { height:52px }
+  .login-page[data-keyboard] .login-panel { padding-top:16px }
+  .login-page[data-keyboard] .ta-markov-logo { display:none !important }
+  .login-page[data-keyboard] .login-panel h1 { font-size:22px; margin:0 0 12px }
+  .login-page[data-keyboard] .ta-login-form .ant-input-affix-wrapper { min-height:46px }
+  .login-page[data-keyboard] .ta-login-form .primary { height:46px }
+}
