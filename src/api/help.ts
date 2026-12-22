@@ -50,3 +50,16 @@ export async function updateFeedbackTicket(
   const r = await apiClient.patch(`/api/help/admin/feedback/${id}`, patch);
   return r.data;
 }
+
+export interface PromoCount {
+  source: string;
+  content: string;
+  requests: number;
+}
+
+export async function getPromoCounts(start: string, end: string): Promise<PromoCount[]> {
+  const result = await apiClient.get<PromoCount[]>("/api/help/admin/access-requests/stats", {
+    params: { start, end },
+  });
+  return result.data;
+}

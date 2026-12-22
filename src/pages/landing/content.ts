@@ -20,10 +20,10 @@ export const content = {
       "раньше клиента."
     ],
     "lead": "Марков проходит сценарий в приложении и показывает, где результат расходится с требованиями.",
-    "demo": "Смотреть отчёт",
+    "watch": "Смотреть видео",
     "request": "Запросить доступ",
-    "hint": "10 примеров из разных сфер без регистрации.",
-    "shortHint": "10 примеров без регистрации",
+    "hint": "10 примеров отчётов без регистрации",
+    "shortHint": "10 примеров отчётов",
     "report": "Откуда взялись 50 ₽?",
     "transfer": "Перевод между счетами",
     "trace": [
@@ -166,10 +166,10 @@ export const content = {
       "before users do."
     ],
     "lead": "Markov follows a user journey in your app and shows where the result differs from your requirements.",
-    "demo": "View report",
+    "watch": "Watch video",
     "request": "Request access",
-    "hint": "10 industries. No sign-up required.",
-    "shortHint": "10 examples. No sign-up.",
+    "hint": "10 sample reports. No sign-up required.",
+    "shortHint": "10 sample reports",
     "report": "Why the $5 fee?",
     "transfer": "Transfer between accounts",
     "trace": [

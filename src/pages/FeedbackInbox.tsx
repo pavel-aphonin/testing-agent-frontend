@@ -19,6 +19,7 @@ import { listFeedbackInbox, updateFeedbackTicket } from "@/api/help";
 import { DataTable, type DataTableColumn } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
+import { PromoRequests } from "./PromoRequests";
 import { useUrlParam } from "@/hooks/useUrlState";
 import type {
   FeedbackKind,
@@ -264,6 +265,7 @@ export function FeedbackInbox() {
         onRetry={() => q.refetch()}
         leftToolbar={
           <Space wrap size={8}>
+            <PromoRequests en={isEn} />
             <Input.Search
               allowClear
               value={search}

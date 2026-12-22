@@ -61,7 +61,8 @@
 .lp-intro .lp-actions { margin-top:31px }
 .lp-intro .pill { min-width:182px; padding-inline:14px }
 .lp-intro .primary { min-width:215px }
-.lp-hint { font-size:15px; line-height:20px; margin:11px 0 3px }
+.lp-duration { font-size:.85em; font-variant-numeric:tabular-nums; opacity:.9 }
+.landing .lp-hint { font-size:15px; font-weight:500; line-height:20px; color:var(--blue); gap:5px }
 .lp-hero .transfer { width:100%; left:50%; transform:translateX(-50%) }
 .lp-sky { position:absolute; inset:0; z-index:1; pointer-events:none }
 .lp-sky i { position:absolute; border-radius:50%; opacity:var(--still) }
@@ -147,6 +148,18 @@
 .lp-panel .lp-close { position:absolute; right:12px; top:12px; background:var(--tint) }
 .lp-panel:has(form[aria-busy="true"]) .lp-close { visibility:hidden }
 .landing .lp-panel h2 { font-size:30px; margin:22px 0 14px }
+.landing dialog.lp-film-dialog {
+  width:min(1120px, 100vw - 24px, (100dvh - 106px) * 16 / 9);
+  border-radius:20px; overflow:hidden;
+}
+.lp-panel.film { padding:0 }
+.landing .lp-panel.film h2 {
+  display:flex; align-items:center; min-height:68px; padding:0 64px 0 20px;
+  margin:0; font-size:clamp(19px, 3vw, 24px);
+}
+.lp-panel.film video { display:block; width:100%; aspect-ratio:16/9; background:#090c14 }
+.lp-film-error { padding:20px; text-align:center }
+.lp-film-error p { margin-bottom:16px }
 .lp-panel.setup,.lp-panel.report,.lp-panel form,.lp-result { display:flex; flex-direction:column; align-items:flex-start }
 .lp-panel.setup { min-height:614px; padding-inline:29px }
 .landing .lp-panel.setup h2 { margin:20px 0 4px; font-size:28px }
@@ -219,7 +232,6 @@
   .landing h1 { font-size:5.19vw; line-height:1.19; margin:4px 0 10px }
   .lp-lead { font-size:20px; line-height:26px }
   .lp-intro .lp-actions { margin-top:19px }
-  .lp-hint { margin-bottom:-5px }
   .lp-hero .transfer { width:84.42% }
   .lp-hero { padding:0 }
 
@@ -266,7 +278,6 @@
   .tablet-copy { display:inline }
   .lp-lead { margin:auto; max-width:650px; font-size:21px; line-height:29px }
   .lp-intro .lp-actions { margin-top:49px }
-  .lp-hint { margin-bottom:17px }
   .lp-hero .transfer { width:126.75% }
   .lp-hero { padding-bottom:38px }
   .lp-section h2 { font-size:44px; margin-bottom:45px }
@@ -329,7 +340,7 @@
   .lp-intro .pill { min-height:48px; min-width:0; padding:9px 5px; font-size:clamp(13px,3.85vw,16px); flex:1; gap:4px }
   .lp-intro .primary { flex:1.27 }
   .lp-intro .primary img { width:16px; height:16px }
-  .lp-hint { margin:14px 0 15px; font-size:13px }
+  .landing .lp-hint { font-size:14px }
   .lp-hero .transfer { width:97.44% }
   .lp-kicker { font-size:16px; line-height:23px }
   .lp-section { padding:41px 0 60px }
@@ -415,7 +426,6 @@ html:has(main.landing.dark),body:has(main.landing.dark) { background:#0d111b }
   .landing .lp-intro h1 span { display:inline }
   .lp-lead { font-size:17px; line-height:22px }
   .lp-intro .lp-actions { margin-top:16px }
-  .lp-hint { margin:8px 0 }
   .landing dialog:has(.access) { width:min(540px,100vw - 32px) }
   .landing .lp-panel.access { padding:18px 24px }
   .lp-panel form,.lp-panel .lp-result { min-height:0 }
@@ -477,7 +487,11 @@ html:has(main.landing.dark),body:has(main.landing.dark) { background:#0d111b }
 .landing .lp-intro h1 { margin:18px auto 22px }
 .lp-intro .lp-lead { max-width:710px; margin:auto; text-wrap:balance }
 .lp-intro .lp-actions { margin-top:32px }
-.lp-intro .lp-hint { margin:14px auto 0 }
+.lp-intro .lp-hint { margin:4px auto -10px }
+@media(max-width:374px) {
+  .lp-intro .primary { flex:1.06 }
+  .lp-duration { display:none }
+}
 #showcase { position:relative; z-index:2; padding:36px var(--pad) 22px }
 @media(max-width:739px) {
   .landing .lp-intro { margin-top:28px }

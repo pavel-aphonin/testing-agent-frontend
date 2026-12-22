@@ -8,12 +8,13 @@ import { Access } from "./landing/Access";
 import { asset, type Asset } from "./landing/art";
 import { reportIds, sampleReports } from "./landing/reports";
 import { content } from "./landing/content";
+import { PromoFilm } from "./landing/PromoFilm";
 import { Stars } from "./landing/Stars";
 import { Transfer } from "./landing/Transfer";
 import { useKeyboardViewport } from "./landing/useKeyboardViewport";
 import "./landing/landing.css";
 
-type Panel = "menu" | "report" | "setup" | "access";
+type Panel = "menu" | "report" | "setup" | "access" | "film";
 const anchors = ["demo", "how", "infra", "mac"] as const;
 const stepIcons = ["Box", "Network", "Doc"] as const;
 const download = "/downloads/MarkovAgent-macos-arm64.zip";
@@ -197,10 +198,20 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
         <h1>{t.headline[0]} <span>{t.headline[1]}</span></h1>
         <p className="lp-lead">{t.lead}</p>
         <div className="lp-actions">
-          <a className="pill primary" href="#demo" onClick={jump}>{t.demo}{icon("Arr")}</a>
+          <button type="button" className="pill primary" aria-haspopup="dialog" onClick={() => setPanel("film")}>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path fill="currentColor" d="M3 2.6a1 1 0 0 1 1.5-.87l9.3 5.4a1 1 0 0 1 0 1.74l-9.3 5.4A1 1 0 0 1 3 13.4Z" />
+            </svg>
+            {t.watch}<span className="lp-duration">2:36</span>
+          </button>
           <button className="pill" onClick={access}>{t.request}</button>
         </div>
-        <p className="lp-hint"><span>{t.hint}</span><span>{t.shortHint}</span></p>
+        <a className="lp-hint" href="#demo" onClick={jump}>
+          <span>{t.hint}</span><span>{t.shortHint}</span>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2v12m-5-5 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </a>
       </div>
       <div id="showcase">{picker("showcase")}</div>
       <Transfer theme={theme} en={en} id={reportIds[example]} title={sample.transfer}
@@ -275,11 +286,13 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
       <Copyright en={en} />
       <div className="lp-preferences">{preferences}</div>
     </footer>
-    <dialog ref={dialog} aria-labelledby="lp-title" onClose={() => setPanel(null)}
+    <dialog ref={dialog} className={panel === "film" ? "lp-film-dialog" : undefined}
+      aria-labelledby="lp-title" onClose={() => setPanel(null)}
       onCancel={event => { if (busy()) event.preventDefault(); }}
       onClick={event => { if (event.target === dialog.current) close(); }}>
       <div className={"lp-panel " + panel} key={panel}>
         <button className="lp-close" aria-label={en ? "Close" : "Закрыть"} onClick={close}>{icon("Close", 18)}</button>
+        {panel === "film" && <PromoFilm key={currentLang} lang={currentLang} />}
         {panel === "menu" && <>
           <div className="lp-brand" id="lp-title"><span aria-hidden="true">{logo(30)}</span>{brand}</div>
           <nav>{nav(true)}</nav>

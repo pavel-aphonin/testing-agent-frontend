@@ -1,6 +1,7 @@
 import { FocusMark } from "@/components/BrandMark";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { resolveApiBaseUrl } from "@/api/base";
+import { readPromoAttribution } from "./attribution";
 import { asset, type Palette } from "./art";
 import type { Copy } from "./content";
 
@@ -40,7 +41,11 @@ export function Access({ copy, en, close, theme }: { theme: Palette; copy: Copy;
       const response = await fetch(resolveApiBaseUrl().replace(/\/$/, "") + "/api/help/access-requests", {
         method: "POST", signal: ctrl.signal, credentials: "omit",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), language: en ? "en" : "ru" }),
+        body: JSON.stringify({
+          email: email.trim(),
+          language: en ? "en" : "ru",
+          attribution: readPromoAttribution(window.location.search),
+        }),
       });
       if (response.status === 422) setStatus("invalid");
       else if (response.status === 202 && (await response.json()).accepted === true) setStatus("received");
