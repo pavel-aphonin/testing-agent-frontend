@@ -128,7 +128,7 @@ function resolveNotificationTypeLabel(
 }
 
 /** Bell icon in the top-right with unread badge + accessible dropdown list of recent notifications. */
-export function NotificationsBell() {
+export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
   const { t, i18n } = useTranslation();
   const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
     .toLowerCase()
@@ -143,13 +143,13 @@ export function NotificationsBell() {
     queryKey: ["notif-unread-count"],
     queryFn: unreadCount,
     enabled: Boolean(token),
-    refetchInterval: 15_000,
+    refetchInterval: quiet ? false : 15_000,
   });
 
   const listQ = useQuery({
     queryKey: ["notifications"],
     queryFn: () => listNotifications(false),
-    enabled: Boolean(token),
+    enabled: Boolean(token) && (!quiet || open),
     staleTime: 10_000,
   });
 

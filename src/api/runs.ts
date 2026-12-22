@@ -9,6 +9,11 @@ import type {
   RunResults,
 } from "@/types";
 
+export async function getDemoQuota() {
+  const res = await apiClient.get<{ used: number; remaining: number; limit: number; reset_at: string }>("/api/runs/demo/quota");
+  return res.data;
+}
+
 export type RunSortBy =
   | "created_at"
   | "finished_at"

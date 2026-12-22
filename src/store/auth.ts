@@ -1,3 +1,4 @@
+import { forgetAllViews } from "@/api/localDemo";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -18,7 +19,7 @@ export const useAuthStore = create<AuthState>()(
       user: null,
       setSession: (token, user) => set({ token, user }),
       setUser: (user) => set({ user }),
-      logout: () => set({ token: null, user: null }),
+      logout: () => { forgetAllViews(); set({ token: null, user: null }); },
     }),
     {
       name: "ta-auth",

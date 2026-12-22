@@ -871,6 +871,7 @@ export function RunResults() {
     <div style={{ paddingTop: 4 }}>
       <Card size="small">
         <DefectsPanel
+          quiet={run.app_file_path?.startsWith("local:")}
           runId={runId}
           screenNames={screenNames}
           onInspectScreen={(hash) => setInspectScreenParam(hash)}

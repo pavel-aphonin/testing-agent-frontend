@@ -266,9 +266,9 @@ export function Runs() {
     placeholderData: keepPreviousData,
     refetchInterval: (query) => {
       const items = query.state.data?.items ?? [];
-      return items.some((r) => ACTIVE_RUN_STATUSES.has(String(r.status)))
-        ? 4000
-        : false;
+      const running = items.filter((r) => ACTIVE_RUN_STATUSES.has(String(r.status)));
+      if (!running.length) return false;
+      return running.every((r) => r.app_file_path?.startsWith("local:")) ? 20_000 : 4000;
     },
   });
 

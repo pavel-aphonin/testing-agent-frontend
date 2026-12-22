@@ -32,6 +32,7 @@ import { CommandPalette, CommandPaletteTrigger } from "@/components/CommandPalet
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { MarkovLogo } from "@/components/MarkovLogo";
+import { quietDemo } from "@/api/localDemo";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { WhatsNewPlaque, useWhatsNew } from "@/components/WhatsNew";
 import { WorkerStatusBadge } from "@/components/WorkerStatusBadge";
@@ -83,6 +84,7 @@ type SidebarMenuEntry = {
 export function AppLayout() {
   const { t, i18n } = useTranslation();
   const location = useLocation();
+  const quiet = quietDemo() && location.pathname.startsWith("/runs");
   const navigate = useNavigate();
   const authToken = useAuthStore((s) => s.token);
   const user = useAuthStore((s) => s.user);
@@ -629,7 +631,7 @@ export function AppLayout() {
 
           {/* «Что нового?» plaque */}
           <div style={{ marginTop: 8 }}>
-            <WhatsNewPlaque collapsed={collapsed} />
+            <WhatsNewPlaque collapsed={collapsed} quiet={quiet} />
           </div>
 
           {/* Collapse toggle */}
@@ -786,8 +788,8 @@ export function AppLayout() {
               onClick={() => setPaletteOpen(true)}
             />
             <AppSlots slot="top_bar" />
-            <WorkerStatusBadge />
-            <NotificationsBell />
+            <WorkerStatusBadge quiet={quiet} />
+            <NotificationsBell quiet={quiet} />
             <LanguageSwitcher compact={isCompactHeader} />
             <ThemeSwitcher compact={isCompactHeader} />
             {canUseAssistant && (

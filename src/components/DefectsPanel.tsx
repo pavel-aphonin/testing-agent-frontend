@@ -35,6 +35,7 @@ import { notify } from "@/utils/notify";
 import { useTagColorProps } from "@/utils/tagColor";
 
 interface Props {
+  quiet?: boolean;
   runId: string;
   screenNames?: Map<string, string>;
   onInspectScreen?: (screenHash: string) => void;
@@ -58,7 +59,7 @@ const FALLBACK_STATUS_COLOR: Record<string, string> = {
   wont_fix: "default",
 };
 
-export function DefectsPanel({ runId, screenNames, onInspectScreen }: Props) {
+export function DefectsPanel({ quiet, runId, screenNames, onInspectScreen }: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [, setSearchParams] = useSearchParams();
@@ -95,7 +96,7 @@ export function DefectsPanel({ runId, screenNames, onInspectScreen }: Props) {
   const { data: allDefects, isLoading } = useQuery({
     queryKey: ["run-defects", runId],
     queryFn: () => listRunDefects(runId),
-    refetchInterval: 5000,
+    refetchInterval: quiet ? false : 5000,
   });
 
   const statusOptions = useMemo(() => {

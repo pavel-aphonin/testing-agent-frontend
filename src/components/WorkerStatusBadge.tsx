@@ -20,7 +20,7 @@ const COLORS = {
   unknown: "#bfbfbf",
 } as const;
 
-export function WorkerStatusBadge() {
+export function WorkerStatusBadge({ quiet = false }: { quiet?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { token } = theme.useToken();
@@ -31,7 +31,7 @@ export function WorkerStatusBadge() {
     queryKey: ["worker-status"],
     queryFn: getWorkerStatus,
     enabled: isAuthed,
-    refetchInterval: 5000,
+    refetchInterval: quiet ? false : 5000,
     staleTime: 0,
   });
 
@@ -39,7 +39,7 @@ export function WorkerStatusBadge() {
     queryKey: ["runners", workspace?.id ?? "all"],
     queryFn: () => listRunners(workspace?.id),
     enabled: isAuthed,
-    refetchInterval: 10_000,
+    refetchInterval: quiet ? false : 10_000,
     staleTime: 5000,
   });
 

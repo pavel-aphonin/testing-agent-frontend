@@ -1305,6 +1305,8 @@ export interface SimulatorConfig {
 export interface RunCreateV2 {
   title?: string;
   app_file_id: string;
+  local_bundle_id?: string;
+  local_platform?: "ios" | "android";
   device_config_id: string;
   mode?: RunMode;
   /**

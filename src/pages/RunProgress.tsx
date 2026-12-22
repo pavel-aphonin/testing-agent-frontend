@@ -25,6 +25,7 @@ import { apiClient, toWsBaseUrl } from "@/api/client";
 import { cancelRun, getRunResults } from "@/api/runs";
 import { BootProgress } from "@/components/BootProgress";
 import { EventsTimeline, type TimelineEvent } from "@/components/EventsTimeline";
+import { forgetView, viewKey } from "@/api/localDemo";
 import { LiveMirror } from "@/components/LiveMirror";
 import { PageHeader } from "@/components/PageHeader";
 import { buildDisambiguatedScreenNames } from "@/components/graph/graphTextUtils";
@@ -217,6 +218,8 @@ export function RunProgress() {
   >("connecting");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const localDemo = Boolean(runId && viewKey(runId)) ||
+    Boolean(snapshot && snapshot.run.id === runId && snapshot.run.app_file_path?.startsWith("local:"));
   const terminalRef = useRef(false);
 
   useEffect(() => {
@@ -227,6 +230,10 @@ export function RunProgress() {
     setConnState("connecting");
 
     if (!runId || !token) return;
+    if (viewKey(runId)) {
+      setConnState("closed");
+      return;
+    }
     let unmounted = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -317,11 +324,17 @@ export function RunProgress() {
       terminalRef.current = true;
       return;
     }
-    const intervalMs = connState === "open" ? 5000 : 3000;
-    const timer = setInterval(async () => {
+    const intervalMs = localDemo ? 20_000 : connState === "open" ? 5000 : 3000;
+    let disposed = false;
+    let busy = false;
+    const sync = async () => {
+      if (busy || (localDemo && document.hidden)) return;
+      busy = true;
       try {
         const res = await getRunResults(runId);
+        if (disposed) return;
         if (TERMINAL_STATUSES.has(res.run.status)) {
+          if (localDemo) forgetView(runId);
           terminalRef.current = true;
         }
         if (TERMINAL_STATUSES.has(res.run.status) || connState !== "open") {
@@ -363,10 +376,17 @@ export function RunProgress() {
         }
       } catch {
         // Ignore transient network hiccups during poll fallback
+      } finally {
+        busy = false;
       }
-    }, intervalMs);
-    return () => clearInterval(timer);
-  }, [runId, token, connState, currentStatus]);
+    };
+    if (localDemo && !snapshot) void sync();
+    const timer = setInterval(sync, intervalMs);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  }, [runId, token, connState, currentStatus, localDemo]);
 
   // Aggregate screens (snapshot + screen_discovered events, deduped by hash).
   const allScreens = useMemo(() => {
@@ -760,7 +780,7 @@ export function RunProgress() {
                   margin: 0,
                 })}
               >
-                {connState === "open" ? (
+                {localDemo ? t("newRunModal.localProgress") : connState === "open" ? (
                   <>
                     <span className="ta-live-dot" />
                     {t("runProgress.wsConnected")}
@@ -1108,7 +1128,7 @@ export function RunProgress() {
               styles={{ body: { padding: 8 } }}
               style={{ position: "sticky", top: 80 }}
             >
-              <LiveMirror runId={runId} />
+              <LiveMirror runId={runId} local={localDemo} />
             </Card>
           </Col>
         ) : isTerminal && finalShotUrl ? (

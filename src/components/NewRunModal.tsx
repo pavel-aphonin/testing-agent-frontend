@@ -26,6 +26,7 @@ import {
 } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { chooseLocalBuild, wakeLocalAgent, resumePolling, type LocalSelection } from "@/api/localDemo";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -40,6 +41,7 @@ import {
 } from "@/api/runners";
 import {
   createRunV2,
+  getDemoQuota,
   deleteBaselineSnapshot,
   listBaselineSnapshots,
   listRecentUploads,
@@ -51,6 +53,7 @@ import { listTestData } from "@/api/testData";
 import { listMembers } from "@/api/workspaces";
 import { LabelWithHint } from "@/components/LabelWithHint";
 import { useSystemDict } from "@/hooks/useSystemDictionaries";
+import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
 import type {
   AppUploadResponse,
@@ -94,14 +97,26 @@ interface NewRunModalProps {
 }
 
 export function NewRunModal({ open, onClose }: NewRunModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [form] = Form.useForm<RunCreateV2>();
   const queryClient = useQueryClient();
   const workspace = useWorkspaceStore((s) => s.current);
   const navigate = useNavigate();
+  const userId = useAuthStore((s) => s.user?.id);
+  const quota = useQuery({
+    queryKey: ["demo-quota", userId],
+    queryFn: getDemoQuota,
+    enabled: open && Boolean(userId),
+    staleTime: 0,
+    retry: 1,
+  });
+  const exhausted = quota.data?.remaining === 0 && Date.parse(quota.data.reset_at) > Date.now();
+  const renewOn = quota.data && new Date(quota.data.reset_at).toLocaleDateString(i18n.language,
+    { day: "numeric", month: "long", timeZone: "UTC" });
 
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>("idle");
   const [uploadResult, setUploadResult] = useState<AppUploadResponse | null>(null);
+  const localBuild = uploadResult?.upload_id.startsWith("local:") ? uploadResult as LocalSelection : null;
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [useScenarios, setUseScenarios] = useState(false);
   const [pbtEnabled, setPbtEnabled] = useState(false);
@@ -312,6 +327,21 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     modesDict.isLoading,
   ]);
 
+  const localPicker = useMutation({
+    mutationFn: chooseLocalBuild,
+    onSuccess: (selection) => {
+      if (!selection || !open) return;
+      if (selection.workspace !== workspace?.id) {
+        notify.error(t("newRunModal.wrongWorkspace"));
+        return;
+      }
+      setUploadResult(selection);
+      setUploadStatus("success");
+      form.setFieldsValue({ device_config_id: undefined, mode: preferredDeterministicMode, parallel_workers: 1, max_steps: 30 });
+    },
+    onError: () => notify.error(t("newRunModal.localUnavailable")),
+  });
+
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadApp(file, (p) => setUploadProgress(p)),
     onSuccess: (data: AppUploadResponse) => {
@@ -347,8 +377,19 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
 
   const submitMutation = useMutation({
     mutationFn: createRunV2,
-    onSuccess: (run) => {
-      notify.success(t("newRunModal.started"));
+    onSuccess: async (run) => {
+      if (localBuild) {
+        try {
+          void queryClient.invalidateQueries({ queryKey: ["demo-quota", userId] });
+          await wakeLocalAgent(run.id, localBuild.key);
+          notify.success(t("newRunModal.started"));
+        } catch {
+          notify.error(t("newRunModal.wakeFailed"));
+        }
+      } else {
+        resumePolling();
+        notify.success(t("newRunModal.started"));
+      }
       queryClient.invalidateQueries({ queryKey: ["runs"] });
       onClose();
       navigate(`/runs/${run.id}/progress`);
@@ -357,7 +398,12 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data
           ?.detail ?? t("newRunModal.startFailed");
-      notify.error(detail);
+      if (detail === "demo_monthly_limit" || (localBuild && (err as {response?: {status?: number}})?.response?.status === 429)) {
+        void quota.refetch();
+        notify.error(t("newRunModal.noDemos"));
+      } else {
+        notify.error(detail);
+      }
     },
   });
 
@@ -462,7 +508,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     entrySessionMode === "auth_profile" ||
     (entrySessionMode === "fresh" && useScenarios);
 
-  const canSubmitRun = uploadStatus === "success" && Boolean(uploadResult) && Boolean(watchedDeviceId);
+  const canSubmitRun = !(localBuild && exhausted) && uploadStatus === "success" && Boolean(uploadResult) && Boolean(watchedDeviceId);
 
   return (
     <Modal
@@ -515,10 +561,12 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
             title: values.title || undefined,
             app_file_id: uploadResult.upload_id,
             device_config_id: values.device_config_id,
-            mode: values.mode,
-            llm_model_id: values.llm_model_id || undefined,
+            local_bundle_id: localBuild?.bundle_id,
+            local_platform: localBuild?.platform,
+            mode: localBuild ? "mc" : values.mode,
+            llm_model_id: localBuild ? undefined : values.llm_model_id || undefined,
             max_steps: values.max_steps,
-            parallel_workers: Number(values.parallel_workers) || 1,
+            parallel_workers: localBuild ? 1 : Number(values.parallel_workers) || 1,
             c_puct: values.c_puct,
             rollout_depth: values.rollout_depth,
             scenario_ids: useScenarios ? (values.scenario_ids ?? []) : [],
@@ -562,6 +610,12 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
             />
           }
         >
+          {quota.data && <Typography.Paragraph type={exhausted ? "danger" : "secondary"} aria-live="polite">
+            {t("newRunModal.demoQuota", { left: quota.data.remaining, limit: quota.data.limit, date: renewOn })}
+          </Typography.Paragraph>}
+          {localBuild && <Alert style={{ marginBottom: 10 }} type="info" showIcon
+            title={t("newRunModal.localHint")}
+            description={t(localBuild.byok ? "newRunModal.paidDemo" : "newRunModal.freeDemo")} />}
           {uploadStatus === "success" && uploadResult ? (
             <div
               style={{
@@ -585,6 +639,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                 style={{ padding: 0, fontSize: 12 }}
                 onClick={() => {
                   setUploadStatus("idle");
+                  if (localBuild) form.setFieldValue("max_steps", settingsQuery.data?.default_max_steps ?? 200);
                   setUploadResult(null);
                   form.setFieldValue("device_config_id", undefined);
                 }}
@@ -594,6 +649,12 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
             </div>
           ) : (
             <>
+              <Button block htmlType="button" style={{ marginBottom: 8 }}
+                onClick={() => localPicker.mutate()} loading={localPicker.isPending}
+                disabled={exhausted || !workspace?.id || uploadStatus === "uploading"}>
+                {t("newRunModal.selectLocal")}
+              </Button>
+              <div style={{ marginBottom: 8 }}>{t("newRunModal.localFormats")}</div>
               <Upload.Dragger
                 accept=".zip,.ipa,.apk,application/zip,application/vnd.android.package-archive,application/octet-stream"
                 showUploadList={false}
@@ -618,7 +679,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                   uploadMutation.mutate(file);
                   return false;
                 }}
-                disabled={uploadStatus === "uploading"}
+                disabled={localPicker.isPending || uploadStatus === "uploading"}
               >
                 <div
                   style={{
@@ -887,7 +948,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
             />
           }
         >
-          <Select options={modeOptions} loading={modesDict.isLoading} />
+          <Select disabled={!!localBuild} options={modeOptions} loading={modesDict.isLoading} />
         </Form.Item>
 
         {onlyCoreOnlyOnline &&
@@ -988,7 +1049,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
               children: (
                 <div style={{ paddingTop: 4 }}>
                   <Row gutter={12}>
-                    <Col xs={24} sm={12}>
+                    <Col xs={24} sm={localBuild ? 24 : 12}>
                       <Form.Item
                         name="title"
                         style={{ marginBottom: 12 }}
@@ -1007,7 +1068,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                       </Form.Item>
                     </Col>
 
-                    <Col xs={24} sm={12}>
+                    {!localBuild && <Col xs={24} sm={12}>
                       <Form.Item
                         name="llm_model_id"
                         style={{ marginBottom: 12 }}
@@ -1037,7 +1098,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                           }
                         />
                       </Form.Item>
-                    </Col>
+                    </Col>}
                   </Row>
 
                   <Row gutter={12}>
@@ -1068,6 +1129,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                         }
                       >
                         <Segmented
+                          disabled={!!localBuild}
                           block
                           options={[
                             { label: t("newRunModal.simulatorsCount_1"), value: 1 },

@@ -97,7 +97,7 @@ function formatReleasesCountLabel(count: number, isEn: boolean): string {
   return `${count} релизов`;
 }
 
-export function WhatsNewPlaque({ collapsed }: PlaqueProps) {
+export function WhatsNewPlaque({ collapsed, quiet }: PlaqueProps & { quiet?: boolean }) {
   const { t } = useTranslation();
   const { open, modalOpen } = useWhatsNew();
   const location = useLocation();
@@ -108,7 +108,7 @@ export function WhatsNewPlaque({ collapsed }: PlaqueProps) {
     queryFn: getUnreadReleaseNotes,
     enabled: isAuthed,
     staleTime: 30_000,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: quiet ? false : 5 * 60_000,
   });
   const unread = unreadQ.data?.unread_count ?? 0;
   const isActive = modalOpen || location.pathname.startsWith("/whats");

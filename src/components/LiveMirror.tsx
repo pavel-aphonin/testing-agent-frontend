@@ -4,7 +4,10 @@ import { useTranslation } from "react-i18next";
 
 import { apiClient } from "@/api/client";
 
+import { localFrame, viewKey } from "@/api/localDemo";
+
 interface Props {
+  local?: boolean;
   runId: string;
   /** Polling interval in ms when the upstream is up. 200ms ≈ 5 fps. */
   intervalMs?: number;
@@ -19,6 +22,7 @@ interface Props {
  */
 export function LiveMirror({
   runId,
+  local = false,
   intervalMs = 200,
   retryIntervalMs = 1500,
 }: Props) {
@@ -33,15 +37,20 @@ export function LiveMirror({
     let activeController: AbortController | null = null;
 
     setSrc(null);
+    if (local && !viewKey(runId)) return;
 
     const tick = async () => {
       if (!alive) return;
+      if (document.hidden) {
+        timer = setTimeout(tick, retryIntervalMs);
+        return;
+      }
       let nextDelay = intervalMs;
       const controller = new AbortController();
       activeController = controller;
 
       try {
-        const response = await apiClient.get(
+        const response = local ? await localFrame(runId, controller.signal) : await apiClient.get(
           `/api/runs/${runId}/mirror/snapshot`,
           { responseType: "blob", signal: controller.signal },
         );
@@ -76,7 +85,7 @@ export function LiveMirror({
         objectUrlRef.current = null;
       }
     };
-  }, [runId, intervalMs, retryIntervalMs]);
+  }, [runId, intervalMs, retryIntervalMs, local]);
 
   return (
     <div
@@ -90,7 +99,7 @@ export function LiveMirror({
         minHeight: 480,
       }}
     >
-      {src ? (
+      {local && !viewKey(runId) ? t("newRunModal.localWaiting") : src ? (
         <img
           src={src}
           alt={t("liveMirror.alt")}
