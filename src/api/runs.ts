@@ -1,7 +1,6 @@
 import { apiClient } from "@/api/client";
 import type {
   AppUploadResponse,
-  BaselineSnapshotRead,
   Paginated,
   Run,
   RunCreate,
@@ -79,26 +78,6 @@ export async function createRun(payload: RunCreate): Promise<Run> {
 export async function createRunV2(payload: RunCreateV2): Promise<Run> {
   const response = await apiClient.post<Run>("/api/runs/v2", payload);
   return response.data;
-}
-
-export async function listBaselineSnapshots(params?: {
-  workspaceId?: string | null;
-  bundleId?: string | null;
-  platform?: string | null;
-}): Promise<BaselineSnapshotRead[]> {
-  const query: Record<string, string> = {};
-  if (params?.workspaceId) query.workspace_id = params.workspaceId;
-  if (params?.bundleId) query.bundle_id = params.bundleId;
-  if (params?.platform) query.platform = params.platform;
-  const response = await apiClient.get<BaselineSnapshotRead[]>(
-    "/api/baseline-snapshots",
-    { params: query },
-  );
-  return response.data;
-}
-
-export async function deleteBaselineSnapshot(id: string): Promise<void> {
-  await apiClient.delete(`/api/baseline-snapshots/${id}`);
 }
 
 export async function listRecentUploads(): Promise<AppUploadResponse[]> {

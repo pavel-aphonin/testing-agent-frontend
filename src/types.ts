@@ -786,23 +786,10 @@ export interface Run {
   replay_of?: string | null;
   started_from_screen_hash?: string | null;
   app_file_path: string | null;
-  baseline_udid?: string | null;
-  save_baseline_name?: string | null;
+  device_config_id?: string | null;
+  install_mode?: BuildInstallMode;
+  reset_app_data?: boolean;
   auth_scenario_id?: string | null;
-}
-
-export interface BaselineSnapshotRead {
-  id: string;
-  workspace_id: string | null;
-  name: string;
-  bundle_id: string;
-  platform: string;
-  simulator_udid: string;
-  device_type: string | null;
-  os_version: string | null;
-  source_run_id: string | null;
-  created_by_user_id: string | null;
-  created_at: string;
 }
 
 export interface RunCreate {
@@ -1264,23 +1251,69 @@ export interface AppUploadResponse {
 
 // -------------------------------------------------------- Device configs
 
+export type DeviceKind = "emulator" | "physical";
+export type DeviceScope = "cloud" | "local";
+export type BuildInstallMode = "use_installed" | "side_by_side" | "replace";
+
+export interface InstalledAppBuild {
+  bundle_id: string;
+  base_bundle_id?: string | null;
+  app_name?: string | null;
+  version?: string | null;
+  build_number?: string | null;
+  upload_id?: string | null;
+  installed_at?: string | null;
+}
+
+export interface DiscoveredDeviceItem {
+  target_udid: string;
+  name: string;
+  platform: "ios" | "android";
+  device_kind: DeviceKind;
+  device_type: string;
+  device_identifier: string;
+  os_version: string;
+  os_identifier: string;
+  state: string;
+  runner_node_id?: string | null;
+  runner_name?: string | null;
+  scope_hint?: DeviceScope;
+  installed_apps: InstalledAppBuild[];
+}
+
 export interface DeviceConfigRead {
   id: string;
+  name: string;
+  device_kind: DeviceKind;
+  scope: DeviceScope;
+  workspace_id?: string | null;
+  owner_user_id?: string | null;
+  runner_node_id?: string | null;
   platform: "ios" | "android";
   device_type: string;
   device_identifier: string;
   os_version: string;
   os_identifier: string;
+  target_udid?: string | null;
+  provisioning_state?: string;
+  status_detail?: string | null;
+  installed_apps?: InstalledAppBuild[];
   is_active: boolean;
   created_at: string;
 }
 
 export interface DeviceConfigCreate {
+  name?: string;
+  device_kind?: DeviceKind;
+  scope?: DeviceScope;
   platform: "ios" | "android";
   device_type: string;
   device_identifier: string;
   os_version: string;
   os_identifier: string;
+  target_udid?: string | null;
+  runner_node_id?: string | null;
+  workspace_id?: string | null;
 }
 
 export interface SimulatorRuntime {
@@ -1298,22 +1331,21 @@ export interface SimulatorDeviceType {
 export interface SimulatorConfig {
   runtimes: SimulatorRuntime[];
   device_types: SimulatorDeviceType[];
+  discovered_devices?: DiscoveredDeviceItem[];
 }
 
 // ------------------------------------------------------------ Run V2
 
 export interface RunCreateV2 {
   title?: string;
-  app_file_id: string;
+  device_config_id: string;
+  install_mode?: BuildInstallMode;
+  app_file_id?: string | null;
+  installed_bundle_id?: string | null;
+  reset_app_data?: boolean;
   local_bundle_id?: string;
   local_platform?: "ios" | "android";
-  device_config_id: string;
   mode?: RunMode;
-  /**
-   * PER-106 #5: per-run LLM model override. When omitted the backend
-   * falls back to the user's AgentSettings.default_llm_model_id, and
-   * if that's empty too the worker keeps its env-var default.
-   */
   llm_model_id?: string | null;
   max_steps?: number;
   parallel_workers?: number;
@@ -1321,12 +1353,9 @@ export interface RunCreateV2 {
   rollout_depth?: number;
   scenario_ids?: string[];
   auth_scenario_id?: string | null;
-  baseline_udid?: string | null;
-  save_baseline_name?: string | null;
   test_data_ids?: string[];
   pbt_enabled?: boolean;
   workspace_id?: string | null;
-  /** attribute_id → value. Backend writes to AttributeValue rows. */
   attribute_values?: Record<string, unknown>;
 }
 

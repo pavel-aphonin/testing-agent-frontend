@@ -1,27 +1,34 @@
 import {
+  CloudOutlined,
   DeleteOutlined,
+  LaptopOutlined,
   MobileOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
+  TabletOutlined,
+  UsbOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
   Card,
+  Checkbox,
   Col,
   Form,
   Input,
   Popconfirm,
   Row,
+  Segmented,
   Select,
+  Space,
   Switch,
   Tag,
   Tooltip,
   Typography,
 } from "antd";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -37,15 +44,36 @@ import { PageHeader } from "@/components/PageHeader";
 import { useSystemDict } from "@/hooks/useSystemDictionaries";
 import { useUrlParam } from "@/hooks/useUrlState";
 import { useAuthStore } from "@/store/auth";
-import type { DeviceConfigRead } from "@/types";
+import { useWorkspaceStore } from "@/store/workspace";
+import type {
+  DeviceConfigRead,
+  DeviceKind,
+  DeviceScope,
+  DiscoveredDeviceItem,
+} from "@/types";
 import { humanizeSimMeta } from "@/utils/humanize";
 import { notify } from "@/utils/notify";
 import { useTagColorProps } from "@/utils/tagColor";
 
+type CategoryFilter =
+  | "all"
+  | "cloud_emulator"
+  | "local_emulator"
+  | "cloud_physical"
+  | "local_physical";
+
+type AddMode = "create_new" | "attach_emulator" | "attach_physical";
+
 interface AddDeviceForm {
+  scope: DeviceScope;
+  name?: string;
   platform: "ios" | "android";
-  device: string;
-  runtime: string;
+  device?: string;
+  runtime?: string;
+  discovered_key?: string;
+  target_udid?: string;
+  manual_model?: string;
+  manual_os?: string;
 }
 
 export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) {
@@ -53,25 +81,48 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
   const queryClient = useQueryClient();
   const [form] = Form.useForm<AddDeviceForm>();
   const me = useAuthStore((s) => s.user);
-  const hasPerm = (p: string) => Boolean(me?.is_superuser || me?.permissions?.includes(p));
-  const canCreate = hasPerm("devices.create");
-  const canEdit = hasPerm("devices.edit");
-  const canDelete = hasPerm("devices.delete");
+  const ws = useWorkspaceStore((s) => s.current);
+  const hasPerm = (p: string) =>
+    Boolean(
+      me?.is_superuser ||
+        me?.permissions?.includes(p) ||
+        me?.permissions?.includes("dictionaries.edit") ||
+        me?.role === "admin",
+    );
+  const canCreateCloud = hasPerm("devices.create");
+  const canEditCloud = hasPerm("devices.edit");
+  const canDeleteCloud = hasPerm("devices.delete");
+
   const tagColorProps = useTagColorProps();
   const platformsDict = useSystemDict("platforms");
   const activePlatformsDict = useSystemDict("platforms", true);
   const [searchQ, setSearchQ] = useUrlParam("q", "");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [addMode, setAddMode] = useState<AddMode>("create_new");
+  const [destroyOnHostById, setDestroyOnHostById] = useState<Record<string, boolean>>({});
 
   const devicesQuery = useQuery({
-    queryKey: ["admin-devices"],
-    queryFn: listAllDevices,
+    queryKey: ["admin-devices", ws?.id ?? "none"],
+    queryFn: () => listAllDevices(ws?.id),
   });
 
   const availableQuery = useQuery({
-    queryKey: ["available-configs"],
-    queryFn: getAvailableConfigs,
+    queryKey: ["available-configs", ws?.id ?? "none"],
+    queryFn: () => getAvailableConfigs(ws?.id),
     retry: false,
   });
+
+  useEffect(() => {
+    const curScope = form.getFieldValue("scope");
+    if (!curScope) {
+      form.setFieldsValue({
+        scope: canCreateCloud ? "cloud" : "local",
+        platform: "ios",
+      });
+    } else if (!canCreateCloud && curScope === "cloud") {
+      form.setFieldValue("scope", "local");
+    }
+  }, [canCreateCloud, form]);
 
   const createMutation = useMutation({
     mutationFn: createDeviceConfig,
@@ -79,9 +130,13 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
       notify.success(t("adminDevices.added"));
       queryClient.invalidateQueries({ queryKey: ["admin-devices"] });
       queryClient.invalidateQueries({ queryKey: ["active-devices"] });
+      const prevScope = form.getFieldValue("scope") ?? (canCreateCloud ? "cloud" : "local");
+      const prevPlatform = form.getFieldValue("platform") ?? "ios";
       form.resetFields();
+      form.setFieldsValue({ scope: prevScope, platform: prevPlatform });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
+    onError: (e: any) =>
+      notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const toggleMutation = useMutation({
@@ -91,20 +146,42 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
       queryClient.invalidateQueries({ queryKey: ["admin-devices"] });
       queryClient.invalidateQueries({ queryKey: ["active-devices"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
+    onError: (e: any) =>
+      notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: deleteDeviceConfig,
+    mutationFn: ({ id, destroyOnHost }: { id: string; destroyOnHost: boolean }) =>
+      deleteDeviceConfig(id, destroyOnHost),
     onSuccess: () => {
       notify.success(t("adminDevices.deleted"));
       queryClient.invalidateQueries({ queryKey: ["admin-devices"] });
       queryClient.invalidateQueries({ queryKey: ["active-devices"] });
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
+    onError: (e: any) =>
+      notify.error(e?.response?.data?.detail ?? t("common.error")),
   });
 
   const selectedPlatform = Form.useWatch("platform", form);
+
+  const registeredUdids = useMemo(() => {
+    const s = new Set<string>();
+    for (const d of devicesQuery.data ?? []) {
+      if (d.target_udid) s.add(d.target_udid);
+    }
+    return s;
+  }, [devicesQuery.data]);
+
+  const discoveredForMode = useMemo(() => {
+    const wantKind: DeviceKind =
+      addMode === "attach_physical" ? "physical" : "emulator";
+    return (availableQuery.data?.discovered_devices ?? []).filter(
+      (d) =>
+        d.device_kind === wantKind &&
+        (!selectedPlatform || d.platform === selectedPlatform) &&
+        !registeredUdids.has(d.target_udid),
+    );
+  }, [availableQuery.data?.discovered_devices, addMode, selectedPlatform, registeredUdids]);
 
   const deviceTypeOptions = useMemo(() => {
     if (!availableQuery.data) return [];
@@ -126,58 +203,249 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
       }));
   }, [availableQuery.data, selectedPlatform]);
 
+  const handleDiscoveredPick = (udid: string) => {
+    const found = (availableQuery.data?.discovered_devices ?? []).find(
+      (x: DiscoveredDeviceItem) => x.target_udid === udid,
+    );
+    if (!found) return;
+    form.setFieldsValue({
+      platform: found.platform,
+      name: found.name,
+      target_udid: found.target_udid,
+      manual_model: humanizeSimMeta(found.device_type) || found.device_type,
+      manual_os: humanizeSimMeta(found.os_version) || found.os_version,
+    });
+  };
+
   const onFinish = (values: AddDeviceForm) => {
-    const device = JSON.parse(values.device);
-    const runtime = JSON.parse(values.runtime);
+    const scope: DeviceScope = values.scope || (canCreateCloud ? "cloud" : "local");
+    if (addMode === "create_new") {
+      if (!values.device || !values.runtime) return;
+      const device = JSON.parse(values.device);
+      const runtime = JSON.parse(values.runtime);
+      createMutation.mutate({
+        name: (values.name || "").trim() || undefined,
+        device_kind: "emulator",
+        scope,
+        platform: values.platform,
+        device_type: device.name,
+        device_identifier: device.identifier,
+        os_version: runtime.name,
+        os_identifier: runtime.identifier,
+        workspace_id: ws?.id ?? null,
+      });
+      return;
+    }
+
+    const deviceKind: DeviceKind =
+      addMode === "attach_physical" ? "physical" : "emulator";
+    const found = (availableQuery.data?.discovered_devices ?? []).find(
+      (x) => x.target_udid === (values.target_udid || "").trim(),
+    );
+    const devType =
+      (values.manual_model || "").trim() ||
+      found?.device_type ||
+      (values.platform === "ios" ? "iPhone" : "Android Device");
+    const osVer =
+      (values.manual_os || "").trim() ||
+      found?.os_version ||
+      (values.platform === "ios" ? "iOS" : "Android");
+
     createMutation.mutate({
+      name: (values.name || "").trim() || found?.name || `${devType} · ${osVer}`,
+      device_kind: deviceKind,
+      scope,
       platform: values.platform,
-      device_type: device.name,
-      device_identifier: device.identifier,
-      os_version: runtime.name,
-      os_identifier: runtime.identifier,
+      device_type: devType,
+      device_identifier: found?.device_identifier || devType,
+      os_version: osVer,
+      os_identifier: found?.os_identifier || osVer,
+      target_udid: (values.target_udid || "").trim(),
+      runner_node_id: found?.runner_node_id ?? null,
+      workspace_id: ws?.id ?? null,
     });
   };
 
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: ["admin-devices"] });
+    queryClient.invalidateQueries({ queryKey: ["active-devices"] });
     queryClient.invalidateQueries({ queryKey: ["available-configs"] });
   };
+
+  const categoryCounts = useMemo(() => {
+    const all = devicesQuery.data ?? [];
+    return {
+      all: all.length,
+      cloud_emulator: all.filter(
+        (d) => d.scope === "cloud" && d.device_kind === "emulator",
+      ).length,
+      local_emulator: all.filter(
+        (d) => d.scope === "local" && d.device_kind === "emulator",
+      ).length,
+      cloud_physical: all.filter(
+        (d) => d.scope === "cloud" && d.device_kind === "physical",
+      ).length,
+      local_physical: all.filter(
+        (d) => d.scope === "local" && d.device_kind === "physical",
+      ).length,
+    };
+  }, [devicesQuery.data]);
 
   const filteredDevices = useMemo(() => {
     const rows = devicesQuery.data ?? [];
     const needle = searchQ.trim().toLowerCase();
-    if (!needle) return rows;
     return rows.filter((r) => {
+      if (categoryFilter === "cloud_emulator" && !(r.scope === "cloud" && r.device_kind === "emulator")) {
+        return false;
+      }
+      if (categoryFilter === "local_emulator" && !(r.scope === "local" && r.device_kind === "emulator")) {
+        return false;
+      }
+      if (categoryFilter === "cloud_physical" && !(r.scope === "cloud" && r.device_kind === "physical")) {
+        return false;
+      }
+      if (categoryFilter === "local_physical" && !(r.scope === "local" && r.device_kind === "physical")) {
+        return false;
+      }
+      if (!needle) return true;
       const dev = humanizeSimMeta(r.device_type).toLowerCase();
       const os = humanizeSimMeta(r.os_version).toLowerCase();
+      const nm = (r.name || "").toLowerCase();
+      const udid = (r.target_udid || "").toLowerCase();
       const plat = (
         platformsDict.byCode.get(r.platform)?.name ?? r.platform
       ).toLowerCase();
       return (
+        nm.includes(needle) ||
+        udid.includes(needle) ||
         dev.includes(needle) ||
         r.device_type.toLowerCase().includes(needle) ||
         os.includes(needle) ||
         r.os_version.toLowerCase().includes(needle) ||
-        plat.includes(needle) ||
-        r.platform.toLowerCase().includes(needle)
+        plat.includes(needle)
       );
     });
-  }, [devicesQuery.data, searchQ, platformsDict.byCode]);
+  }, [devicesQuery.data, categoryFilter, searchQ, platformsDict.byCode]);
+
+  const canManageRow = (r: DeviceConfigRead, action: "edit" | "delete") => {
+    if (r.scope === "local") {
+      return Boolean(me?.id && r.owner_user_id === me.id);
+    }
+    return action === "edit" ? canEditCloud : canDeleteCloud;
+  };
+
+  const renderStateBadge = (r: DeviceConfigRead) => {
+    const prov = r.provisioning_state || "ready";
+    const st = (r.status_detail || "").toLowerCase();
+    if (prov === "provisioning") {
+      return (
+        <Tag {...tagColorProps("processing", { margin: 0, fontSize: 11 })}>
+          {t("adminDevices.stateProvisioning")}
+        </Tag>
+      );
+    }
+    if (prov === "error") {
+      return (
+        <Tooltip title={r.status_detail}>
+          <Tag {...tagColorProps("red", { margin: 0, fontSize: 11 })}>
+            {t("adminDevices.stateError")}
+          </Tag>
+        </Tooltip>
+      );
+    }
+    if (st === "booted") {
+      return (
+        <Tag {...tagColorProps("green", { margin: 0, fontSize: 11 })}>
+          {t("adminDevices.stateBooted")}
+        </Tag>
+      );
+    }
+    if (st === "connected") {
+      return (
+        <Tag {...tagColorProps("green", { margin: 0, fontSize: 11 })}>
+          {t("adminDevices.stateConnected")}
+        </Tag>
+      );
+    }
+    return (
+      <Tag {...tagColorProps("default", { margin: 0, fontSize: 11 })}>
+        {t("adminDevices.stateShutdown")}
+      </Tag>
+    );
+  };
 
   const columns: DataTableColumn<DeviceConfigRead>[] = [
+    {
+      title: t("adminDevices.columns.name"),
+      dataIndex: "name",
+      key: "name",
+      minWidth: 210,
+      sorter: (a, b) => (a.name || "").localeCompare(b.name || ""),
+      render: (_: unknown, record) => {
+        const displayName =
+          record.name ||
+          [humanizeSimMeta(record.device_type), humanizeSimMeta(record.os_version)]
+            .filter(Boolean)
+            .join(" · ");
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <Space size={6} wrap>
+              <Typography.Text strong>{displayName}</Typography.Text>
+              {renderStateBadge(record)}
+            </Space>
+            {record.target_udid && (
+              <Typography.Text
+                type="secondary"
+                code
+                style={{ fontSize: 11, width: "fit-content" }}
+              >
+                {record.target_udid.length > 24
+                  ? `${record.target_udid.slice(0, 8)}…${record.target_udid.slice(-6)}`
+                  : record.target_udid}
+              </Typography.Text>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      title: t("adminDevices.columns.category"),
+      key: "category",
+      width: 195,
+      render: (_: unknown, r) => (
+        <Space size={4} wrap>
+          <Tag
+            icon={r.scope === "cloud" ? <CloudOutlined /> : <LaptopOutlined />}
+            {...tagColorProps(r.scope === "cloud" ? "blue" : "purple", {
+              margin: 0,
+              fontSize: 11,
+            })}
+          >
+            {r.scope === "cloud"
+              ? t("adminDevices.scopeCloudTag")
+              : t("adminDevices.scopeLocalTag")}
+          </Tag>
+          <Tag
+            icon={
+              r.device_kind === "physical" ? <UsbOutlined /> : <TabletOutlined />
+            }
+            {...tagColorProps(r.device_kind === "physical" ? "gold" : "cyan", {
+              margin: 0,
+              fontSize: 11,
+            })}
+          >
+            {r.device_kind === "physical"
+              ? t("adminDevices.kindPhysicalTag")
+              : t("adminDevices.kindEmulatorTag")}
+          </Tag>
+        </Space>
+      ),
+    },
     {
       title: t("adminDevices.columns.platform"),
       dataIndex: "platform",
       key: "platform",
-      width: 122,
-      filters:
-        platformsDict.rows.length > 0
-          ? platformsDict.rows.map((r) => ({ text: r.name, value: r.code }))
-          : [
-              { text: "iOS", value: "ios" },
-              { text: "Android", value: "android" },
-            ],
-      onFilter: (v, r) => r.platform === v,
+      width: 108,
       render: (p: unknown) => {
         const code = String(p ?? "");
         const ref = platformsDict.byCode.get(code);
@@ -195,40 +463,56 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
     },
     {
       title: t("adminDevices.columns.device"),
-      dataIndex: "device_type",
-      key: "device",
-      ellipsis: { showTitle: true },
-      sorter: (a, b) =>
-        humanizeSimMeta(a.device_type).localeCompare(humanizeSimMeta(b.device_type)),
-      render: (val: unknown) => {
-        const formatted = humanizeSimMeta(String(val ?? "")) || "—";
+      key: "model_os",
+      minWidth: 170,
+      render: (_: unknown, r) => {
+        const label = [
+          humanizeSimMeta(r.device_type) || r.device_type,
+          humanizeSimMeta(r.os_version) || r.os_version,
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
-          <Typography.Text
-            ellipsis={{ tooltip: formatted }}
-            style={{ display: "block", maxWidth: "100%" }}
-          >
-            {formatted}
+          <Typography.Text ellipsis={{ tooltip: label }} style={{ display: "block" }}>
+            {label || "—"}
           </Typography.Text>
         );
       },
     },
     {
-      title: t("adminDevices.columns.osVersion"),
-      dataIndex: "os_version",
-      key: "os",
-      width: 122,
-      ellipsis: { showTitle: true },
-      sorter: (a, b) =>
-        humanizeSimMeta(a.os_version).localeCompare(humanizeSimMeta(b.os_version)),
-      render: (val: unknown) => {
-        const formatted = humanizeSimMeta(String(val ?? "")) || "—";
+      title: t("adminDevices.columns.builds"),
+      key: "builds",
+      minWidth: 180,
+      render: (_: unknown, r) => {
+        const apps = r.installed_apps ?? [];
+        if (apps.length === 0) {
+          return (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t("adminDevices.installedBuildsEmpty")}
+            </Typography.Text>
+          );
+        }
+        const summary = apps
+          .map(
+            (a) =>
+              `${a.app_name || a.bundle_id}${a.version ? ` v${a.version}` : ""} (${a.bundle_id})`,
+          )
+          .join("\n");
         return (
-          <Typography.Text
-            ellipsis={{ tooltip: formatted }}
-            style={{ display: "block", maxWidth: "100%" }}
+          <Tooltip
+            title={<pre style={{ margin: 0, fontSize: 11, whiteSpace: "pre-wrap" }}>{summary}</pre>}
           >
-            {formatted}
-          </Typography.Text>
+            <Space size={4} wrap>
+              <Tag {...tagColorProps("geekblue", { margin: 0, fontSize: 11 })}>
+                {t("adminDevices.installedBuildsCount", { count: apps.length })}
+              </Tag>
+              {apps.slice(0, 2).map((a) => (
+                <Tag key={a.bundle_id} style={{ margin: 0, fontSize: 11 }}>
+                  {a.app_name || a.bundle_id}
+                </Tag>
+              ))}
+            </Space>
+          </Tooltip>
         );
       },
     },
@@ -236,70 +520,94 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
       title: t("adminDevices.columns.active"),
       dataIndex: "is_active",
       key: "active",
-      width: 92,
-      filters: [
-        { text: t("common.yes"), value: true as any },
-        { text: t("common.no"), value: false as any },
-      ],
-      onFilter: (v, r) => r.is_active === v,
+      width: 88,
       render: (active: unknown, record) => (
         <Switch
           checked={active as boolean}
-          disabled={!canEdit}
+          disabled={!canManageRow(record, "edit")}
           loading={
             toggleMutation.isPending && toggleMutation.variables?.id === record.id
           }
           aria-label={t("adminDevices.toggleAria", {
-            device: humanizeSimMeta(record.device_type) || record.device_type,
+            device: record.name || humanizeSimMeta(record.device_type),
             os: humanizeSimMeta(record.os_version) || record.os_version,
           })}
-          onChange={(v) =>
-            toggleMutation.mutate({ id: record.id, active: v })
-          }
+          onChange={(v) => toggleMutation.mutate({ id: record.id, active: v })}
           size="small"
         />
       ),
     },
-    ...(canDelete
-      ? [
-          {
-            title: t("common.actions"),
-            key: "actions",
-            width: 88,
-            toggleable: false,
-            render: (_: unknown, record: DeviceConfigRead) => {
-              const delLabel = t("adminDevices.deleteAria", {
-                device: humanizeSimMeta(record.device_type) || record.device_type,
-                os: humanizeSimMeta(record.os_version) || record.os_version,
-              });
-              return (
-                <Popconfirm
-                  title={t("adminDevices.deleteConfirm")}
-                  onConfirm={() => deleteMutation.mutate(record.id)}
-                  okText={t("common.delete")}
-                  cancelText={t("common.cancel")}
-                  okButtonProps={{ danger: true }}
+    {
+      title: t("common.actions"),
+      key: "actions",
+      width: 84,
+      toggleable: false,
+      render: (_: unknown, record: DeviceConfigRead) => {
+        if (!canManageRow(record, "delete")) return null;
+        const canDestroyDisk =
+          record.device_kind === "emulator" && Boolean(record.target_udid);
+        const destroyChecked = Boolean(destroyOnHostById[record.id]);
+        const delLabel = t("adminDevices.deleteAria", {
+          device: record.name || humanizeSimMeta(record.device_type),
+          os: humanizeSimMeta(record.os_version) || record.os_version,
+        });
+        return (
+          <Popconfirm
+            title={t("adminDevices.deleteConfirm")}
+            description={
+              canDestroyDisk ? (
+                <Checkbox
+                  checked={destroyChecked}
+                  onChange={(e) =>
+                    setDestroyOnHostById((prev) => ({
+                      ...prev,
+                      [record.id]: e.target.checked,
+                    }))
+                  }
                 >
-                  <Tooltip title={t("common.delete")}>
-                    <Button
-                      danger
-                      type="text"
-                      icon={<DeleteOutlined />}
-                      size="small"
-                      aria-label={delLabel}
-                      loading={
-                        deleteMutation.isPending && deleteMutation.variables === record.id
-                      }
-                      style={{ minWidth: 28, minHeight: 28 }}
-                    />
-                  </Tooltip>
-                </Popconfirm>
-              );
-            },
-          },
-        ]
-      : []),
+                  {t("adminDevices.destroyOnHostCheckbox")}
+                </Checkbox>
+              ) : undefined
+            }
+            onConfirm={() =>
+              deleteMutation.mutate({
+                id: record.id,
+                destroyOnHost: canDestroyDisk && destroyChecked,
+              })
+            }
+            okText={t("common.delete")}
+            cancelText={t("common.cancel")}
+            okButtonProps={{ danger: true }}
+          >
+            <Tooltip title={t("common.delete")}>
+              <Button
+                danger
+                type="text"
+                icon={<DeleteOutlined />}
+                size="small"
+                aria-label={delLabel}
+                loading={
+                  deleteMutation.isPending &&
+                  deleteMutation.variables?.id === record.id
+                }
+                style={{ minWidth: 28, minHeight: 28 }}
+              />
+            </Tooltip>
+          </Popconfirm>
+        );
+      },
+    },
   ];
+
+  const platformOpts =
+    activePlatformsDict.rows.length > 0
+      ? activePlatformsDict.rows
+          .filter((r) => r.code === "ios" || r.code === "android")
+          .map((r) => ({ value: r.code, label: r.name }))
+      : [
+          { value: "ios", label: "iOS" },
+          { value: "android", label: "Android" },
+        ];
 
   return (
     <>
@@ -337,9 +645,9 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
       )}
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} xl={embedded ? 24 : 8}>
+        <Col xs={24}>
           <Card title={t("adminDevices.addTitle")} size="small">
-            {availableQuery.isError && (
+            {availableQuery.isError && addMode === "create_new" && (
               <Alert
                 type="warning"
                 showIcon
@@ -352,96 +660,294 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
               form={form}
               layout="vertical"
               onFinish={onFinish}
-              disabled={!availableQuery.data || !canCreate}
+              initialValues={{
+                scope: canCreateCloud ? "cloud" : "local",
+                platform: "ios",
+              }}
             >
-              <Row gutter={[12, 4]} align="bottom">
-                <Col xs={24} sm={12} xl={embedded ? 12 : 24} xxl={embedded ? 6 : 24}>
+              <Row gutter={[12, 8]}>
+                <Col xs={24} lg={10}>
                   <Form.Item
-                    name="platform"
-                    label={t("adminDevices.platform")}
-                    rules={[
-                      {
-                        required: true,
-                        message: t("adminDevices.selectPlatformRequired"),
-                      },
-                    ]}
+                    name="scope"
+                    label={t("adminDevices.scopeLabel")}
+                    style={{ marginBottom: 8 }}
                   >
-                    <Select
-                      placeholder={t("adminDevices.selectPlatformPlaceholder")}
-                      options={
-                        activePlatformsDict.rows.length > 0
-                          ? activePlatformsDict.rows.map((r) => ({
-                              value: r.code,
-                              label: r.name,
-                            }))
-                          : [{ value: "ios", label: "iOS (iPhone / iPad)" }]
-                      }
-                      onChange={() => {
-                        form.setFieldsValue({ device: undefined, runtime: undefined });
-                      }}
-                    />
-                  </Form.Item>
-                </Col>
-
-                <Col xs={24} sm={12} xl={embedded ? 12 : 24} xxl={embedded ? 7 : 24}>
-                  <Form.Item
-                    name="device"
-                    label={t("adminDevices.deviceType")}
-                    rules={[
-                      {
-                        required: true,
-                        message: t("adminDevices.selectDeviceRequired"),
-                      },
-                    ]}
-                  >
-                    <Select
-                      showSearch={{ optionFilterProp: "label" }}
-                      options={deviceTypeOptions}
-                      placeholder={t("adminDevices.selectDevice")}
-                    />
-                  </Form.Item>
-                </Col>
-
-                <Col xs={24} sm={12} xl={embedded ? 12 : 24} xxl={embedded ? 6 : 24}>
-                  <Form.Item
-                    name="runtime"
-                    label={t("adminDevices.osVersion")}
-                    rules={[
-                      {
-                        required: true,
-                        message: t("adminDevices.selectOsRequired"),
-                      },
-                    ]}
-                  >
-                    <Select
-                      showSearch={{ optionFilterProp: "label" }}
-                      options={runtimeOptions}
-                      placeholder={t("adminDevices.selectOs")}
-                    />
-                  </Form.Item>
-                </Col>
-
-                <Col xs={24} sm={12} xl={embedded ? 12 : 24} xxl={embedded ? 5 : 24}>
-                  <Form.Item label={embedded ? " " : undefined} colon={false}>
-                    <Button
-                      type="primary"
-                      htmlType="submit"
-                      icon={<PlusOutlined />}
-                      loading={createMutation.isPending}
+                    <Segmented
                       block
-                    >
-                      {t("adminDevices.addShort")}
-                    </Button>
+                      options={[
+                        {
+                          label: t("adminDevices.scopeCloud"),
+                          value: "cloud",
+                          disabled: !canCreateCloud,
+                        },
+                        {
+                          label: t("adminDevices.scopeLocal"),
+                          value: "local",
+                        },
+                      ]}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} lg={14}>
+                  <Form.Item
+                    label={t("adminDevices.addModeLabel")}
+                    style={{ marginBottom: 8 }}
+                  >
+                    <Segmented
+                      block
+                      value={addMode}
+                      onChange={(val) => {
+                        setAddMode(val as AddMode);
+                        form.setFieldsValue({
+                          discovered_key: undefined,
+                          target_udid: undefined,
+                        });
+                      }}
+                      options={[
+                        {
+                          label: t("adminDevices.addModeCreateNew"),
+                          value: "create_new",
+                        },
+                        {
+                          label: t("adminDevices.addModeAttachEmulator"),
+                          value: "attach_emulator",
+                        },
+                        {
+                          label: t("adminDevices.addModeAttachPhysical"),
+                          value: "attach_physical",
+                        },
+                      ]}
+                    />
                   </Form.Item>
                 </Col>
               </Row>
+
+              {addMode === "create_new" ? (
+                <Row gutter={[12, 4]} align="bottom">
+                  <Col xs={24} sm={12} lg={4}>
+                    <Form.Item
+                      name="platform"
+                      label={t("adminDevices.platform")}
+                      rules={[
+                        {
+                          required: true,
+                          message: t("adminDevices.selectPlatformRequired"),
+                        },
+                      ]}
+                    >
+                      <Select
+                        options={platformOpts}
+                        onChange={() =>
+                          form.setFieldsValue({
+                            device: undefined,
+                            runtime: undefined,
+                          })
+                        }
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} lg={6}>
+                    <Form.Item
+                      name="device"
+                      label={t("adminDevices.deviceType")}
+                      rules={[
+                        {
+                          required: true,
+                          message: t("adminDevices.selectDeviceRequired"),
+                        },
+                      ]}
+                    >
+                      <Select
+                        showSearch={{ optionFilterProp: "label" }}
+                        options={deviceTypeOptions}
+                        placeholder={t("adminDevices.selectDevice")}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} lg={5}>
+                    <Form.Item
+                      name="runtime"
+                      label={t("adminDevices.osVersion")}
+                      rules={[
+                        {
+                          required: true,
+                          message: t("adminDevices.selectOsRequired"),
+                        },
+                      ]}
+                    >
+                      <Select
+                        showSearch={{ optionFilterProp: "label" }}
+                        options={runtimeOptions}
+                        placeholder={t("adminDevices.selectOs")}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} lg={5}>
+                    <Form.Item
+                      name="name"
+                      label={t("adminDevices.nameLabel")}
+                    >
+                      <Input
+                        allowClear
+                        maxLength={200}
+                        placeholder={t("adminDevices.namePlaceholder")}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} lg={4}>
+                    <Form.Item label=" " colon={false}>
+                      <Button
+                        type="primary"
+                        htmlType="submit"
+                        icon={<PlusOutlined />}
+                        loading={createMutation.isPending}
+                        disabled={!availableQuery.data}
+                        block
+                      >
+                        {t("adminDevices.addShort")}
+                      </Button>
+                    </Form.Item>
+                  </Col>
+                </Row>
+              ) : (
+                <>
+                  <Row gutter={[12, 4]}>
+                    <Col xs={24} sm={8} lg={4}>
+                      <Form.Item
+                        name="platform"
+                        label={t("adminDevices.platform")}
+                        rules={[
+                          {
+                            required: true,
+                            message: t("adminDevices.selectPlatformRequired"),
+                          },
+                        ]}
+                      >
+                        <Select
+                          options={platformOpts}
+                          onChange={() =>
+                            form.setFieldsValue({
+                              discovered_key: undefined,
+                              target_udid: undefined,
+                            })
+                          }
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={16} lg={10}>
+                      <Form.Item
+                        name="discovered_key"
+                        label={t("adminDevices.discoveredSelectLabel")}
+                        extra={
+                          discoveredForMode.length === 0
+                            ? t("adminDevices.noDiscoveredHint")
+                            : undefined
+                        }
+                      >
+                        <Select
+                          allowClear
+                          showSearch={{ optionFilterProp: "label" }}
+                          placeholder={t("adminDevices.discoveredSelectPlaceholder")}
+                          options={discoveredForMode.map((d) => ({
+                            value: d.target_udid,
+                            label: `${d.name} · ${humanizeSimMeta(d.os_version) || d.os_version}${
+                              d.installed_apps.length > 0
+                                ? ` (${t("adminDevices.installedBuildsCount", {
+                                    count: d.installed_apps.length,
+                                  })})`
+                                : ""
+                            }`,
+                          }))}
+                          onChange={(val) => {
+                            if (val) handleDiscoveredPick(val);
+                          }}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={12} lg={6}>
+                      <Form.Item
+                        name="target_udid"
+                        label={t("adminDevices.targetUdidLabel")}
+                        rules={[
+                          {
+                            required: true,
+                            message: t("adminDevices.targetUdidRequired"),
+                          },
+                        ]}
+                      >
+                        <Input
+                          allowClear
+                          placeholder={t("adminDevices.targetUdidPlaceholder")}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={12} lg={4}>
+                      <Form.Item
+                        name="name"
+                        label={t("adminDevices.nameLabel")}
+                      >
+                        <Input
+                          allowClear
+                          maxLength={200}
+                          placeholder={t("adminDevices.namePlaceholder")}
+                        />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                  <Row gutter={[12, 4]} align="bottom">
+                    <Col xs={24} sm={10} lg={10}>
+                      <Form.Item
+                        name="manual_model"
+                        label={t("adminDevices.manualModelLabel")}
+                        style={{ marginBottom: 4 }}
+                      >
+                        <Input
+                          allowClear
+                          placeholder={t("adminDevices.manualModelPlaceholder")}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={10} lg={10}>
+                      <Form.Item
+                        name="manual_os"
+                        label={t("adminDevices.manualOsLabel")}
+                        style={{ marginBottom: 4 }}
+                      >
+                        <Input
+                          allowClear
+                          placeholder={t("adminDevices.manualOsPlaceholder")}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col xs={24} sm={4} lg={4}>
+                      <Form.Item style={{ marginBottom: 4 }}>
+                        <Button
+                          type="primary"
+                          htmlType="submit"
+                          icon={<PlusOutlined />}
+                          loading={createMutation.isPending}
+                          block
+                        >
+                          {t("adminDevices.addShort")}
+                        </Button>
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                </>
+              )}
             </Form>
           </Card>
         </Col>
 
-        <Col xs={24} xl={embedded ? 24 : 16}>
+        <Col xs={24}>
           <Card
-            title={`${t("adminDevices.activeTitle")} (${filteredDevices.length})`}
+            title={
+              <Space size={10} wrap>
+                <span>
+                  {t("adminDevices.activeTitle")} ({filteredDevices.length})
+                </span>
+              </Space>
+            }
             extra={
               <Input
                 allowClear
@@ -456,8 +962,37 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
             }
             size="small"
           >
+            <div style={{ marginBottom: 12, overflowX: "auto" }}>
+              <Segmented
+                value={categoryFilter}
+                onChange={(v) => setCategoryFilter(v as CategoryFilter)}
+                options={[
+                  {
+                    label: `${t("adminDevices.filterAll")} (${categoryCounts.all})`,
+                    value: "all",
+                  },
+                  {
+                    label: `${t("adminDevices.filterCloudEmulators")} (${categoryCounts.cloud_emulator})`,
+                    value: "cloud_emulator",
+                  },
+                  {
+                    label: `${t("adminDevices.filterLocalEmulators")} (${categoryCounts.local_emulator})`,
+                    value: "local_emulator",
+                  },
+                  {
+                    label: `${t("adminDevices.filterCloudPhysical")} (${categoryCounts.cloud_physical})`,
+                    value: "cloud_physical",
+                  },
+                  {
+                    label: `${t("adminDevices.filterLocalPhysical")} (${categoryCounts.local_physical})`,
+                    value: "local_physical",
+                  },
+                ]}
+              />
+            </div>
+
             <DataTable<DeviceConfigRead>
-              tableKey="devices"
+              tableKey="devices-v017"
               rowKey="id"
               fitContainer
               columns={columns}
@@ -468,13 +1003,20 @@ export function AdminDevices({ embedded = false }: { embedded?: boolean } = {}) 
               pagination={false}
               size="small"
               locale={{
-                emptyText: devicesQuery.isLoading ? undefined : searchQ.trim() ? (
+                emptyText: devicesQuery.isLoading ? undefined : searchQ.trim() ||
+                  categoryFilter !== "all" ? (
                   <EmptyState
                     compact
                     icon={<MobileOutlined />}
                     title={t("adminDevices.noSearchResults")}
                     primaryAction={
-                      <Button size="small" onClick={() => setSearchQ("")}>
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          setSearchQ("");
+                          setCategoryFilter("all");
+                        }}
+                      >
                         {t("common.reset")}
                       </Button>
                     }

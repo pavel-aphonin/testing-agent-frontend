@@ -13,6 +13,7 @@ import { track2Translations } from "./tracks/track2";
 import { track3Translations } from "./tracks/track3";
 import { track4Translations } from "./tracks/track4";
 import { v016RunnersTranslations } from "./tracks/v016_runners";
+import { v017DevicesTranslations } from "./tracks/v017_devices";
 
 type DictObj = Record<string, unknown>;
 
@@ -49,6 +50,7 @@ const ru = deepMerge(
   round2CTranslations.ru as DictObj,
   round2DTranslations.ru as DictObj,
   v016RunnersTranslations.ru as DictObj,
+  v017DevicesTranslations.ru as DictObj,
 );
 
 const en = deepMerge(
@@ -61,6 +63,7 @@ const en = deepMerge(
   round2CTranslations.en as DictObj,
   round2DTranslations.en as DictObj,
   v016RunnersTranslations.en as DictObj,
+  v017DevicesTranslations.en as DictObj,
 );
 
 const initialLang = resolveInitialLang();

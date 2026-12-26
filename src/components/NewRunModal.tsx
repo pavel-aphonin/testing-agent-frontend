@@ -1,4 +1,4 @@
-import { DeleteOutlined, InboxOutlined } from "@ant-design/icons";
+import { InboxOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -12,27 +12,30 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Row,
   Segmented,
   Select,
   Space,
   Switch,
   Tag,
-  Tooltip,
   Typography,
   Upload,
   theme,
 } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { chooseLocalBuild, wakeLocalAgent, resumePolling, type LocalSelection } from "@/api/localDemo";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 
 import { listAttributes } from "@/api/attributes";
 import { listDictionaryItems } from "@/api/customDictionaries";
 import { listActiveDevices } from "@/api/devices";
+import {
+  chooseLocalBuild,
+  resumePolling,
+  wakeLocalAgent,
+  type LocalSelection,
+} from "@/api/localDemo";
 import { listActiveModels } from "@/api/models";
 import {
   isRunnerOnline,
@@ -42,8 +45,6 @@ import {
 import {
   createRunV2,
   getDemoQuota,
-  deleteBaselineSnapshot,
-  listBaselineSnapshots,
   listRecentUploads,
   uploadApp,
 } from "@/api/runs";
@@ -58,16 +59,16 @@ import { useWorkspaceStore } from "@/store/workspace";
 import type {
   AppUploadResponse,
   AttributeRead,
-  BaselineSnapshotRead,
+  BuildInstallMode,
   DeviceConfigRead,
   RunCreateV2,
   RunMode,
   TestDataRead,
 } from "@/types";
+import { humanizeSimMeta } from "@/utils/humanize";
 import { notify } from "@/utils/notify";
 import { useTagColorProps } from "@/utils/tagColor";
 import { buildTree } from "@/utils/tree";
-import { humanizeSimMeta } from "@/utils/humanize";
 
 const MASKED_TEST_DATA_TOKENS = [
   "password",
@@ -90,6 +91,7 @@ function maskVaultValue(entry: TestDataRead): string {
 }
 
 type UploadStatus = "idle" | "uploading" | "success" | "error";
+type BuildSourceMode = "installed" | "new";
 
 interface NewRunModalProps {
   open: boolean;
@@ -110,21 +112,36 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     staleTime: 0,
     retry: 1,
   });
-  const exhausted = quota.data?.remaining === 0 && Date.parse(quota.data.reset_at) > Date.now();
-  const renewOn = quota.data && new Date(quota.data.reset_at).toLocaleDateString(i18n.language,
-    { day: "numeric", month: "long", timeZone: "UTC" });
+  const exhausted =
+    quota.data?.remaining === 0 && Date.parse(quota.data.reset_at) > Date.now();
+  const renewOn =
+    quota.data &&
+    new Date(quota.data.reset_at).toLocaleDateString(i18n.language, {
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    });
+
+  const [buildSourceMode, setBuildSourceMode] = useState<BuildSourceMode>("new");
+  const [coexistingStrategy, setCoexistingStrategy] = useState<
+    "side_by_side" | "replace"
+  >("side_by_side");
+  const [resetAppData, setResetAppData] = useState(false);
 
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>("idle");
-  const [uploadResult, setUploadResult] = useState<AppUploadResponse | null>(null);
-  const localBuild = uploadResult?.upload_id.startsWith("local:") ? uploadResult as LocalSelection : null;
+  const [uploadResult, setUploadResult] = useState<AppUploadResponse | null>(
+    null,
+  );
+  const localBuild = uploadResult?.upload_id.startsWith("local:")
+    ? (uploadResult as LocalSelection)
+    : null;
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [useScenarios, setUseScenarios] = useState(false);
   const [pbtEnabled, setPbtEnabled] = useState(false);
   const [selectedTestDataIds, setSelectedTestDataIds] = useState<string[]>([]);
   const [entrySessionMode, setEntrySessionMode] = useState<
-    "fresh" | "auth_profile" | "snapshot"
+    "fresh" | "auth_profile"
   >("fresh");
-  const [saveBaselineEnabled, setSaveBaselineEnabled] = useState(false);
 
   const modesDict = useSystemDict("exploration-modes", true);
   const platformsDict = useSystemDict("platforms");
@@ -150,8 +167,8 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
   });
 
   const devicesQuery = useQuery({
-    queryKey: ["active-devices"],
-    queryFn: listActiveDevices,
+    queryKey: ["active-devices", workspace?.id ?? "none"],
+    queryFn: () => listActiveDevices(workspace?.id),
     enabled: open,
   });
 
@@ -178,20 +195,6 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     queryKey: ["scenarios", "active", workspace?.id ?? "none"],
     queryFn: () => listScenarios(workspace?.id, { onlyActive: true }),
     enabled: open && (useScenarios || entrySessionMode === "auth_profile"),
-  });
-
-  const baselineSnapshotsQuery = useQuery({
-    queryKey: [
-      "baseline-snapshots",
-      workspace?.id ?? "none",
-      uploadResult?.bundle_id ?? "all",
-    ],
-    queryFn: () =>
-      listBaselineSnapshots({
-        workspaceId: workspace?.id,
-        bundleId: uploadResult?.bundle_id ?? null,
-      }),
-    enabled: open,
   });
 
   const testDataQuery = useQuery({
@@ -229,10 +232,91 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     return "deterministic";
   }, [modeOptions]);
 
-  const filteredDevices = (devicesQuery.data ?? []).filter(
-    (d: DeviceConfigRead) =>
-      !uploadResult || d.platform === uploadResult.platform,
+  const watchedMode = Form.useWatch("mode", form);
+  const watchedDeviceId = Form.useWatch("device_config_id", form);
+  const watchedInstalledBundleId = Form.useWatch("installed_bundle_id", form);
+  const watchedTitle = Form.useWatch("title", form);
+  const watchedModelId = Form.useWatch("llm_model_id", form);
+  const watchedMaxSteps = Form.useWatch("max_steps", form);
+  const watchedWorkers = Form.useWatch("parallel_workers", form);
+  const watchedCPuct = Form.useWatch("c_puct", form);
+  const watchedRollout = Form.useWatch("rollout_depth", form);
+
+  const selectedDevice = useMemo(
+    () =>
+      (devicesQuery.data ?? []).find(
+        (d: DeviceConfigRead) => d.id === watchedDeviceId,
+      ) ?? null,
+    [devicesQuery.data, watchedDeviceId],
   );
+
+  const installedBuildsOnDevice = useMemo(
+    () => selectedDevice?.installed_apps ?? [],
+    [selectedDevice],
+  );
+
+  const filteredDevices = useMemo(
+    () =>
+      (devicesQuery.data ?? []).filter(
+        (d: DeviceConfigRead) =>
+          buildSourceMode === "installed" ||
+          !uploadResult ||
+          d.platform === uploadResult.platform,
+      ),
+    [devicesQuery.data, buildSourceMode, uploadResult],
+  );
+
+  const groupedDeviceOptions = useMemo(() => {
+    const formatDevLabel = (d: DeviceConfigRead) => {
+      const platName =
+        platformsDict.byCode.get(d.platform)?.name ??
+        (d.platform === "ios" ? "iOS" : "Android");
+      const meta = [
+        d.name,
+        platName,
+        humanizeSimMeta(d.device_type) || d.device_type,
+        humanizeSimMeta(d.os_version) || d.os_version,
+      ]
+        .filter(Boolean)
+        .filter((v, idx, arr) => idx === 0 || !arr[0].includes(v))
+        .join(" · ");
+      const buildCount = (d.installed_apps ?? []).length;
+      return buildCount > 0
+        ? `${meta} (${t("adminDevices.installedBuildsCount", { count: buildCount })})`
+        : meta;
+    };
+
+    const groups: {
+      label: string;
+      options: { value: string; label: string }[];
+    }[] = [
+      {
+        label: t("newRunModal.groupCloudEmulators"),
+        options: filteredDevices
+          .filter((d) => d.scope !== "local" && d.device_kind !== "physical")
+          .map((d) => ({ value: d.id, label: formatDevLabel(d) })),
+      },
+      {
+        label: t("newRunModal.groupLocalEmulators"),
+        options: filteredDevices
+          .filter((d) => d.scope === "local" && d.device_kind !== "physical")
+          .map((d) => ({ value: d.id, label: formatDevLabel(d) })),
+      },
+      {
+        label: t("newRunModal.groupCloudPhysical"),
+        options: filteredDevices
+          .filter((d) => d.scope !== "local" && d.device_kind === "physical")
+          .map((d) => ({ value: d.id, label: formatDevLabel(d) })),
+      },
+      {
+        label: t("newRunModal.groupLocalPhysical"),
+        options: filteredDevices
+          .filter((d) => d.scope === "local" && d.device_kind === "physical")
+          .map((d) => ({ value: d.id, label: formatDevLabel(d) })),
+      },
+    ];
+    return groups.filter((g) => g.options.length > 0);
+  }, [filteredDevices, platformsDict.byCode, t]);
 
   useEffect(() => {
     if (!open) {
@@ -245,6 +329,9 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
       form.resetFields();
+      setBuildSourceMode("new");
+      setCoexistingStrategy("side_by_side");
+      setResetAppData(false);
       setUploadStatus("idle");
       setUploadResult(null);
       setUploadProgress(null);
@@ -252,7 +339,6 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
       setPbtEnabled(false);
       setSelectedTestDataIds([]);
       setEntrySessionMode("fresh");
-      setSaveBaselineEnabled(false);
       if (settingsQuery.data) {
         appliedSettingsRef.current = true;
         const initialMode = onlyCoreOnlyOnline
@@ -302,7 +388,8 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
         !form.isFieldTouched("llm_model_id") &&
         !form.getFieldValue("llm_model_id")
       ) {
-        patch.llm_model_id = settingsQuery.data.default_llm_model_id ?? undefined;
+        patch.llm_model_id =
+          settingsQuery.data.default_llm_model_id ?? undefined;
       }
       if (Object.keys(patch).length > 0) {
         form.setFieldsValue(patch);
@@ -327,6 +414,28 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     modesDict.isLoading,
   ]);
 
+  const handleDeviceChanged = (devId: string) => {
+    const dev = (devicesQuery.data ?? []).find((d) => d.id === devId);
+    const apps = dev?.installed_apps ?? [];
+    if (apps.length > 0 && !uploadResult) {
+      setBuildSourceMode("installed");
+      form.setFieldValue("installed_bundle_id", apps[0].bundle_id);
+    } else if (apps.length === 0 && buildSourceMode === "installed") {
+      setBuildSourceMode("new");
+      form.setFieldValue("installed_bundle_id", undefined);
+    } else if (
+      apps.length > 0 &&
+      watchedInstalledBundleId &&
+      !apps.some((a) => a.bundle_id === watchedInstalledBundleId)
+    ) {
+      form.setFieldValue("installed_bundle_id", apps[0].bundle_id);
+    }
+    if (dev && uploadResult && dev.platform !== uploadResult.platform) {
+      setUploadResult(null);
+      setUploadStatus("idle");
+    }
+  };
+
   const localPicker = useMutation({
     mutationFn: chooseLocalBuild,
     onSuccess: (selection) => {
@@ -335,9 +444,17 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
         notify.error(t("newRunModal.wrongWorkspace"));
         return;
       }
+      setBuildSourceMode("new");
       setUploadResult(selection);
       setUploadStatus("success");
-      form.setFieldsValue({ device_config_id: undefined, mode: preferredDeterministicMode, parallel_workers: 1, max_steps: 30 });
+      if (selectedDevice && selectedDevice.platform !== selection.platform) {
+        form.setFieldValue("device_config_id", undefined);
+      }
+      form.setFieldsValue({
+        mode: preferredDeterministicMode,
+        parallel_workers: 1,
+        max_steps: 30,
+      });
     },
     onError: () => notify.error(t("newRunModal.localUnavailable")),
   });
@@ -345,10 +462,13 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadApp(file, (p) => setUploadProgress(p)),
     onSuccess: (data: AppUploadResponse) => {
+      setBuildSourceMode("new");
       setUploadStatus("success");
       setUploadResult(data);
       setUploadProgress(null);
-      form.setFieldValue("device_config_id", undefined);
+      if (selectedDevice && selectedDevice.platform !== data.platform) {
+        form.setFieldValue("device_config_id", undefined);
+      }
     },
     onError: () => {
       setUploadStatus("error");
@@ -357,30 +477,14 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     },
   });
 
-  const deleteSnapshotMutation = useMutation({
-    mutationFn: (snap: { id: string; simulator_udid: string }) =>
-      deleteBaselineSnapshot(snap.id),
-    onSuccess: (_, snap) => {
-      notify.success(t("newRunModal.snapshotDeleted"));
-      if (form.getFieldValue("baseline_udid") === snap.simulator_udid) {
-        form.setFieldValue("baseline_udid", undefined);
-      }
-      queryClient.invalidateQueries({ queryKey: ["baseline-snapshots"] });
-    },
-    onError: (err: unknown) => {
-      const detail =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? t("newRunModal.snapshotDeleteFailed");
-      notify.error(detail);
-    },
-  });
-
   const submitMutation = useMutation({
     mutationFn: createRunV2,
     onSuccess: async (run) => {
       if (localBuild) {
         try {
-          void queryClient.invalidateQueries({ queryKey: ["demo-quota", userId] });
+          void queryClient.invalidateQueries({
+            queryKey: ["demo-quota", userId],
+          });
           await wakeLocalAgent(run.id, localBuild.key);
           notify.success(t("newRunModal.started"));
         } catch {
@@ -391,6 +495,8 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
         notify.success(t("newRunModal.started"));
       }
       queryClient.invalidateQueries({ queryKey: ["runs"] });
+      queryClient.invalidateQueries({ queryKey: ["active-devices"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-devices"] });
       onClose();
       navigate(`/runs/${run.id}/progress`);
     },
@@ -398,7 +504,11 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data
           ?.detail ?? t("newRunModal.startFailed");
-      if (detail === "demo_monthly_limit" || (localBuild && (err as {response?: {status?: number}})?.response?.status === 429)) {
+      if (
+        detail === "demo_monthly_limit" ||
+        (localBuild &&
+          (err as { response?: { status?: number } })?.response?.status === 429)
+      ) {
         void quota.refetch();
         notify.error(t("newRunModal.noDemos"));
       } else {
@@ -406,16 +516,6 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
       }
     },
   });
-
-  // Watch required & secondary parameters
-  const watchedMode = Form.useWatch("mode", form);
-  const watchedDeviceId = Form.useWatch("device_config_id", form);
-  const watchedTitle = Form.useWatch("title", form);
-  const watchedModelId = Form.useWatch("llm_model_id", form);
-  const watchedMaxSteps = Form.useWatch("max_steps", form);
-  const watchedWorkers = Form.useWatch("parallel_workers", form);
-  const watchedCPuct = Form.useWatch("c_puct", form);
-  const watchedRollout = Form.useWatch("rollout_depth", form);
 
   const advancedCustomCount = useMemo(() => {
     let count = 0;
@@ -426,13 +526,15 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
 
     if (watchedTitle && String(watchedTitle).trim()) count += 1;
     if ((watchedModelId ?? undefined) !== defModelId) count += 1;
-    if (watchedMaxSteps !== undefined && watchedMaxSteps !== defMaxSteps) count += 1;
+    if (watchedMaxSteps !== undefined && watchedMaxSteps !== defMaxSteps)
+      count += 1;
     if (watchedWorkers !== undefined && Number(watchedWorkers) > 1) count += 1;
     if (selectedTestDataIds.length > 0) count += 1;
-    if (saveBaselineEnabled) count += 1;
     if (pbtEnabled) count += 1;
-    if (watchedCPuct !== undefined && Number(watchedCPuct) !== defCPuct) count += 1;
-    if (watchedRollout !== undefined && Number(watchedRollout) !== defRollout) count += 1;
+    if (watchedCPuct !== undefined && Number(watchedCPuct) !== defCPuct)
+      count += 1;
+    if (watchedRollout !== undefined && Number(watchedRollout) !== defRollout)
+      count += 1;
     return count;
   }, [
     watchedTitle,
@@ -442,7 +544,6 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     watchedCPuct,
     watchedRollout,
     selectedTestDataIds.length,
-    saveBaselineEnabled,
     pbtEnabled,
     settingsQuery.data,
   ]);
@@ -452,7 +553,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         {t("newRunModal.noDevicesHint")}
       </Typography.Text>
-      <Link to="/dictionaries?tab=devices" onClick={onClose}>
+      <Link to="/dictionaries?tab=simulators" onClick={onClose}>
         {t("newRunModal.manageDevicesLink")}
       </Link>
     </Space>
@@ -469,46 +570,24 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
     </Space>
   );
 
-  const snapshotCount = (baselineSnapshotsQuery.data ?? []).length;
-  const snapshotOptions = useMemo(
-    () =>
-      (baselineSnapshotsQuery.data ?? []).map((snap) => {
-        const snapWithVer = snap as BaselineSnapshotRead & {
-          app_version?: string | null;
-        };
-        const cleanDevice = snap.device_type
-          ? snap.device_type
-              .replace(/com\.apple\.CoreSimulator\.SimDeviceType\./, "")
-              .replace(/-/g, " ")
-          : null;
-        const cleanOs = snap.os_version
-          ? snap.os_version
-              .replace(/com\.apple\.CoreSimulator\.SimRuntime\.iOS-/, "iOS ")
-              .replace(/com\.apple\.CoreSimulator\.SimRuntime\./, "")
-              .replace(/-/g, ".")
-          : null;
-        const devicePart = [cleanDevice, cleanOs].filter(Boolean).join(" · ");
-        const verPart = snapWithVer.app_version
-          ? `v${snapWithVer.app_version}`
-          : snap.bundle_id;
-        const datePart = dayjs(snap.created_at).format("DD.MM.YYYY HH:mm");
-        return {
-          value: snap.simulator_udid,
-          label: [snap.name, verPart, devicePart, datePart]
-            .filter(Boolean)
-            .join(" · "),
-          snapId: snap.id,
-          snapName: snap.name,
-        };
-      }),
-    [baselineSnapshotsQuery.data],
-  );
+  const hasValidBuildSelection =
+    buildSourceMode === "installed"
+      ? Boolean(watchedInstalledBundleId)
+      : uploadStatus === "success" && Boolean(uploadResult);
 
-  const canSaveBaseline =
-    entrySessionMode === "auth_profile" ||
-    (entrySessionMode === "fresh" && useScenarios);
+  const canSubmitRun =
+    !(localBuild && exhausted) &&
+    Boolean(watchedDeviceId) &&
+    hasValidBuildSelection;
 
-  const canSubmitRun = !(localBuild && exhausted) && uploadStatus === "success" && Boolean(uploadResult) && Boolean(watchedDeviceId);
+  const matchingInstalledBuildsForUpload = useMemo(() => {
+    if (!uploadResult || installedBuildsOnDevice.length === 0) return [];
+    return installedBuildsOnDevice.filter(
+      (b) =>
+        b.bundle_id === uploadResult.bundle_id ||
+        b.base_bundle_id === uploadResult.bundle_id,
+    );
+  }, [uploadResult, installedBuildsOnDevice]);
 
   return (
     <Modal
@@ -524,8 +603,8 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
       }}
       onCancel={onClose}
       onOk={() => {
-        if (!uploadResult) {
-          notify.warning(t("newRunModal.selectBuildFirst"));
+        if (!hasValidBuildSelection) {
+          notify.warning(t("newRunModal.selectInstalledOrUploadFirst"));
           return;
         }
         form.submit();
@@ -540,8 +619,8 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
         form={form}
         layout="vertical"
         onFinish={(values: any) => {
-          if (!uploadResult) {
-            notify.warning(t("newRunModal.selectBuildFirst"));
+          if (!hasValidBuildSelection) {
+            notify.warning(t("newRunModal.selectInstalledOrUploadFirst"));
             return;
           }
           const attrValues: Record<string, unknown> = {};
@@ -556,33 +635,39 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                 ? (raw as dayjs.Dayjs).toISOString()
                 : raw ?? null;
           }
-          const appTitle = uploadResult.app_name || uploadResult.bundle_id;
+
+          const effectiveInstallMode: BuildInstallMode =
+            buildSourceMode === "installed"
+              ? "use_installed"
+              : coexistingStrategy;
+
           submitMutation.mutate({
             title: values.title || undefined,
-            app_file_id: uploadResult.upload_id,
             device_config_id: values.device_config_id,
+            install_mode: effectiveInstallMode,
+            app_file_id:
+              buildSourceMode === "new" ? uploadResult?.upload_id ?? null : null,
+            installed_bundle_id:
+              buildSourceMode === "installed"
+                ? values.installed_bundle_id || null
+                : null,
+            reset_app_data: resetAppData,
             local_bundle_id: localBuild?.bundle_id,
             local_platform: localBuild?.platform,
             mode: localBuild ? "mc" : values.mode,
-            llm_model_id: localBuild ? undefined : values.llm_model_id || undefined,
+            llm_model_id: localBuild
+              ? undefined
+              : values.llm_model_id || undefined,
             max_steps: values.max_steps,
-            parallel_workers: localBuild ? 1 : Number(values.parallel_workers) || 1,
+            parallel_workers: localBuild
+              ? 1
+              : Number(values.parallel_workers) || 1,
             c_puct: values.c_puct,
             rollout_depth: values.rollout_depth,
             scenario_ids: useScenarios ? (values.scenario_ids ?? []) : [],
             auth_scenario_id:
               entrySessionMode === "auth_profile"
                 ? values.auth_scenario_id || null
-                : null,
-            baseline_udid:
-              entrySessionMode === "snapshot"
-                ? values.baseline_udid || null
-                : null,
-            save_baseline_name:
-              saveBaselineEnabled &&
-              (entrySessionMode === "auth_profile" || useScenarios)
-                ? (values.save_baseline_name || "").trim() ||
-                  t("newRunModal.defaultBaselineName", { app: appTitle })
                 : null,
             test_data_ids: selectedTestDataIds,
             pbt_enabled: pbtEnabled,
@@ -599,225 +684,421 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
           rollout_depth: 5,
         }}
       >
-        {/* ---------- 1. Application / Build ---------- */}
+        {/* ---------- 1. Emulator or Device from Dictionary ---------- */}
+        <Form.Item
+          name="device_config_id"
+          style={{ marginBottom: 12 }}
+          label={
+            <LabelWithHint
+              label={t("newRunModal.selectDevice")}
+              hint={t("newRunModal.selectDeviceHint")}
+            />
+          }
+          rules={[
+            {
+              required: true,
+              message: t("newRunModal.selectDevicePlaceholder"),
+            },
+          ]}
+          extra={
+            !devicesQuery.isLoading &&
+            (devicesQuery.data ?? []).length === 0 ? (
+              <div style={{ marginTop: 2 }}>{noDevicesNode}</div>
+            ) : (
+              <div style={{ marginTop: 2, fontSize: 12 }}>
+                <Link to="/dictionaries?tab=simulators" onClick={onClose}>
+                  {t("newRunModal.manageDevicesLink")}
+                </Link>
+              </div>
+            )
+          }
+        >
+          <Select
+            showSearch={{ optionFilterProp: "label" }}
+            placeholder={t("newRunModal.selectDevicePlaceholder")}
+            loading={devicesQuery.isLoading}
+            notFoundContent={noDevicesNode}
+            options={groupedDeviceOptions}
+            onChange={handleDeviceChanged}
+          />
+        </Form.Item>
+
+        {/* ---------- 2. Application Build on Device (Installed vs New Side-by-Side/Replace) ---------- */}
         <Form.Item
           required
           style={{ marginBottom: 12 }}
           label={
             <LabelWithHint
-              label={t("newRunModal.uploadApp")}
-              hint={t("newRunModal.uploadAppHint")}
+              label={t("newRunModal.buildSourceLabel")}
+              hint={t("newRunModal.buildSourceHint")}
             />
           }
         >
-          {quota.data && <Typography.Paragraph type={exhausted ? "danger" : "secondary"} aria-live="polite">
-            {t("newRunModal.demoQuota", { left: quota.data.remaining, limit: quota.data.limit, date: renewOn })}
-          </Typography.Paragraph>}
-          {localBuild && <Alert style={{ marginBottom: 10 }} type="info" showIcon
-            title={t("newRunModal.localHint")}
-            description={t(localBuild.byok ? "newRunModal.paidDemo" : "newRunModal.freeDemo")} />}
-          {uploadStatus === "success" && uploadResult ? (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
-            >
-              <Tag {...tagColorProps("green", { margin: 0, paddingBlock: 3 })}>
-                {"\u2713"}{" "}
-                {uploadResult.app_name ? `${uploadResult.app_name} · ` : ""}
-                {uploadResult.bundle_id} (
-                {platformsDict.byCode.get(uploadResult.platform)?.name ??
-                  (uploadResult.platform === "ios" ? "iOS" : "Android")}
-                )
-              </Tag>
-              <Button
-                type="link"
-                size="small"
-                style={{ padding: 0, fontSize: 12 }}
-                onClick={() => {
-                  setUploadStatus("idle");
-                  if (localBuild) form.setFieldValue("max_steps", settingsQuery.data?.default_max_steps ?? 200);
-                  setUploadResult(null);
-                  form.setFieldValue("device_config_id", undefined);
-                }}
+          <Segmented
+            block
+            style={{ marginBottom: 10 }}
+            value={buildSourceMode}
+            onChange={(val) => {
+              const next = val as BuildSourceMode;
+              setBuildSourceMode(next);
+              if (next === "installed" && installedBuildsOnDevice.length > 0) {
+                if (!form.getFieldValue("installed_bundle_id")) {
+                  form.setFieldValue(
+                    "installed_bundle_id",
+                    installedBuildsOnDevice[0].bundle_id,
+                  );
+                }
+              }
+            }}
+            options={[
+              {
+                label: `${t("newRunModal.buildSourceInstalled")}${
+                  installedBuildsOnDevice.length > 0
+                    ? ` (${installedBuildsOnDevice.length})`
+                    : ""
+                }`,
+                value: "installed",
+              },
+              {
+                label: t("newRunModal.buildSourceNew"),
+                value: "new",
+              },
+            ]}
+          />
+
+          {buildSourceMode === "installed" ? (
+            installedBuildsOnDevice.length === 0 ? (
+              <Alert
+                type="info"
+                showIcon
+                title={t("newRunModal.noInstalledBuildsAlert")}
+                action={
+                  <Button
+                    size="small"
+                    type="link"
+                    onClick={() => setBuildSourceMode("new")}
+                  >
+                    {t("newRunModal.buildSourceNew")}
+                  </Button>
+                }
+              />
+            ) : (
+              <Form.Item
+                name="installed_bundle_id"
+                noStyle
+                rules={[
+                  {
+                    required: true,
+                    message: t("newRunModal.installedBuildSelectPlaceholder"),
+                  },
+                ]}
               >
-                {t("newRunModal.chooseAnotherBuild")}
-              </Button>
-            </div>
+                <Select
+                  style={{ width: "100%" }}
+                  showSearch={{ optionFilterProp: "label" }}
+                  placeholder={t("newRunModal.installedBuildSelectPlaceholder")}
+                  options={installedBuildsOnDevice.map((b) => ({
+                    value: b.bundle_id,
+                    label: [
+                      b.app_name || b.bundle_id,
+                      b.version ? `v${b.version}` : null,
+                      b.bundle_id,
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                  }))}
+                />
+              </Form.Item>
+            )
           ) : (
             <>
-              <Button block htmlType="button" style={{ marginBottom: 8 }}
-                onClick={() => localPicker.mutate()} loading={localPicker.isPending}
-                disabled={exhausted || !workspace?.id || uploadStatus === "uploading"}>
-                {t("newRunModal.selectLocal")}
-              </Button>
-              <div style={{ marginBottom: 8 }}>{t("newRunModal.localFormats")}</div>
-              <Upload.Dragger
-                accept=".zip,.ipa,.apk,application/zip,application/vnd.android.package-archive,application/octet-stream"
-                showUploadList={false}
-                style={{ padding: "8px 12px" }}
-                beforeUpload={(file) => {
-                  const name = file.name.toLowerCase();
-                  const ok =
-                    name.endsWith(".zip") ||
-                    name.endsWith(".ipa") ||
-                    name.endsWith(".apk");
-                  if (!ok) {
-                    const ext = name.includes(".")
-                      ? name.slice(name.lastIndexOf("."))
-                      : name;
-                    notify.error(
-                      t("newRunModal.uploadAppUnsupportedFormat", { ext }),
-                    );
-                    return Upload.LIST_IGNORE;
-                  }
-                  setUploadStatus("uploading");
-                  setUploadResult(null);
-                  uploadMutation.mutate(file);
-                  return false;
-                }}
-                disabled={localPicker.isPending || uploadStatus === "uploading"}
-              >
+              {quota.data && (
+                <Typography.Paragraph
+                  type={exhausted ? "danger" : "secondary"}
+                  aria-live="polite"
+                >
+                  {t("newRunModal.demoQuota", {
+                    left: quota.data.remaining,
+                    limit: quota.data.limit,
+                    date: renewOn,
+                  })}
+                </Typography.Paragraph>
+              )}
+              {localBuild && (
+                <Alert
+                  style={{ marginBottom: 10 }}
+                  type="info"
+                  showIcon
+                  title={t("newRunModal.localHint")}
+                  description={t(
+                    localBuild.byok
+                      ? "newRunModal.paidDemo"
+                      : "newRunModal.freeDemo",
+                  )}
+                />
+              )}
+              {uploadStatus === "success" && uploadResult ? (
                 <div
                   style={{
                     display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
+                    flexDirection: "column",
                     gap: 10,
                   }}
                 >
-                  <InboxOutlined style={{ fontSize: 22 }} />
-                  <div style={{ textAlign: "left" }}>
-                    <div style={{ fontSize: 13, fontWeight: 500 }}>
-                      {uploadStatus === "uploading"
-                        ? uploadProgress !== null
-                          ? t("newRunModal.uploadingAppPercent", {
-                              percent: uploadProgress,
-                            })
-                          : t("newRunModal.uploadingApp")
-                        : t("newRunModal.uploadAppHelp")}
-                    </div>
-                    <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
-                      {t("newRunModal.uploadAppFormatsHint")}
-                    </Typography.Text>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <Tag
+                      {...tagColorProps("green", {
+                        margin: 0,
+                        paddingBlock: 3,
+                      })}
+                    >
+                      {"\u2713"}{" "}
+                      {uploadResult.app_name
+                        ? `${uploadResult.app_name} · `
+                        : ""}
+                      {uploadResult.bundle_id} (
+                      {platformsDict.byCode.get(uploadResult.platform)?.name ??
+                        (uploadResult.platform === "ios" ? "iOS" : "Android")}
+                      )
+                    </Tag>
+                    <Button
+                      type="link"
+                      size="small"
+                      style={{ padding: 0, fontSize: 12 }}
+                      onClick={() => {
+                        setUploadStatus("idle");
+                        if (localBuild)
+                          form.setFieldValue(
+                            "max_steps",
+                            settingsQuery.data?.default_max_steps ?? 200,
+                          );
+                        setUploadResult(null);
+                      }}
+                    >
+                      {t("newRunModal.chooseAnotherBuild")}
+                    </Button>
                   </div>
+
+                  {!localBuild && installedBuildsOnDevice.length > 0 && (
+                    <div>
+                      <Typography.Text
+                        style={{
+                          display: "block",
+                          fontSize: 12,
+                          fontWeight: 500,
+                          marginBottom: 6,
+                        }}
+                      >
+                        {t("newRunModal.coexistingInstallLabel")}
+                      </Typography.Text>
+                      <Segmented
+                        block
+                        value={coexistingStrategy}
+                        onChange={(v) =>
+                          setCoexistingStrategy(v as "side_by_side" | "replace")
+                        }
+                        options={[
+                          {
+                            label: t("newRunModal.coexistingSideBySide"),
+                            value: "side_by_side",
+                          },
+                          {
+                            label: t("newRunModal.coexistingReplace"),
+                            value: "replace",
+                          },
+                        ]}
+                      />
+                      {coexistingStrategy === "side_by_side" &&
+                        matchingInstalledBuildsForUpload.length > 0 && (
+                          <Typography.Text
+                            type="secondary"
+                            style={{
+                              display: "block",
+                              fontSize: 11.5,
+                              marginTop: 4,
+                            }}
+                          >
+                            {t("newRunModal.coexistingSideBySideHint")}
+                          </Typography.Text>
+                        )}
+                    </div>
+                  )}
                 </div>
-              </Upload.Dragger>
-              {(recentUploadsQuery.data ?? []).length > 0 && (
-                <Select
-                  style={{ width: "100%", marginTop: 8 }}
-                  placeholder={t("newRunModal.recentUploadsPlaceholder")}
-                  loading={recentUploadsQuery.isLoading}
-                  options={(recentUploadsQuery.data ?? []).map((u) => {
-                    const platName =
-                      platformsDict.byCode.get(u.platform)?.name ??
-                      (u.platform === "ios"
-                        ? "iOS"
-                        : u.platform === "android"
-                          ? "Android"
-                          : u.platform);
-                    return {
-                      value: u.upload_id,
-                      label: `${u.app_name ? `${u.app_name} · ` : ""}${u.bundle_id} (${platName})`,
-                    };
-                  })}
-                  onChange={(uid) => {
-                    const picked = (recentUploadsQuery.data ?? []).find(
-                      (u) => u.upload_id === uid,
-                    );
-                    if (picked) {
-                      setUploadResult(picked);
-                      setUploadStatus("success");
-                      form.setFieldValue("device_config_id", undefined);
+              ) : (
+                <>
+                  <Button
+                    block
+                    htmlType="button"
+                    style={{ marginBottom: 8 }}
+                    onClick={() => localPicker.mutate()}
+                    loading={localPicker.isPending}
+                    disabled={
+                      exhausted ||
+                      !workspace?.id ||
+                      uploadStatus === "uploading"
                     }
-                  }}
-                />
+                  >
+                    {t("newRunModal.selectLocal")}
+                  </Button>
+                  <div style={{ marginBottom: 8 }}>
+                    {t("newRunModal.localFormats")}
+                  </div>
+                  <Upload.Dragger
+                    accept=".zip,.ipa,.apk,application/zip,application/vnd.android.package-archive,application/octet-stream"
+                    showUploadList={false}
+                    style={{ padding: "8px 12px" }}
+                    beforeUpload={(file) => {
+                      const name = file.name.toLowerCase();
+                      const ok =
+                        name.endsWith(".zip") ||
+                        name.endsWith(".ipa") ||
+                        name.endsWith(".apk");
+                      if (!ok) {
+                        const ext = name.includes(".")
+                          ? name.slice(name.lastIndexOf("."))
+                          : name;
+                        notify.error(
+                          t("newRunModal.uploadAppUnsupportedFormat", { ext }),
+                        );
+                        return Upload.LIST_IGNORE;
+                      }
+                      setUploadStatus("uploading");
+                      setUploadResult(null);
+                      uploadMutation.mutate(file);
+                      return false;
+                    }}
+                    disabled={
+                      localPicker.isPending || uploadStatus === "uploading"
+                    }
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 10,
+                      }}
+                    >
+                      <InboxOutlined style={{ fontSize: 22 }} />
+                      <div style={{ textAlign: "left" }}>
+                        <div style={{ fontSize: 13, fontWeight: 500 }}>
+                          {uploadStatus === "uploading"
+                            ? uploadProgress !== null
+                              ? t("newRunModal.uploadingAppPercent", {
+                                  percent: uploadProgress,
+                                })
+                              : t("newRunModal.uploadingApp")
+                            : t("newRunModal.uploadAppHelp")}
+                        </div>
+                        <Typography.Text
+                          type="secondary"
+                          style={{ fontSize: 11.5 }}
+                        >
+                          {t("newRunModal.uploadAppFormatsHint")}
+                        </Typography.Text>
+                      </div>
+                    </div>
+                  </Upload.Dragger>
+                  {(recentUploadsQuery.data ?? []).length > 0 && (
+                    <Select
+                      style={{ width: "100%", marginTop: 8 }}
+                      placeholder={t("newRunModal.recentUploadsPlaceholder")}
+                      loading={recentUploadsQuery.isLoading}
+                      options={(recentUploadsQuery.data ?? [])
+                        .filter(
+                          (u) =>
+                            !selectedDevice ||
+                            u.platform === selectedDevice.platform,
+                        )
+                        .map((u) => {
+                          const platName =
+                            platformsDict.byCode.get(u.platform)?.name ??
+                            (u.platform === "ios"
+                              ? "iOS"
+                              : u.platform === "android"
+                                ? "Android"
+                                : u.platform);
+                          return {
+                            value: u.upload_id,
+                            label: `${u.app_name ? `${u.app_name} · ` : ""}${u.bundle_id} (${platName})`,
+                          };
+                        })}
+                      onChange={(uid) => {
+                        const picked = (recentUploadsQuery.data ?? []).find(
+                          (u) => u.upload_id === uid,
+                        );
+                        if (picked) {
+                          setUploadResult(picked);
+                          setUploadStatus("success");
+                        }
+                      }}
+                    />
+                  )}
+                </>
               )}
             </>
           )}
         </Form.Item>
 
-        {/* ---------- 2. Device + Starting Session (full-width so 3-option Segmented never truncates) ---------- */}
-        <Row gutter={12}>
-          <Col xs={24}>
-            <Form.Item
-              name="device_config_id"
-              style={{ marginBottom: 10 }}
-              label={
-                <LabelWithHint
-                  label={t("newRunModal.selectDevice")}
-                  hint={t("newRunModal.selectDeviceHint")}
-                />
-              }
-              rules={[
-                {
-                  required: true,
-                  message: t("newRunModal.selectDevicePlaceholder"),
-                },
-              ]}
-              extra={
-                !devicesQuery.isLoading &&
-                (devicesQuery.data ?? []).length === 0 ? (
-                  <div style={{ marginTop: 2 }}>{noDevicesNode}</div>
-                ) : undefined
-              }
-            >
-              <Select
-                placeholder={t("newRunModal.selectDevicePlaceholder")}
-                disabled={uploadStatus !== "success"}
-                loading={devicesQuery.isLoading}
-                notFoundContent={noDevicesNode}
-                options={filteredDevices.map((d: DeviceConfigRead) => ({
-                  value: d.id,
-                  label: [
-                    humanizeSimMeta(d.device_type),
-                    humanizeSimMeta(d.os_version),
-                  ]
-                    .filter(Boolean)
-                    .join(" \u00B7 "),
-                }))}
-              />
-            </Form.Item>
-          </Col>
+        {/* ---------- 3. Separate Item: Reset Previous Run Data ---------- */}
+        <Form.Item style={{ marginBottom: 12 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              padding: "8px 12px",
+              borderRadius: 8,
+              border:
+                "1px solid var(--ant-color-border-secondary, rgba(128,128,128,0.22))",
+            }}
+          >
+            <LabelWithHint
+              label={t("newRunModal.resetAppDataLabel")}
+              hint={t("newRunModal.resetAppDataHint")}
+            />
+            <Switch
+              size="small"
+              checked={resetAppData}
+              onChange={setResetAppData}
+              aria-label={t("newRunModal.resetAppDataLabel")}
+            />
+          </div>
+        </Form.Item>
 
-          <Col xs={24}>
-            <Form.Item
-              style={{ marginBottom: 12 }}
-              label={
-                <LabelWithHint
-                  label={t("newRunModal.entrySessionLabel")}
-                  hint={t("newRunModal.entrySessionHint")}
-                />
-              }
-            >
-              <Segmented
-                block
-                value={entrySessionMode}
-                onChange={(val) => {
-                  const nextMode = val as "fresh" | "auth_profile" | "snapshot";
-                  setEntrySessionMode(nextMode);
-                  if (nextMode === "snapshot") {
-                    setSaveBaselineEnabled(false);
-                  }
-                }}
-                options={[
-                  { label: t("newRunModal.entryFresh"), value: "fresh" },
-                  {
-                    label: t("newRunModal.entryAuthProfile"),
-                    value: "auth_profile",
-                  },
-                  {
-                    label: `${t("newRunModal.entrySnapshot")}${snapshotCount > 0 ? ` (${snapshotCount})` : ""}`,
-                    value: "snapshot",
-                  },
-                ]}
-              />
-            </Form.Item>
-          </Col>
-        </Row>
+        {/* ---------- 4. Entry Login Scenario (standard scenario, zero snapshot crutches) ---------- */}
+        <Form.Item
+          style={{ marginBottom: 12 }}
+          label={
+            <LabelWithHint
+              label={t("newRunModal.entrySessionLabel")}
+              hint={t("newRunModal.entrySessionHint")}
+            />
+          }
+        >
+          <Segmented
+            block
+            value={entrySessionMode}
+            onChange={(val) =>
+              setEntrySessionMode(val as "fresh" | "auth_profile")
+            }
+            options={[
+              { label: t("newRunModal.entryFresh"), value: "fresh" },
+              {
+                label: t("newRunModal.entryAuthProfile"),
+                value: "auth_profile",
+              },
+            ]}
+          />
+        </Form.Item>
 
         {entrySessionMode === "auth_profile" && (
           <Form.Item
@@ -842,102 +1123,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
           </Form.Item>
         )}
 
-        {entrySessionMode === "snapshot" && (
-          <Form.Item
-            name="baseline_udid"
-            style={{ marginBottom: 12 }}
-            label={t("newRunModal.snapshotLabel")}
-            rules={[
-              { required: true, message: t("newRunModal.snapshotRequired") },
-            ]}
-          >
-            <Select
-              placeholder={
-                uploadResult
-                  ? t("newRunModal.snapshotPlaceholder")
-                  : t("newRunModal.snapshotPickBuildFirst")
-              }
-              loading={baselineSnapshotsQuery.isLoading}
-              optionLabelProp="label"
-              options={snapshotOptions}
-              optionRender={(option) => {
-                const snapId = option.data.snapId as string;
-                const snapName = option.data.snapName as string;
-                const snapUdid = String(option.data.value);
-                return (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                    }}
-                  >
-                    <span
-                      style={{
-                        minWidth: 0,
-                        flex: 1,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {option.data.label}
-                    </span>
-                    <span
-                      onClick={(e) => e.stopPropagation()}
-                      onMouseDown={(e) => e.stopPropagation()}
-                    >
-                      <Popconfirm
-                        title={t("newRunModal.deleteSnapshotConfirm", {
-                          name: snapName,
-                        })}
-                        okText={t("common.delete")}
-                        cancelText={t("common.cancel")}
-                        okButtonProps={{ danger: true }}
-                        onConfirm={() =>
-                          deleteSnapshotMutation.mutateAsync({
-                            id: snapId,
-                            simulator_udid: snapUdid,
-                          })
-                        }
-                      >
-                        <Tooltip
-                          title={t("newRunModal.deleteSnapshotAria", {
-                            name: snapName,
-                          })}
-                        >
-                          <Button
-                            danger
-                            size="small"
-                            type="text"
-                            icon={<DeleteOutlined />}
-                            aria-label={t("newRunModal.deleteSnapshotAria", {
-                              name: snapName,
-                            })}
-                            style={{
-                              width: 28,
-                              height: 28,
-                              minWidth: 28,
-                              padding: 0,
-                            }}
-                            loading={
-                              deleteSnapshotMutation.isPending &&
-                              deleteSnapshotMutation.variables?.id === snapId
-                            }
-                          />
-                        </Tooltip>
-                      </Popconfirm>
-                    </span>
-                  </div>
-                );
-              }}
-              notFoundContent={t("newRunModal.noSnapshots")}
-            />
-          </Form.Item>
-        )}
-
-        {/* ---------- 3. Exploration Mode ---------- */}
+        {/* ---------- 5. Exploration Mode ---------- */}
         <Form.Item
           name="mode"
           style={{ marginBottom: 12 }}
@@ -948,7 +1134,11 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
             />
           }
         >
-          <Select disabled={!!localBuild} options={modeOptions} loading={modesDict.isLoading} />
+          <Select
+            disabled={!!localBuild}
+            options={modeOptions}
+            loading={modesDict.isLoading}
+          />
         </Form.Item>
 
         {onlyCoreOnlyOnline &&
@@ -975,11 +1165,13 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
             />
           )}
 
-        {/* ---------- 4. Scenarios ---------- */}
+        {/* ---------- 6. Scenarios ---------- */}
         <Form.Item
           style={{ marginBottom: useScenarios ? 8 : 12 }}
           label={
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <span
+              style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
+            >
               <span>{t("newRunModal.scenariosLabel")}</span>
               <Switch
                 size="small"
@@ -990,14 +1182,26 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
             </span>
           }
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              flexWrap: "wrap",
+            }}
+          >
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {t("newRunModal.scenariosHint")}
             </Typography.Text>
             {useScenarios &&
               !scenariosQuery.isLoading &&
-              (scenariosQuery.data ?? []).filter((s) => s.is_active).length === 0 && (
-                <Link to="/scenarios" onClick={onClose} style={{ fontSize: 12 }}>
+              (scenariosQuery.data ?? []).filter((s) => s.is_active).length ===
+                0 && (
+                <Link
+                  to="/scenarios"
+                  onClick={onClose}
+                  style={{ fontSize: 12 }}
+                >
                   {t("newRunModal.manageScenariosLink")}
                 </Link>
               )}
@@ -1027,7 +1231,7 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
           </Form.Item>
         )}
 
-        {/* ---------- 5. Collapsible Secondary / Advanced Parameters ---------- */}
+        {/* ---------- 7. Collapsible Secondary / Advanced Parameters ---------- */}
         <Collapse
           size="small"
           items={[
@@ -1038,7 +1242,9 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                 <Space size={8}>
                   <span>{t("newRunModal.advancedSettings")}</span>
                   {advancedCustomCount > 0 && (
-                    <Tag {...tagColorProps("blue", { margin: 0, fontSize: 11 })}>
+                    <Tag
+                      {...tagColorProps("blue", { margin: 0, fontSize: 11 })}
+                    >
                       {t("newRunModal.advancedModifiedBadge", {
                         count: advancedCustomCount,
                       })}
@@ -1068,37 +1274,39 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                       </Form.Item>
                     </Col>
 
-                    {!localBuild && <Col xs={24} sm={12}>
-                      <Form.Item
-                        name="llm_model_id"
-                        style={{ marginBottom: 12 }}
-                        label={
-                          <LabelWithHint
-                            label={t("newRunModal.modelLabel")}
-                            hint={t("newRunModal.modelHint")}
+                    {!localBuild && (
+                      <Col xs={24} sm={12}>
+                        <Form.Item
+                          name="llm_model_id"
+                          style={{ marginBottom: 12 }}
+                          label={
+                            <LabelWithHint
+                              label={t("newRunModal.modelLabel")}
+                              hint={t("newRunModal.modelHint")}
+                            />
+                          }
+                        >
+                          <Select
+                            allowClear={!modelsQuery.isLoading}
+                            loading={modelsQuery.isLoading}
+                            placeholder={
+                              modelsQuery.isLoading
+                                ? t("newRunModal.loadingModels")
+                                : t("newRunModal.defaultFromSettings")
+                            }
+                            options={(modelsQuery.data ?? []).map((m) => ({
+                              value: m.id,
+                              label: `${m.name} · ${m.quantization}`,
+                            }))}
+                            notFoundContent={
+                              modelsQuery.isLoading
+                                ? t("newRunModal.loadingModels")
+                                : t("newRunModal.noModelsAvailable")
+                            }
                           />
-                        }
-                      >
-                        <Select
-                          allowClear={!modelsQuery.isLoading}
-                          loading={modelsQuery.isLoading}
-                          placeholder={
-                            modelsQuery.isLoading
-                              ? t("newRunModal.loadingModels")
-                              : t("newRunModal.defaultFromSettings")
-                          }
-                          options={(modelsQuery.data ?? []).map((m) => ({
-                            value: m.id,
-                            label: `${m.name} · ${m.quantization}`,
-                          }))}
-                          notFoundContent={
-                            modelsQuery.isLoading
-                              ? t("newRunModal.loadingModels")
-                              : t("newRunModal.noModelsAvailable")
-                          }
-                        />
-                      </Form.Item>
-                    </Col>}
+                        </Form.Item>
+                      </Col>
+                    )}
                   </Row>
 
                   <Row gutter={12}>
@@ -1113,7 +1321,11 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                           />
                         }
                       >
-                        <InputNumber min={1} max={10000} style={{ width: "100%" }} />
+                        <InputNumber
+                          min={1}
+                          max={10000}
+                          style={{ width: "100%" }}
+                        />
                       </Form.Item>
                     </Col>
 
@@ -1132,10 +1344,22 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                           disabled={!!localBuild}
                           block
                           options={[
-                            { label: t("newRunModal.simulatorsCount_1"), value: 1 },
-                            { label: t("newRunModal.simulatorsCount_2"), value: 2 },
-                            { label: t("newRunModal.simulatorsCount_3"), value: 3 },
-                            { label: t("newRunModal.simulatorsCount_4"), value: 4 },
+                            {
+                              label: t("newRunModal.simulatorsCount_1"),
+                              value: 1,
+                            },
+                            {
+                              label: t("newRunModal.simulatorsCount_2"),
+                              value: 2,
+                            },
+                            {
+                              label: t("newRunModal.simulatorsCount_3"),
+                              value: 3,
+                            },
+                            {
+                              label: t("newRunModal.simulatorsCount_4"),
+                              value: 4,
+                            },
                           ]}
                         />
                       </Form.Item>
@@ -1153,7 +1377,10 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                     }
                     extra={
                       (testDataQuery.data ?? []).length > 0 ? (
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        <Typography.Text
+                          type="secondary"
+                          style={{ fontSize: 12 }}
+                        >
                           {selectedTestDataIds.length > 0
                             ? t("newRunModal.testDataSelectedExtra", {
                                 selected: selectedTestDataIds.length,
@@ -1166,7 +1393,10 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                   >
                     {(testDataQuery.data ?? []).length === 0 ? (
                       <Space size={6} wrap style={{ fontSize: 12 }}>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        <Typography.Text
+                          type="secondary"
+                          style={{ fontSize: 12 }}
+                        >
                           {testDataQuery.isLoading
                             ? t("newRunModal.testDataLoading")
                             : t("newRunModal.noTestDataHint")}
@@ -1195,7 +1425,9 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                             style={{ padding: 0, height: "auto", fontSize: 12 }}
                             onClick={() =>
                               setSelectedTestDataIds(
-                                (testDataQuery.data ?? []).map((item) => item.id),
+                                (testDataQuery.data ?? []).map(
+                                  (item) => item.id,
+                                ),
                               )
                             }
                           >
@@ -1205,11 +1437,17 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                           </Button>
                           {selectedTestDataIds.length > 0 && (
                             <>
-                              <Typography.Text type="secondary">·</Typography.Text>
+                              <Typography.Text type="secondary">
+                                ·
+                              </Typography.Text>
                               <Button
                                 type="link"
                                 size="small"
-                                style={{ padding: 0, height: "auto", fontSize: 12 }}
+                                style={{
+                                  padding: 0,
+                                  height: "auto",
+                                  fontSize: 12,
+                                }}
                                 onClick={() => setSelectedTestDataIds([])}
                               >
                                 {t("newRunModal.clearSelection")}
@@ -1262,10 +1500,13 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                                     {entry.key}
                                   </Typography.Text>
                                   <Tag
-                                    {...tagColorProps(catRow?.color ?? "blue", {
-                                      margin: 0,
-                                      fontSize: 11,
-                                    })}
+                                    {...tagColorProps(
+                                      catRow?.color ?? "blue",
+                                      {
+                                        margin: 0,
+                                        fontSize: 11,
+                                      },
+                                    )}
                                   >
                                     {catLabel}
                                   </Tag>
@@ -1288,54 +1529,6 @@ export function NewRunModal({ open, onClose }: NewRunModalProps) {
                       </>
                     )}
                   </Form.Item>
-
-                  {/* Save Baseline Snapshot */}
-                  {canSaveBaseline && (
-                    <Form.Item style={{ marginBottom: 12 }}>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          marginBottom: saveBaselineEnabled ? 8 : 0,
-                        }}
-                      >
-                        <Switch
-                          size="small"
-                          checked={saveBaselineEnabled}
-                          onChange={(checked) => {
-                            setSaveBaselineEnabled(checked);
-                            if (
-                              checked &&
-                              !form.getFieldValue("save_baseline_name")
-                            ) {
-                              const appTitle =
-                                uploadResult?.app_name ||
-                                uploadResult?.bundle_id ||
-                                t("newRunModal.defaultSessionWord");
-                              form.setFieldValue(
-                                "save_baseline_name",
-                                t("newRunModal.defaultBaselineName", {
-                                  app: appTitle,
-                                }),
-                              );
-                            }
-                          }}
-                        />
-                        <Typography.Text style={{ fontSize: 13 }}>
-                          {t("newRunModal.saveBaselineLabel")}
-                        </Typography.Text>
-                      </div>
-                      {saveBaselineEnabled && (
-                        <Form.Item name="save_baseline_name" noStyle>
-                          <Input
-                            placeholder={t("newRunModal.saveBaselinePlaceholder")}
-                            maxLength={200}
-                          />
-                        </Form.Item>
-                      )}
-                    </Form.Item>
-                  )}
 
                   {/* PBT toggle */}
                   <Form.Item
@@ -1472,9 +1665,7 @@ function RunAttrField({
         opts.push({
           value: n.item.id,
           label:
-            depth > 0
-              ? `${"—".repeat(depth)} ${n.item.name}`
-              : n.item.name,
+            depth > 0 ? `${"—".repeat(depth)} ${n.item.name}` : n.item.name,
           disabled: n.item.is_group,
         });
         if (n.children) walk(n.children, depth + 1);
@@ -1559,7 +1750,9 @@ function RunAttrField({
           loading={dictId ? dictItemsQ.isLoading : false}
           options={opts}
           showSearch={{ optionFilterProp: "label" }}
-          placeholder={attr.description || t("newRunModal.selectValuePlaceholder")}
+          placeholder={
+            attr.description || t("newRunModal.selectValuePlaceholder")
+          }
         />
       </Form.Item>
     );
