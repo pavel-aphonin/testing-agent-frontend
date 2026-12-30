@@ -1,4 +1,4 @@
-import { PlayCircleOutlined } from "@ant-design/icons";
+import { LeftOutlined, RightOutlined, SearchOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -7,6 +7,7 @@ import {
   Empty,
   Modal,
   Input,
+  Pagination,
   Select,
   Skeleton,
   Space,
@@ -15,7 +16,7 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useRunCopy } from "./runs/RunDesign";
@@ -198,6 +199,28 @@ function ScreenBody({
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<string | undefined>();
 
+  const [page, setPage] = useState(1);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [atStart,setAtStart] = useState(true);
+  const [atEnd,setAtEnd] = useState(false);
+  function measure() {
+    const el = viewport.current;
+    if (!el) return;
+    setAtStart(el.scrollLeft < 1);
+    setAtEnd(el.scrollWidth - el.scrollLeft <= el.clientWidth + 1);
+  }
+  function scrollColumns(direction: number) {
+    const el = viewport.current;
+    if (el) el.scrollBy({left: direction * el.clientWidth * 0.8});
+  }
+  useEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, []);
+
   const types = useMemo(() => {
     const s = new Set<string>();
     for (const el of elements) if (el.type) s.add(String(el.type));
@@ -339,49 +362,55 @@ function ScreenBody({
         </details>
       )}
 
-      <div
-        style={{
-          display: "flex",
-          gap: 8,
-          alignItems: "center",
-          flexWrap: "wrap",
-          width: "100%",
-        }}
-      >
-        <Input.Search
-          placeholder={t("screenDrawer.searchPlaceholder")}
+      <div className="mk-element-filters">
+        <Input
+          prefix={<SearchOutlined aria-hidden />}
+          placeholder={tr("Поиск элементов", "Search elements")}
           aria-label={t("screenDrawer.searchAria")}
           allowClear
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ flex: 1, minWidth: 220 }}
+          onChange={(e) => {setSearch(e.target.value);setPage(1)}}
         />
         <Select
           allowClear
           placeholder={t("screenDrawer.allTypes")}
           aria-label={t("screenDrawer.typeFilterAria")}
-          style={{ width: 180 }}
           value={typeFilter}
-          onChange={setTypeFilter}
+          onChange={v=>{setTypeFilter(v);setPage(1)}}
           options={types.map((tp) => ({
             value: tp,
             label: cleanElementType(tp),
           }))}
         />
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+      </div>
+      <div className="mk-element-navigation">
+        <Typography.Text type="secondary" role="status">
           {t("screenDrawer.countOfTotal", {
             shown: filtered.length,
             total: elements.length,
           })}
         </Typography.Text>
+        <Space size={8}>
+          <Button aria-label={tr("Прокрутить таблицу влево","Scroll table left")} icon={<LeftOutlined/>}
+            disabled={atStart} onClick={()=>scrollColumns(-1)}/>
+          <Button aria-label={tr("Прокрутить таблицу вправо","Scroll table right")} icon={<RightOutlined/>}
+            disabled={atEnd} onClick={()=>scrollColumns(1)}/>
+        </Space>
       </div>
-
+      <div className="mk-element-scroll" role="region" tabIndex={0} ref={viewport}
+        aria-label={tr("Элементы экрана","Screen elements")} onScroll={measure}
+        onKeyDown={e=>{
+          if(e.target!==e.currentTarget || !["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
+          e.preventDefault();
+          if(e.key==="Home"||e.key==="End")e.currentTarget.scrollLeft=e.key==="Home"?0:e.currentTarget.scrollWidth;
+          else scrollColumns(e.key==="ArrowLeft"?-1:1);
+        }}>
       <Table
         size="small"
         tableLayout="fixed"
         rowKey={(r, i) => `${r.test_id ?? r.identifier ?? r.label ?? "_"}-${i}`}
-        dataSource={filtered}
-        pagination={filtered.length > 50 ? { pageSize: 50 } : false}
+        dataSource={filtered.slice((page-1)*50,page*50)}
+        pagination={false}
         columns={[
           {
             title: t("screenDrawer.cols.type"),
@@ -412,7 +441,7 @@ function ScreenBody({
           {
             title: t("screenDrawer.cols.label"),
             dataIndex: "label",
-            width: "32%",
+            width: 232,
             ellipsis: { showTitle: true },
             render: (v) =>
               v ? (
@@ -432,7 +461,7 @@ function ScreenBody({
           {
             title: t("screenDrawer.cols.value"),
             dataIndex: "value",
-            width: 126,
+            width: 164,
             ellipsis: { showTitle: true },
             render: (v) =>
               v ? (
@@ -459,6 +488,7 @@ function ScreenBody({
           {
             title: t("screenDrawer.cols.elementId"),
             key: "element_id",
+            width: 248,
             ellipsis: { showTitle: true },
             render: (_, r) => {
               const id = r.test_id ?? r.identifier;
@@ -481,6 +511,9 @@ function ScreenBody({
           },
         ]}
       />
+      </div>
+      {filtered.length > 50 && <Pagination simple current={page} onChange={setPage}
+        pageSize={50} showSizeChanger={false} total={filtered.length}/>}
     </Space>
   );
 }

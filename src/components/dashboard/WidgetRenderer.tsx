@@ -16,6 +16,7 @@ import type { ApexOptions } from "apexcharts";
 import { Suspense, lazy, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { getWidgetPackageSource } from "@/api/dashboards";
 import { useThemeStore } from "@/store/theme";
 import type { DashboardWidgetRead, WidgetDataResponse, WidgetType } from "@/types";
@@ -539,7 +540,11 @@ function ApexWidget({
 }) {
   const mode = useThemeStore((s) => s.resolved);
 
+  const reducedMotion = usePrefersReducedMotion();
   const { options, series, chartType } = buildApex(widget, data, token, mode);
+  if (reducedMotion) {
+    options.chart = { ...options.chart, animations: { enabled: false } };
+  }
 
   return (
     <div style={{ width: "100%", height: "100%" }}>
@@ -590,10 +595,8 @@ function buildApex(
   const categories = data.categories ?? [];
   const series = data.series ?? [];
 
-  const prefersReducedMotion =
-    typeof window !== "undefined" &&
-    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-
+  // Keep the total stagger bounded even for long date ranges.
+  const pointCount = Math.max(1, categories.length, ...series.map((s) => s.data.length));
   const primary = token.colorPrimary;
   const palette = [
     primary,
@@ -611,7 +614,15 @@ function buildApex(
       id: widget.id,
       background: "transparent",
       toolbar: { show: false },
-      animations: { enabled: !prefersReducedMotion, speed: 280 },
+      animations: {
+        enabled: true,
+        speed: 600,
+        animateGradually: {
+          enabled: true,
+          delay: Math.min(35, Math.floor(140 / pointCount)),
+        },
+        dynamicAnimation: { enabled: true, speed: 350 },
+      },
       fontFamily: "inherit",
     },
     theme: { mode, palette: "palette1" },

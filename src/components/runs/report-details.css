@@ -182,3 +182,98 @@
 .mk-from-screen .ant-input, .mk-from-screen .ant-select { height:44px; background:var(--mk-soft); border-radius:10px; }
 .mk-from-screen .ant-modal-footer { border-top:1px solid var(--mk-border); margin-top:36px; padding-top:16px; }
 .mk-from-screen .ant-modal-footer .ant-btn-primary { min-width:min(172px,44vw); }
+
+.mk-traversal-toolbar {
+  display:flex; gap:12px; align-items:center; flex-wrap:wrap;
+  margin-bottom:16px;
+}
+.mk-traversal-toolbar h5.ant-typography { margin-right:auto!important }
+.mk-traversal-toolbar .ant-segmented-item-label {
+  display:flex; align-items:center; justify-content:center;
+  line-height:18px; min-height:36px; white-space:normal;
+}
+.mk-traversal-grid {
+  display:grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 660px), 1fr));
+  gap:16px;
+  align-items:start;
+}
+.mk-traversal-card { container-type:inline-size; min-width:0 }
+.mk-report .mk-traversal-card .ant-card-head { padding:12px 16px }
+.mk-traversal-card .mk-traversal-search { width:220px; max-width:100%; min-height:40px; border-radius:10px }
+.mk-traversal-card input::placeholder, .mk-element-filters input::placeholder {color:inherit;opacity:.72}
+.mk-traversal-card .ant-table-tbody > tr.ant-table-row > td {height:58px}
+.mk-traversal-card .ant-table-row:focus-visible {outline:2px solid var(--mk-focus);outline-offset:-2px}
+.mk-screen-actions { display:flex; gap:8px; justify-content:flex-end }
+.mk-report .mk-screen-actions .ant-btn {
+  height:40px; min-width:0; flex:none; padding-inline:10px; gap:6px;
+}
+.mk-report .mk-screen-actions .ant-btn-icon-only {
+  width:40px; min-width:40px; padding:0; font-size:18px;
+}
+.mk-traversal-card .ant-tag[role="button"] {display:inline-block}
+.mk-cell-label { display:none }
+@media (max-width:767px) {
+  .mk-traversal-toolbar .ant-segmented {width:100%}
+  .mk-traversal-toolbar .ant-segmented-group {display:grid; grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+  .mk-traversal-toolbar .ant-segmented-item {display:grid;min-width:0}
+  .mk-traversal-toolbar .ant-segmented-item-label { min-height:44px; height:100%;padding-inline:3px;overflow-wrap:anywhere }
+  .mk-report .mk-heading-actions {width:100%;flex-wrap:wrap}
+  .mk-report .mk-heading-actions .ant-btn {flex:1 1 0;min-height:44px;padding-inline:6px}
+}
+@container (max-width:610px) {
+  .mk-traversal-card .ant-table table,
+  .mk-traversal-card .ant-table :is(tbody,thead) {display:block;width:100%}
+  .mk-traversal-card colgroup {display:none}
+  .mk-traversal-card .ant-table-tbody > tr.ant-table-row,
+  .mk-traversal-card .ant-table-thead > tr {
+    display:grid;align-items:center;gap:6px 8px;
+    grid-template-columns:34px minmax(0,1fr) 106px;
+    padding:10px 0; border-bottom:1px solid var(--mk-border);
+  }
+  .mk-traversal-card .ant-table-tbody > tr.ant-table-row > td,
+  .mk-traversal-card .ant-table-thead > tr > th {
+    display:block;min-width:0;height:auto;padding:5px 2px;border:0;
+  }
+  .mk-traversal-card .ant-table-thead > tr > th:nth-child(n+4) {display:none}
+  .mk-traversal-card .mk-screens-table td:nth-child(4) {grid-column:1/-1;color:var(--mk-muted)}
+  .mk-traversal-card .mk-screens-table td:nth-child(5) { grid-column:1/-1 }
+  .mk-traversal-card .mk-screen-actions .ant-btn {height:44px}
+  .mk-traversal-card .mk-screen-actions .ant-btn-icon-only {width:44px}
+  .mk-traversal-card .mk-edge-table .ant-table-thead > tr,
+  .mk-traversal-card .mk-edge-table .ant-table-row {grid-template-columns:60px minmax(0,1fr) 82px}
+  .mk-traversal-card .mk-edge-table .ant-table-thead > tr > th:nth-child(3) {display:none}
+  .mk-traversal-card .mk-edge-table .ant-table-thead > tr > th:nth-child(5) {display:block}
+  .mk-traversal-card .mk-edge-table td:nth-child(5) {grid-column:3;grid-row:1}
+  .mk-traversal-card .mk-edge-table td:is(:nth-child(3),:nth-child(4)) {grid-column:1/-1;display:flex;align-items:center}
+  .mk-traversal-card .mk-edge-table td:nth-child(2) > span {white-space:normal!important;overflow-wrap:anywhere}
+  .mk-traversal-card .mk-cell-label {display:inline-block;min-width:84px;font-size:12px;color:var(--mk-muted);margin-right:6px}
+  .mk-traversal-card .ant-pagination {justify-content:center;row-gap:8px}
+  .mk-traversal-card .ant-pagination-total-text {width:100%;text-align:center}
+}
+@container (max-width:430px) {
+  .mk-report .mk-traversal-card .ant-card-head-wrapper {flex-direction:column;align-items:stretch;gap:10px}
+  .mk-report .mk-traversal-card .ant-card-extra, .mk-traversal-card .mk-traversal-search {margin:0;width:100%}
+  .mk-traversal-card .mk-screens-table .ant-table-row {grid-template-columns:24px minmax(0,1fr) 42px}
+  .mk-traversal-card .mk-screens-table .ant-table-thead > tr {grid-template-columns:24px minmax(0,1fr) 114px}
+  .mk-traversal-card .mk-edge-table .ant-table-row {grid-template-columns:24px minmax(0,1fr) 72px}
+  .mk-traversal-card .mk-screens-table td:nth-child(2) .ant-typography {white-space:normal;overflow-wrap:anywhere}
+  .mk-traversal-card .mk-edge-table td:nth-child(5) .ant-tag {padding-inline:4px}
+}
+
+.mk-screen-detail .ant-drawer-body > .ant-space > .ant-space-item {width:100%;max-width:100%}
+.mk-element-filters {display:grid;grid-template-columns:minmax(0,1fr) 42%;gap:10px}
+.mk-element-filters > :is(.ant-input-affix-wrapper,.ant-select) { min-width:0;width:100%;min-height:40px;border-radius:10px }
+.mk-element-navigation {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mk-element-navigation .ant-btn-icon-only {width:40px;height:40px;border-radius:10px}
+.mk-element-scroll { width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain; border-radius:10px; }
+.mk-element-scroll:focus-visible {outline:2px solid var(--ant-color-primary,currentColor);outline-offset:2px}
+.mk-element-scroll > .ant-table-wrapper { min-width:784px }
+@media(prefers-reduced-motion:no-preference) {
+  .mk-element-scroll {scroll-behavior:smooth}
+}
+@media(max-width:455px) {
+  .mk-element-filters {grid-template-columns:minmax(0,1fr)}
+  .mk-element-navigation .ant-btn-icon-only {width:44px;height:44px}
+  .mk-screen-detail .ant-drawer-body {padding:20px 16px}
+}

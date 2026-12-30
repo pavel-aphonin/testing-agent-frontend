@@ -24,7 +24,7 @@ import {
   Typography,
   theme,
 } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -341,14 +341,19 @@ export function RunProgress() {
       snapshot.run.status) as RunStatus;
   }, [snapshot, events]);
 
-  // Periodic 5s lightweight status sync while active (3s when WS is reconnecting)
+  const refreshLocalStatus = useRef<(() => Promise<void>) | null>(null);
+  const onStreamClosed = useCallback(() => { void refreshLocalStatus.current?.(); }, []);
+
+  // Local runs don't use the WebSocket. Its initial state change must not
+  // trigger a second request for the same results.
+  const syncConnection = localDemo ? "closed" : connState;
   useEffect(() => {
     if (!runId || !token) return;
     if (TERMINAL_STATUSES.has(currentStatus)) {
       terminalRef.current = true;
       return;
     }
-    const intervalMs = localDemo ? 20_000 : connState === "open" ? 5000 : 3000;
+    const intervalMs = localDemo ? 20_000 : syncConnection === "open" ? 5000 : 3000;
     let disposed = false;
     let busy = false;
     const sync = async () => {
@@ -361,7 +366,7 @@ export function RunProgress() {
           if (localDemo) forgetView(runId);
           terminalRef.current = true;
         }
-        if (TERMINAL_STATUSES.has(res.run.status) || connState !== "open") {
+        if (TERMINAL_STATUSES.has(res.run.status) || syncConnection !== "open") {
           // A refreshed snapshot already contains earlier status and step events.
           setEvents([]);
           setSnapshot({
@@ -406,13 +411,16 @@ export function RunProgress() {
         busy = false;
       }
     };
-    if (localDemo && !snapshot) void sync();
+    if (localDemo) refreshLocalStatus.current = sync;
+    const initial = localDemo && !snapshot ? setTimeout(sync, 0) : undefined;
     const timer = setInterval(sync, intervalMs);
     return () => {
       disposed = true;
+      refreshLocalStatus.current = null;
+      clearTimeout(initial);
       clearInterval(timer);
     };
-  }, [runId, token, connState, currentStatus, localDemo]);
+  }, [runId, token, syncConnection, currentStatus, localDemo]);
 
   // Aggregate screens (snapshot + screen_discovered events, deduped by hash).
   const allScreens = useMemo(() => {
@@ -1016,7 +1024,7 @@ export function RunProgress() {
                 ) : showLiveMirror && ["starting","booting","installing"].includes(currentStatus) ? (
                   <div className="mk-queue mk-stream-boot" role="status"><ClockCircleOutlined/>{tr("Подготовка устройства","Preparing device")}</div>
                 ) : showLiveMirror ? (
-                  <LiveMirror runId={runId} local={localDemo} />
+                  <LiveMirror runId={runId} local={localDemo} onStreamClosed={onStreamClosed} />
                 ) : (
                   <Image
                     src={finalShotUrl ?? undefined}

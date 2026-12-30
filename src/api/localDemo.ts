@@ -5,6 +5,8 @@ const bridge = "http://127.0.0.1:48937";
 const prefix = "markov-local-view:";
 export type LocalSelection = AppUploadResponse & { key: string; workspace: string; byok?: boolean; selection?: {connection:string;generation:string;service:string;model:string} | null };
 
+export class LocalStreamClosed extends Error {}
+
 async function request(path: string, key: string, signal: AbortSignal, method = "POST") {
   const response = await fetch(bridge + path, {
     method, signal, credentials: "omit", redirect: "error", cache: "no-store",
@@ -16,6 +18,7 @@ async function request(path: string, key: string, signal: AbortSignal, method = 
       } : {}),
     },
   });
+  if (response.status === 404 && path.startsWith("/frame/")) throw new LocalStreamClosed();
   if (!response.ok) throw new Error("Local agent unavailable");
   return response;
 }

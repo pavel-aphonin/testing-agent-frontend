@@ -10,6 +10,7 @@ import {
   InfoCircleOutlined,
   MobileOutlined,
   EyeOutlined,
+  SearchOutlined,
   FilterOutlined,
   PlayCircleOutlined,
 } from "@ant-design/icons";
@@ -20,11 +21,8 @@ import {
   Alert,
   Button,
   Card,
-  Col,
   Input,
-  Row,
   Segmented,
-  Space,
   Modal,
   Progress,
   Select,
@@ -284,6 +282,7 @@ export function RunResults() {
   const [bugDetails,setBugDetails] = useState<string>();
   const [selectedStep,setSelectedStep]=useState<RunEdgeSummary>();
   const [tablesView, setTablesView] = useState<TablesViewMode>("both");
+  const [screenPage, setScreenPage] = useState({current:1, pageSize:10});
   const [screenSearch, setScreenSearch] = useState("");
   const [edgeSearch, setEdgeSearch] = useState("");
   const [startFromHash, setStartFromHash] = useState<string | null>(null);
@@ -444,7 +443,7 @@ export function RunResults() {
           aria-label={t("runResults.openScreenAria", { name: label })}
           style={{
             margin: 0,
-            maxWidth: 185,
+            maxWidth: "100%",
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
@@ -473,14 +472,13 @@ export function RunResults() {
     {
       title: "#",
       key: "idx",
-      width: 48,
-      render: (_, __, i) => i + 1,
+      width: 38,
+      render: (_, __, i) => (screenPage.current - 1) * screenPage.pageSize + i + 1,
     },
     {
       title: t("runResults.screenColumns.name"),
       dataIndex: "name",
       key: "name",
-      minWidth: 220,
       render: (_: unknown, record: RunScreenSummary) => {
         const displayName =
           screenNames.get(record.screen_id_hash) ||
@@ -493,7 +491,7 @@ export function RunResults() {
             <Typography.Text
               strong
               ellipsis
-              style={{ display: "block", maxWidth: 420 }}
+              style={{ display: "block", maxWidth: "100%" }}
             >
               {displayName}
             </Typography.Text>
@@ -505,7 +503,7 @@ export function RunResults() {
       title: t("runResults.screenColumns.visits"),
       dataIndex: "visit_count",
       key: "visits",
-      width: 110,
+      width: 116,
       align: "right",
       sorter: (a, b) => a.visit_count - b.visit_count,
     },
@@ -513,23 +511,21 @@ export function RunResults() {
       title: t("runResults.screenColumns.firstSeen"),
       dataIndex: "first_seen_at",
       key: "first_seen_at",
-      width: 165,
-      render: (iso: string) => formatDate(iso, lang),
+      width: 164,
+      render: (iso: string) => <><span className="mk-cell-label">{t("runResults.screenColumns.firstSeen")}</span>{formatDate(iso, lang)}</>,
     },
     {
       title: t("common.actions"),
       key: "actions",
-      width: canCreateRun ? 118 : 88,
-      fixed: "right",
+      width: canCreateRun ? 154 : 108,
       align: "right",
       onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
       render: (_: unknown, record: RunScreenSummary) => (
-        <Space size={4} style={{ whiteSpace: "nowrap" }}>
+        <div className="mk-screen-actions">
           <Tooltip title={t("runResults.inspectScreenTooltip")}>
             <Button
-              size="small"
               icon={<EyeOutlined />}
-              style={{ fontSize: 12, paddingInline: 6 }}
+              aria-label={t("runResults.inspectScreenTooltip")}
               onClick={(e) => {
                 e.stopPropagation();
                 setInspectScreenParam(record.screen_id_hash);
@@ -541,9 +537,7 @@ export function RunResults() {
           {canCreateRun && (
             <Tooltip title={t("runResults.startFromScreenTooltip")}>
               <Button
-                size="small"
-                type="primary"
-                ghost
+                type="default"
                 icon={<PlayCircleOutlined />}
                 aria-label={t("runResults.startFromScreenAria")}
                 onClick={(e) => {
@@ -553,7 +547,7 @@ export function RunResults() {
               />
             </Tooltip>
           )}
-        </Space>
+        </div>
       ),
     },
   ];
@@ -563,13 +557,12 @@ export function RunResults() {
       title: t("runResults.edgeColumns.step"),
       dataIndex: "step_idx",
       key: "step",
-      width: 68,
+      width: 66,
       sorter: (a, b) => a.step_idx - b.step_idx,
     },
     {
       title: t("runResults.edgeColumns.action"),
       key: "action_desc",
-      minWidth: 220,
       render: (_, edge) => {
         const desc = formatEdgeAction(edge);
         const tip = renderTransitionTooltip(edge, desc, t);
@@ -578,7 +571,7 @@ export function RunResults() {
             style={{
               fontSize: 13,
               display: "block",
-              maxWidth: 380,
+              maxWidth: "100%",
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
@@ -598,24 +591,21 @@ export function RunResults() {
       title: t("runResults.edgeColumns.source"),
       dataIndex: "source_screen_hash",
       key: "src",
-      minWidth: 170,
-      width: 200,
-      render: (h: string) => renderScreenTag(h),
+      width: "19%",
+      render: (h: string) => <><span className="mk-cell-label">{t("runResults.edgeColumns.source")}</span>{renderScreenTag(h)}</>,
     },
     {
       title: t("runResults.edgeColumns.target"),
       dataIndex: "target_screen_hash",
       key: "tgt",
-      minWidth: 170,
-      width: 200,
-      render: (h: string) => renderScreenTag(h),
+      width: "19%",
+      render: (h: string) => <><span className="mk-cell-label">{t("runResults.edgeColumns.target")}</span>{renderScreenTag(h)}</>,
     },
     {
       title: t("runResults.edgeColumns.ok"),
       dataIndex: "success",
       key: "ok",
-      width: 116,
-      minWidth: 116,
+      width: 104,
       align: "center",
       render: (b: boolean) =>
         b ? (
@@ -1055,21 +1045,13 @@ export function RunResults() {
 
   const screensTabContent = (
     <div style={{ paddingTop: 4 }}>
-      {edgeFilterBanner}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-          marginBottom: 12,
-        }}
-      >
+      {tablesView !== "screens" && edgeFilterBanner}
+      <div className="mk-traversal-toolbar">
         <Typography.Title level={5} style={{ margin: 0 }}>
           {t("runResults.traversalTablesTitle")}
         </Typography.Title>
-        <Segmented
+        {tablesView !== "screens" && <Segmented
+          aria-label={tr("Результат шага", "Step outcome")}
           value={edgeFilter}
           onChange={(value) => setEdgeFilter(value as typeof edgeFilter)}
           options={[
@@ -1077,8 +1059,9 @@ export function RunResults() {
             { value: "success", label: tr("Успешные", "Successful") },
             { value: "failed", label: tr("Ошибки", "Failed") },
           ]}
-        />
+        />}
         <Segmented
+          aria-label={tr("Отображение таблиц", "Table view")}
           value={tablesView}
           onChange={(val) => setTablesView(val as TablesViewMode)}
           options={[
@@ -1095,46 +1078,48 @@ export function RunResults() {
         />
       </div>
 
-      <Row gutter={[16, 16]}>
+      <div className="mk-traversal-grid">
         {(tablesView === "both" || tablesView === "screens") && (
-          <Col xs={24} xxl={tablesView === "both" ? 12 : 24}>
-            <Card
+            <Card className="mk-traversal-card"
               title={`${t("runResults.screens")} (${screensCountDisplay})`}
               size="small"
               extra={
-                <Input.Search
+                <Input
                   allowClear
-                  size="small"
+                  prefix={<SearchOutlined aria-hidden />}
                   value={screenSearch}
-                  onChange={(e) => setScreenSearch(e.target.value)}
+                  onChange={(e) => {setScreenPage(page=>({...page,current:1}));setScreenSearch(e.target.value)}}
                   placeholder={t("runResults.searchScreensPlaceholder", {
                     defaultValue: "Поиск экрана…",
                   })}
                   aria-label={t("runResults.searchScreensPlaceholder", {
                     defaultValue: "Поиск экрана…",
                   })}
-                  style={{ width: 200, maxWidth: "100%" }}
+                  className="mk-traversal-search"
                 />
               }
             >
               <Table<RunScreenSummary>
                 rowKey="id"
+                className="mk-screens-table"
                 columns={screenColumns}
                 dataSource={searchedScreens}
                 pagination={{
-                  pageSize: 10,
+                  ...screenPage,
+                  onChange:(current,pageSize)=>setScreenPage({current,pageSize}),
+                  hideOnSinglePage: screens.length <= 10,
                   showSizeChanger: true,
                   pageSizeOptions: [10, 20, 50, 100],
                   showTotal: (tot, [from, to]) =>
                     t("runResults.paginationTotal", { from, to, total: tot }),
                 }}
                 size="small"
-                scroll={{ x: "max-content" }}
+                tableLayout="fixed"
                 onRow={(record) => ({
                   tabIndex: 0,
                   onClick: () => setInspectScreenParam(record.screen_id_hash),
                   onKeyDown: (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
+                    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                       e.preventDefault();
                       setInspectScreenParam(record.screen_id_hash);
                     }
@@ -1143,18 +1128,16 @@ export function RunResults() {
                 })}
               />
             </Card>
-          </Col>
         )}
 
         {(tablesView === "both" || tablesView === "edges") && (
-          <Col xs={24} xxl={tablesView === "both" ? 12 : 24}>
-            <Card
+            <Card className="mk-traversal-card"
               title={`${transitionsHeading} (${edgesCountDisplay})`}
               size="small"
               extra={
-                <Input.Search
+                <Input
                   allowClear
-                  size="small"
+                  prefix={<SearchOutlined aria-hidden />}
                   value={edgeSearch}
                   onChange={(e) => setEdgeSearch(e.target.value)}
                   placeholder={t("runResults.searchTransitionsPlaceholder", {
@@ -1163,7 +1146,7 @@ export function RunResults() {
                   aria-label={t("runResults.searchTransitionsPlaceholder", {
                     defaultValue: "Поиск перехода…",
                   })}
-                  style={{ width: 200, maxWidth: "100%" }}
+                  className="mk-traversal-search"
                 />
               }
             >
@@ -1178,19 +1161,19 @@ export function RunResults() {
                 columns={edgeColumns}
                 dataSource={searchedEdges}
                 pagination={{
-                  pageSize: 10,
+                  defaultPageSize: 10,
+                  hideOnSinglePage: edges.length <= 10,
                   showSizeChanger: true,
                   pageSizeOptions: [10, 20, 50, 100],
                   showTotal: (tot, [from, to]) =>
                     t("runResults.paginationTotal", { from, to, total: tot }),
                 }}
                 size="small"
-                scroll={{ x: "max-content" }}
+                tableLayout="fixed"
               />
             </Card>
-          </Col>
         )}
-      </Row>
+      </div>
     </div>
   );
 

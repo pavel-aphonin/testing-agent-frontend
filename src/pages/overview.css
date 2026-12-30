@@ -53,6 +53,10 @@
 .mk-overview > header {
   margin-bottom: 20px;
 }
+.mk-board-tools .ant-btn-icon-only {
+  width: 40px;
+  height: 40px;
+}
 .mk-board-tools .ant-btn-primary {
   width: 205px;
 }
@@ -169,12 +173,20 @@
 .mk-bar:is(:hover, :focus-visible) {
   background: var(--mk-soft);
 }
+.mk-bar-stack {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  transform-origin: bottom;
+}
 .mk-bar i {
   width: 64%;
   max-width: 34px;
   border-radius: 5px;
   background: #cf840e;
-  transition: height 0.2s;
 }
 .mk-bar i + i {
   background: #147356;
@@ -196,19 +208,40 @@
   margin-top: 26px;
   padding: 0 6px;
 }
-.mk-rank meter {
+.mk-rank > span {
+  overflow-wrap: anywhere;
+}
+.mk-app-track {
   grid-column: 1/-1;
-  width: 100%;
   height: 10px;
-  background: none;
-}
-.mk-rank meter::-webkit-meter-bar {
-  background: var(--mk-soft);
-  border: 0;
-}
-.mk-rank meter::-webkit-meter-optimum-value {
-  background: var(--mk-red);
   border-radius: 8px;
+  background: var(--mk-soft);
+}
+.mk-app-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--mk-red);
+  transform-origin: left;
+}
+@keyframes mk-daily-rise {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes mk-app-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mk-bar-stack {
+    animation: mk-daily-rise 600ms cubic-bezier(.22,.61,.36,1) backwards;
+  }
+  .mk-app-track > div {
+    animation: mk-app-fill 600ms cubic-bezier(.22,.61,.36,1) backwards;
+    transition: width 350ms ease-out;
+  }
+  .mk-bar i {
+    transition: height 350ms ease-out;
+  }
 }
 .mk-recent header {
   margin-bottom: 9px;
@@ -439,6 +472,12 @@
   .mk-overview .mk-bar:last-child i + i {
     background: var(--mk-red);
   }
+  .mk-overview .mk-axis + .mk-bar > span {
+    left: 0;
+  }
+  .mk-overview .mk-bar:last-child > span {
+    right: 0;
+  }
   .mk-overview .mk-bar span {
     text-transform: capitalize;
   }
@@ -491,9 +530,43 @@
     left: 156px;
   }
 }
-@media (max-width: 365px) {
+@media (max-width: 480px) {
+  .mk-overview .mk-charts section:first-child {
+    height: auto;
+  }
+  .mk-overview .mk-summary-count {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .mk-overview .mk-summary-count h2 {
+    margin: 0 auto 0 0;
+  }
   .mk-overview .mk-plot {
-    left: 94px;
+    position: relative;
+    inset: auto;
+    height: 70px;
+    margin: 10px 0 26px;
+  }
+  .mk-overview .mk-board-tools {
+    display: grid;
+    grid-template-columns: auto 1fr 44px;
+  }
+  .mk-board-tools .ant-btn {
+    min-height: 44px;
+    padding-inline: 6px;
+  }
+  .mk-board-tools .ant-btn-icon-only {
+    width: 44px;
+  }
+  .mk-board-tools .ant-btn-primary .anticon {
+    display: none;
+  }
+}
+@media (max-width: 365px) {
+  .mk-overview .mk-summary-count h2 {
+    width: 100%;
   }
   .mk-overview .mk-summary-count strong {
     font-size: 28px;

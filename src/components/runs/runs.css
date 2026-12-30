@@ -1000,9 +1000,6 @@ body[data-theme="dark"] :is(.run-page, .mk-run-modal) {
 .mk-report .mk-heading-actions .ant-btn {
   min-width: 140px;
 }
-.mk-report .mk-heading-actions .ant-btn:last-child {
-  min-width: 192px;
-}
 .mk-report-tabs {
   display: flex;
   align-items: center;
@@ -1012,7 +1009,7 @@ body[data-theme="dark"] :is(.run-page, .mk-run-modal) {
 }
 .mk-report-tabs > .ant-segmented {
   flex: 1;
-  max-width: 77%;
+  max-width: 100%;
   min-width: 0;
   padding: 4px;
   background: var(--mk-soft);
@@ -1039,9 +1036,6 @@ body[data-theme="dark"] :is(.run-page, .mk-run-modal) {
   border-radius: 8px;
   background: var(--mk-bg);
   box-shadow: none;
-}
-.mk-report-tabs > .mk-wide {
-  margin-right: 4%;
 }
 .mk-report .mk-metric .anticon-mobile {
   color: var(--mk-link);

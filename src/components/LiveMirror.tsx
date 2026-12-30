@@ -4,10 +4,11 @@ import { useTranslation } from "react-i18next";
 
 import { apiClient } from "@/api/client";
 
-import { localFrame, viewKey } from "@/api/localDemo";
+import { LocalStreamClosed, localFrame, viewKey } from "@/api/localDemo";
 
 interface Props {
   local?: boolean;
+  onStreamClosed?: () => void;
   runId: string;
   /** Polling interval in ms when the upstream is up. 200ms ≈ 5 fps. */
   intervalMs?: number;
@@ -23,6 +24,7 @@ interface Props {
 export function LiveMirror({
   runId,
   local = false,
+  onStreamClosed,
   intervalMs = 200,
   retryIntervalMs = 1500,
 }: Props) {
@@ -33,6 +35,7 @@ export function LiveMirror({
 
   useEffect(() => {
     let alive = true;
+    let streamMissing = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let activeController: AbortController | null = null;
 
@@ -60,8 +63,15 @@ export function LiveMirror({
         }
         const url = URL.createObjectURL(response.data as Blob);
         objectUrlRef.current = url;
+        streamMissing = false;
         setSrc(url);
-      } catch {
+      } catch (error) {
+        // The Mac drops the stream when it releases a run. Confirm the
+        // status once per outage, and keep retrying if it is still active.
+        if (alive && !streamMissing && local && error instanceof LocalStreamClosed) {
+          streamMissing = true;
+          onStreamClosed?.();
+        }
         nextDelay = retryIntervalMs;
       } finally {
         if (activeController === controller) {
@@ -85,7 +95,7 @@ export function LiveMirror({
         objectUrlRef.current = null;
       }
     };
-  }, [runId, intervalMs, retryIntervalMs, local]);
+  }, [runId, intervalMs, retryIntervalMs, local, onStreamClosed]);
 
   return (
     <div

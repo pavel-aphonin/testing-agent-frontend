@@ -228,7 +228,7 @@ export function WorkspaceOverview({
           </div>
         ))}
       </div>
-      <div className="mk-charts">
+      <div className="mk-charts" key={`${workspace}-${days}`}>
         <section>
           <div className="mk-summary-count">
             <h2>{tr("Завершённые запуски", "Completed runs")}</h2>
@@ -279,18 +279,23 @@ export function WorkspaceOverview({
                       tabIndex={0}
                       className="mk-bar"
                     >
-                      <i
-                        style={{
-                          height: ((d.total - d.completed) / max) * 100 + "%",
-                        }}
-                      />
-                      <i style={{ height: (d.completed / max) * 100 + "%" }} />
+                      <div
+                        className="mk-bar-stack"
+                        style={{ animationDelay: `${(140 * i) / days}ms` }}
+                      >
+                        <i
+                          style={{
+                            height: ((d.total - d.completed) / max) * 100 + "%",
+                          }}
+                        />
+                        <i style={{ height: (d.completed / max) * 100 + "%" }} />
+                      </div>
                       {i % Math.ceil(days / 7) === 0 && (
-                        <span>
-                          <span className="mk-wide-title">{fmt(d.day)}</span>
-                          <span className="mk-small-title">
-                            {fmt(d.day, days === 7)}
-                          </span>
+                        <span className="mk-wide-title">{fmt(d.day)}</span>
+                      )}
+                      {(days === 7 || i === 0 || i === Math.floor(days / 2) || i === days - 1) && (
+                        <span className="mk-small-title">
+                          {fmt(d.day, days === 7)}
                         </span>
                       )}
                     </div>
@@ -303,16 +308,25 @@ export function WorkspaceOverview({
         <section>
           <h2>{tr("Приложения", "Apps")}</h2>
           {o.apps.length ? (
-            o.apps.map((a) => (
+            o.apps.map((a, i) => (
               <div className="mk-rank" key={a.bundle_id}>
                 <span>{a.bundle_id}</span>
                 <strong>{a.total}</strong>
-                <meter
-                  min={0}
-                  max={total}
-                  value={a.total}
+                <div
+                  className="mk-app-track"
+                  role="meter"
+                  aria-valuemin={0}
+                  aria-valuemax={total}
+                  aria-valuenow={a.total}
                   aria-label={a.bundle_id}
-                />
+                >
+                  <div
+                    style={{
+                      width: (a.total / total) * 100 + "%",
+                      animationDelay: `${Math.min(i * 45, 140)}ms`,
+                    }}
+                  />
+                </div>
               </div>
             ))
           ) : (

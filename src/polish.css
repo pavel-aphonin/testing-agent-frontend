@@ -449,6 +449,8 @@ body[data-theme="dark"] .react-flow__minimap svg .react-flow__minimap-node {
 
 /* Keep the popup at its measured coordinates when motion is reduced. */
 @media (prefers-reduced-motion: reduce) {
+  .ant-dropdown,
+  .ant-tooltip,
   .ant-select-dropdown,
   .ant-select-dropdown * {
     transition: none !important;
