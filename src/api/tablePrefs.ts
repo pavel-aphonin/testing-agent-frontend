@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 
 export interface TablePrefs {
+  column_order?: string[];
   visible_columns?: string[];
   sort?: { col: string; dir: "asc" | "desc" } | null;
   filters?: Record<string, unknown>;

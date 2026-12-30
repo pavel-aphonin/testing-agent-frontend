@@ -1,23 +1,28 @@
+import { EditOutlined as ChangeRoleIcon } from "@ant-design/icons";
+import {changeMemberRole} from "@/api/workspaces";
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
+import { EditorDrawer } from "@/components/EditorDrawer";
+import { CompactCollection } from "@/components/CompactCollection";
 import {
   DeleteOutlined,
   PlusOutlined,
   SearchOutlined,
-  SettingOutlined,
+  RightOutlined,
+  FilterOutlined,
   TeamOutlined,
   UserAddOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
+  Dropdown,
   Drawer,
   Form,
   Input,
-  Modal,
-  Popconfirm,
   Radio,
   Select,
   Space,
-  Tag,
   Tooltip,
   Typography,
 } from "antd";
@@ -41,15 +46,6 @@ import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
 import type { WorkspaceMemberRead } from "@/types";
 import { notify } from "@/utils/notify";
-import { useTagColorProps } from "@/utils/tagColor";
-
-const ROLE_COLOR: Record<string, string> = {
-  owner: "gold",
-  admin: "red",
-  moderator: "blue",
-  member: "default",
-};
-
 export function WorkspaceMembers() {
   const { t, i18n } = useTranslation();
   const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith(
@@ -59,10 +55,20 @@ export function WorkspaceMembers() {
   const ws = useWorkspaceStore((s) => s.current);
   const me = useAuthStore((s) => s.user);
   const qc = useQueryClient();
-  const tagColorProps = useTagColorProps();
+  const [roleFilter, setRoleFilter] = useUrlParam("role", "");
 
   const [searchQ, setSearchQ] = useUrlParam("q", "");
   const [modalOpen, setModalOpen] = useState(false);
+  const [editRole,setEditRole]=useState<{member:WorkspaceMemberRead;role:"member"|"moderator"}|null>(null);
+  const updateRole=useMutation({
+    mutationFn: ({member,role}:NonNullable<typeof editRole>)=>changeMemberRole(member.workspace_id,member.user_id,role),
+    onSuccess:(_, {member})=>{
+      qc.invalidateQueries({queryKey:["ws-members",member.workspace_id]});
+      setEditRole(null);
+      notify.success(isEn?"Workspace role updated":"Роль в пространстве изменена");
+    },
+    onError:()=>notify.error(isEn?"Could not update the role. Refresh the member list.":"Не удалось изменить роль. Обновите список участников.")
+  });
   const [attrMember, setAttrMember] = useState<WorkspaceMemberRead | null>(
     null,
   );
@@ -105,8 +111,7 @@ export function WorkspaceMembers() {
   const canManage =
     myMember?.role === "owner" ||
     myMember?.role === "moderator" ||
-    me?.is_superuser ||
-    me?.permissions?.includes("users.view");
+    me?.permissions?.includes("users.manage");
 
   const resolveMemberRole = (role: string) => {
     const key = `workspaceMembers.roles.${role}`;
@@ -115,7 +120,9 @@ export function WorkspaceMembers() {
   };
 
   const filteredMembers = useMemo(() => {
-    const rows = membersQ.data ?? [];
+    const rows = (membersQ.data ?? []).filter(
+      (m) => !roleFilter || m.role === roleFilter,
+    );
     const needle = searchQ.trim().toLowerCase();
     if (!needle) return rows;
     return rows.filter((m) => {
@@ -132,7 +139,7 @@ export function WorkspaceMembers() {
         roleLabel.includes(needle)
       );
     });
-  }, [membersQ.data, searchQ, isEn, i18n, t, roleNameByCode]);
+  }, [membersQ.data, roleFilter, searchQ, isEn, i18n, t, roleNameByCode]);
 
   if (!ws) {
     return (
@@ -146,7 +153,8 @@ export function WorkspaceMembers() {
 
   const columns: DataTableColumn<WorkspaceMemberRead>[] = [
     {
-      title: t("workspaceMembers.columns.email"),
+      title: isEn ? "Member" : "Участник",
+      render: (value: unknown) => <strong>{String(value)}</strong>,
       dataIndex: "user_email",
       key: "user_email",
       minWidth: 220,
@@ -156,42 +164,35 @@ export function WorkspaceMembers() {
       title: t("workspaceMembers.columns.role"),
       dataIndex: "role",
       key: "role",
-      width: 160,
+      width: "25%",
       sorter: (a, b) =>
         resolveMemberRole(a.role).localeCompare(resolveMemberRole(b.role)),
-      render: (role: unknown) => {
-        const code = String(role ?? "");
-        return (
-          <Tag
-            {...tagColorProps(ROLE_COLOR[code] ?? "default", {
-              marginRight: 0,
-            })}
-          >
-            {resolveMemberRole(code)}
-          </Tag>
-        );
-      },
+      render: (role: unknown) => resolveMemberRole(String(role ?? "")),
     },
     {
-      title: t("workspaceMembers.columns.joinedAt"),
+      title: isEn ? "Joined" : "Добавлен",
       dataIndex: "joined_at",
       key: "joined_at",
-      width: 190,
+      width: "23%",
       sorter: (a, b) =>
         new Date(a.joined_at).getTime() - new Date(b.joined_at).getTime(),
       render: (v: unknown) => (
         <Typography.Text
           type="secondary"
-          style={{ fontSize: 12, whiteSpace: "nowrap" }}
+          title={new Date(String(v)).toLocaleString(dateLocale)}
         >
-          {new Date(String(v)).toLocaleString(dateLocale)}
+          {new Date(String(v)).toLocaleDateString(dateLocale, {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })}
         </Typography.Text>
       ),
     },
     {
       title: t("workspaceMembers.columns.actions"),
       key: "actions",
-      width: 112,
+      width: 188,
       fixed: "right",
       toggleable: false,
       render: (_: unknown, rec: WorkspaceMemberRead) => (
@@ -199,24 +200,32 @@ export function WorkspaceMembers() {
           <Tooltip title={t("workspaceMembers.memberAttributesTooltip")}>
             <Button
               size="small"
-              type="text"
-              icon={<SettingOutlined />}
+              type="link"
+              icon={<RightOutlined />}
+              iconPlacement="end"
               aria-label={t("workspaceMembers.memberAttributes", {
                 email: rec.user_email,
               })}
               style={{ minWidth: 28, minHeight: 28 }}
               onClick={() => setAttrMember(rec)}
-            />
+            >
+              {isEn ? "Open" : "Открыть"}
+            </Button>
           </Tooltip>
+          {canManage && rec.role!=="owner" && rec.user_id!==me?.id && (
+            <Button className="mk-role-change" type="text" size="small" icon={<ChangeRoleIcon/>}
+              aria-label={(isEn?"Change role for ":"Изменить роль · ")+rec.user_email}
+              onClick={()=>setEditRole({member:rec,role:rec.role==="moderator"?"moderator":"member"})}/>
+          )}
           {canManage && rec.role !== "owner" && (
-            <Popconfirm
+            <ConfirmRemoval
               title={t("workspaceMembers.removeConfirm", {
                 email: rec.user_email,
               })}
               onConfirm={() => removeM.mutateAsync({ userId: rec.user_id })}
               okText={t("common.delete")}
               cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
+
             >
               <Tooltip title={t("common.delete")}>
                 <Button
@@ -230,7 +239,7 @@ export function WorkspaceMembers() {
                   style={{ minWidth: 28, minHeight: 28 }}
                 />
               </Tooltip>
-            </Popconfirm>
+            </ConfirmRemoval>
           )}
         </Space>
       ),
@@ -239,79 +248,146 @@ export function WorkspaceMembers() {
 
   return (
     <>
-      <PageHeader
-        title={t("workspaceMembers.title", { name: ws.name })}
-        subtitle={t("workspaceMembers.subtitle")}
-        onRefresh={() =>
-          qc.invalidateQueries({ queryKey: ["ws-members", ws.id] })
+      <CompactCollection
+        title={isEn ? "Members" : "Участники"}
+        subtitle={
+          isEn
+            ? "Manage access to workspace apps and runs."
+            : "Управляйте доступом к приложениям и прогонам этого пространства."
         }
-        refreshLoading={membersQ.isFetching && !membersQ.isLoading}
-        actions={
-          canManage ? (
-            <Button
-              type="primary"
-              icon={<UserAddOutlined />}
-              onClick={() => setModalOpen(true)}
-            >
-              {t("workspaceMembers.addMember")}
-            </Button>
-          ) : undefined
-        }
-      />
-
-      <div style={{ marginBottom: 12, maxWidth: 360 }}>
-        <Input
-          allowClear
-          prefix={<SearchOutlined />}
-          value={searchQ}
-          onChange={(e) => setSearchQ(e.target.value)}
-          placeholder={t("workspaceMembers.searchPlaceholder")}
-          aria-label={t("workspaceMembers.searchPlaceholder")}
+        target="/dashboard?profile=1"
+        action={isEn ? "My profile" : "Мой профиль"}
+        filtered={Boolean(searchQ || roleFilter)}
+      >
+        <PageHeader
+          title={isEn ? "Members" : "Участники"}
+          subtitle={
+            isEn
+              ? "Manage access to workspace apps and runs."
+              : "Управляйте доступом к приложениям и прогонам этого пространства."
+          }
+          onRefresh={() =>
+            qc.invalidateQueries({ queryKey: ["ws-members", ws.id] })
+          }
+          refreshLoading={membersQ.isFetching && !membersQ.isLoading}
+          actions={
+            canManage ? (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => setModalOpen(true)}
+              >
+                {t("workspaceMembers.addMember")}
+              </Button>
+            ) : undefined
+          }
         />
-      </div>
 
-      <DataTable<WorkspaceMemberRead>
-        tableKey="workspace.members"
-        rowKey="id"
-        columns={columns}
-        dataSource={filteredMembers}
-        loading={membersQ.isLoading}
-        error={membersQ.error}
-        onRetry={() => membersQ.refetch()}
-        pagination={{ pageSize: 20 }}
-        scroll={{ x: "max-content" }}
-        locale={{
-          emptyText: searchQ.trim() ? (
-            <EmptyState
-              icon={<TeamOutlined />}
-              title={t("workspaceMembers.noSearchResults")}
-              primaryAction={
-                <Button onClick={() => setSearchQ("")}>
-                  {t("common.reset")}
+        <DataTable<WorkspaceMemberRead>
+          leftToolbar={
+            <>
+              <Input
+                allowClear
+                style={{ width: 298, maxWidth: "100%" }}
+                prefix={<SearchOutlined />}
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder={t("workspaceMembers.searchPlaceholder")}
+                aria-label={t("workspaceMembers.searchPlaceholder")}
+              />
+              <Dropdown
+                trigger={["click"]}
+                menu={{
+                  selectable: true,
+                  selectedKeys: [roleFilter || "*"],
+                  onClick: ({ key }) => setRoleFilter(key === "*" ? "" : key),
+                  items: [
+                    { key: "*", label: isEn ? "All roles" : "Все роли" },
+                    ...Array.from(
+                      new Set((membersQ.data ?? []).map((m) => m.role)),
+                      (role) => ({ key: role, label: resolveMemberRole(role) }),
+                    ),
+                  ],
+                }}
+              >
+                <Button icon={<FilterOutlined />}>
+                  {roleFilter
+                    ? resolveMemberRole(roleFilter)
+                    : isEn
+                      ? "Filters"
+                      : "Фильтры"}
                 </Button>
-              }
-            />
-          ) : (
-            <EmptyState
-              icon={<TeamOutlined />}
-              title={t("workspaceMembers.emptyTitle")}
-              description={t("workspaceMembers.emptyDesc")}
-              primaryAction={
-                canManage ? (
-                  <Button
-                    type="primary"
-                    icon={<UserAddOutlined />}
-                    onClick={() => setModalOpen(true)}
-                  >
-                    {t("workspaceMembers.addMember")}
-                  </Button>
-                ) : undefined
-              }
-            />
-          ),
-        }}
-      />
+              </Dropdown>
+            </>
+          }
+          tableKey="workspace.members"
+          rowKey="id"
+          columns={columns}
+          dataSource={filteredMembers}
+          loading={membersQ.isLoading}
+          error={membersQ.error}
+          onRetry={() => membersQ.refetch()}
+          pagination={{ defaultPageSize: 20 }}
+          scroll={{ x: "max-content" }}
+          locale={{
+            emptyText:
+              searchQ.trim() || roleFilter ? (
+                <EmptyState
+                  icon={<TeamOutlined />}
+                  title={t("workspaceMembers.noSearchResults")}
+                  primaryAction={
+                    <Button
+                      onClick={() => {
+                        setSearchQ("");
+                        setRoleFilter("");
+                      }}
+                    >
+                      {t("common.reset")}
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<TeamOutlined />}
+                  title={t("workspaceMembers.emptyTitle")}
+                  description={t("workspaceMembers.emptyDesc")}
+                  primaryAction={
+                    canManage ? (
+                      <Button
+                        type="primary"
+                        icon={<UserAddOutlined />}
+                        onClick={() => setModalOpen(true)}
+                      >
+                        {t("workspaceMembers.addMember")}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ),
+          }}
+        />
+      </CompactCollection>
 
+      {editRole && editRole.member.workspace_id===ws.id && canManage && <EditorDrawer
+        open title={isEn?"Change role":"Изменение роли"}
+        onCancel={()=>setEditRole(null)} onOk={()=>updateRole.mutate(editRole)}
+        disabled={editRole.role===editRole.member.role} confirmLoading={updateRole.isPending}
+        okText={t("common.save")} cancelText={t("common.cancel")}>
+        <Form layout="vertical">
+          <Form.Item label={isEn?"Member":"Участник"}><Input readOnly value={editRole.member.user_email}/></Form.Item>
+          <Form.Item label={t("workspaceMembers.workspaceRoleLabel")}>
+            <Select className="mk-member-role" value={editRole.role} disabled={updateRole.isPending}
+              onChange={role=>setEditRole({...editRole,role})}
+              options={["member","moderator"].map(value=>({value,label:resolveMemberRole(value)}))}/>
+          </Form.Item>
+          <ConfirmRemoval title={t("workspaceMembers.removeConfirm",{email:editRole.member.user_email})}
+            okText={t("common.delete")} cancelText={t("common.cancel")}
+            onConfirm={async()=>{await removeM.mutateAsync({userId:editRole.member.user_id});setEditRole(null)}}>
+            <Button danger disabled={updateRole.isPending} icon={<DeleteOutlined/>}>{isEn?"Remove member":"Исключить"}</Button>
+          </ConfirmRemoval>
+          <div className="mk-role-info">{isEn?"Only the role in this workspace changes. System permissions stay the same.":"Роль изменится только в этом пространстве. Системные права останутся прежними."}</div>
+        </Form>
+      </EditorDrawer>}
       <AddMemberModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -358,6 +434,7 @@ function AddMemberModal({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [form] = Form.useForm<{ user_id: string; role: string }>();
+  const selectedUser = Form.useWatch("user_id", form);
   const [mode, setMode] = useState<"invite" | "direct">("invite");
 
   useEffect(() => {
@@ -435,7 +512,7 @@ function AddMemberModal({
   }
 
   return (
-    <Modal
+    <EditorDrawer
       title={t("workspaceMembers.addModalTitle")}
       open={open}
       onCancel={handleClose}
@@ -446,8 +523,8 @@ function AddMemberModal({
           : t("workspaceMembers.addBtn")
       }
       cancelText={t("common.cancel")}
+      disabled={!selectedUser || candidatesQ.isLoading || candidatesQ.isError}
       confirmLoading={inviteM.isPending || addM.isPending}
-      destroyOnHidden
     >
       <Form
         form={form}
@@ -455,6 +532,7 @@ function AddMemberModal({
         onFinish={handleSubmit}
         initialValues={{ role: "member" }}
       >
+        <QueryErrorAlert error={candidatesQ.error} onRetry={()=>candidatesQ.refetch()}/>
         <Form.Item label={t("workspaceMembers.modeLabel")}>
           <Radio.Group
             value={mode}
@@ -483,6 +561,8 @@ function AddMemberModal({
           ]}
         >
           <Select
+            autoFocus
+            onBlur={() => { if (open && !form.getFieldValue("user_id")) void form.validateFields(["user_id"]).catch(() => undefined) }}
             showSearch={{
               filterOption: (input, option) =>
                 String(option?.label ?? "")
@@ -496,10 +576,7 @@ function AddMemberModal({
           />
         </Form.Item>
 
-        <Form.Item
-          name="role"
-          label={t("workspaceMembers.workspaceRoleLabel")}
-        >
+        <Form.Item name="role" label={t("workspaceMembers.workspaceRoleLabel")}>
           <Select
             aria-label={t("workspaceMembers.workspaceRoleLabel")}
             options={[
@@ -512,6 +589,6 @@ function AddMemberModal({
           />
         </Form.Item>
       </Form>
-    </Modal>
+    </EditorDrawer>
   );
 }

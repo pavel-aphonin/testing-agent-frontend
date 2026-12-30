@@ -81,3 +81,15 @@ export async function queryKnowledgeBase(
   );
   return response.data;
 }
+
+export async function renameKnowledgeDocument(id: string, title: string) {
+  return (await apiClient.patch<KnowledgeDocumentSummary>(
+    `/api/admin/knowledge/documents/${id}`, { title },
+  )).data;
+}
+
+export async function readKnowledgeChunk(id: string, position: number) {
+  return (await apiClient.get<{ text: string }>(
+    `/api/admin/knowledge/documents/${id}/chunks/${position}`,
+  )).data.text;
+}

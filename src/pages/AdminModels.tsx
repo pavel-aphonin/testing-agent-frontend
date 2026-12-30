@@ -1,7 +1,11 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import { AdminRecord } from "./AdminRecord";
+import { AdminTableControls, AdminStatus } from "./AdminTableControls";
+import "./admin-design.css";
 import {
   CloudDownloadOutlined,
   DeleteOutlined,
-  EditOutlined,
+  RightOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +16,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Row,
   Select,
   Space,
@@ -69,6 +72,8 @@ export function AdminModels() {
   const [createOpen, setCreateOpen] = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
   const [editing, setEditing] = useState<LLMModelAdmin | null>(null);
+  const [status, setStatus] = useState("all");
+  const resetFilters = () => { setSearch(""); setStatus("all"); };
   const [search, setSearch] = useUrlParam("q", "", { replace: true });
 
   const invalidateModelCaches = () => {
@@ -86,7 +91,7 @@ export function AdminModels() {
   const createMutation = useMutation({
     mutationFn: createModel,
     onSuccess: () => {
-      notify.success(t("adminModels.saved"));
+      notify.success(isEn ? "Model added" : "Модель добавлена");
       invalidateModelCaches();
       setCreateOpen(false);
     },
@@ -102,7 +107,7 @@ export function AdminModels() {
     mutationFn: ({ id, payload }: { id: string; payload: LLMModelUpdate }) =>
       updateModel(id, payload),
     onSuccess: () => {
-      notify.success(t("adminModels.saved"));
+      notify.success(isEn ? "Settings saved" : "Настройки сохранены");
       invalidateModelCaches();
       setEditing(null);
     },
@@ -140,7 +145,7 @@ export function AdminModels() {
       dataIndex: "name",
       key: "name",
       sorter: (a, b) => a.name.localeCompare(b.name),
-      render: (v: unknown) => {
+      render: (v: unknown, record) => {
         const name = String(v ?? "");
         return (
           <Typography.Text
@@ -152,7 +157,13 @@ export function AdminModels() {
               lineHeight: 1.35,
             }}
           >
-            {name}
+            <AdminRecord title={name} section={isEn?"AI models":"Модели ИИ"} fields={[
+              [isEn?"Model":"Модель",[record.family,record.quantization].filter(Boolean).join(" · ")],
+              [t("adminModels.providerColumn"),llmProvidersDict.byCode.get(resolveProviderCode(record))?.name ?? t("adminModels.localGgufFallback")],
+              [t("adminModels.columns.context"),record.context_length?.toLocaleString(isEn?"en-US":"ru-RU")],
+              [isEn?"Status":"Состояние",record.is_active ? (isEn?"Active":"Активна") : (isEn?"Inactive":"Неактивна")],
+            ]}/>
+            <small className="admin-model-meta">{[record.quantization, formatBytes(record.size_bytes, i18n.language)].filter(Boolean).join(" · ")}</small>
           </Typography.Text>
         );
       },
@@ -190,6 +201,7 @@ export function AdminModels() {
       title: t("adminModels.columns.family"),
       dataIndex: "family",
       key: "family",
+      defaultVisible: false,
       width: 118,
       ellipsis: { showTitle: true },
       sorter: (a, b) => a.family.localeCompare(b.family),
@@ -217,6 +229,7 @@ export function AdminModels() {
       title: t("adminModels.columns.quantization"),
       dataIndex: "quantization",
       key: "q",
+      defaultVisible: false,
       width: 132,
       ellipsis: { showTitle: true },
       sorter: (a, b) => a.quantization.localeCompare(b.quantization),
@@ -225,11 +238,11 @@ export function AdminModels() {
       title: t("adminModels.columns.context"),
       dataIndex: "context_length",
       key: "ctx",
-      width: 102,
-      sorter: (a, b) => a.context_length - b.context_length,
+      width: 164,
+      sorter: (a, b) => (a.context_length ?? 0) - (b.context_length ?? 0),
       render: (n: unknown) => (
         <span style={{ whiteSpace: "nowrap" }}>
-          {`${(n as number).toLocaleString(isEn ? "en-US" : "ru-RU")} ${t("adminModels.tokensSuffix")}`}
+          {typeof n === "number" && Number.isFinite(n) ? `${n.toLocaleString(isEn ? "en-US" : "ru-RU")} ${t("adminModels.tokensSuffix")}` : "—"}
         </span>
       ),
     },
@@ -237,6 +250,7 @@ export function AdminModels() {
       title: t("adminModels.columns.size"),
       dataIndex: "size_bytes",
       key: "size",
+      defaultVisible: false,
       width: 88,
       sorter: (a, b) => a.size_bytes - b.size_bytes,
       render: (v: unknown) => (
@@ -246,21 +260,12 @@ export function AdminModels() {
       ),
     },
     {
-      title: t("adminModels.columns.active"),
+      title: isEn ? "Status" : "Статус",
       dataIndex: "is_active",
       key: "active",
-      width: 96,
-      filters: [
-        { text: t("common.yes"), value: true as any },
-        { text: t("common.no"), value: false as any },
-      ],
-      onFilter: (v, r) => r.is_active === v,
-      render: (b: unknown) =>
-        b ? (
-          <Tag {...tagColorProps("green", { marginRight: 0 })}>{t("common.yes")}</Tag>
-        ) : (
-          <Tag style={{ marginRight: 0 }}>{t("common.no")}</Tag>
-        ),
+      width: 144,
+      sorter: (a, b) => Number(a.is_active) - Number(b.is_active),
+      render: (_value, record) => <AdminStatus active={record.is_active} model />,
     },
     {
       title: t("adminModels.columns.bench"),
@@ -276,28 +281,29 @@ export function AdminModels() {
           {
             title: t("common.actions"),
             key: "actions",
-            width: 92,
+            width: 166,
             toggleable: false,
             render: (_: unknown, record: LLMModelAdmin) => (
               <Space size={4}>
                 {canEdit && (
                   <Tooltip title={t("common.edit")}>
                     <Button
-                      size="small"
-                      icon={<EditOutlined />}
+                      type="link"
+                      className="admin-open"
                       aria-label={t("adminModels.editAria", { name: record.name })}
                       onClick={() => setEditing(record)}
-                      style={{ minWidth: 28, minHeight: 28 }}
-                    />
+                    >
+                      {isEn ? "Open" : "Открыть"} <RightOutlined />
+                    </Button>
                   </Tooltip>
                 )}
                 {canDelete && (
-                  <Popconfirm
+                  <ConfirmRemoval
+                    name={record.name}
                     title={t("adminModels.deleteConfirm")}
-                    onConfirm={() => deleteMutation.mutate(record.id)}
+                    onConfirm={() => deleteMutation.mutateAsync(record.id)}
                     okText={t("common.delete")}
                     cancelText={t("common.cancel")}
-                    okButtonProps={{ danger: true }}
                   >
                     <Tooltip title={t("common.delete")}>
                       <Button
@@ -311,7 +317,7 @@ export function AdminModels() {
                         style={{ minWidth: 28, minHeight: 28 }}
                       />
                     </Tooltip>
-                  </Popconfirm>
+                  </ConfirmRemoval>
                 )}
               </Space>
             ),
@@ -323,8 +329,9 @@ export function AdminModels() {
   const allModels = modelsQ.data ?? [];
   const filteredModels = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return allModels;
-    return allModels.filter(
+    const matches = allModels.filter((m) => status === "all" || m.is_active === (status === "active"));
+    if (!q) return matches;
+    return matches.filter(
       (m) =>
         m.name.toLowerCase().includes(q) ||
         m.family.toLowerCase().includes(q) ||
@@ -332,7 +339,7 @@ export function AdminModels() {
         (m.gguf_path ?? "").toLowerCase().includes(q) ||
         (m.description ?? "").toLowerCase().includes(q),
     );
-  }, [allModels, search]);
+  }, [allModels, search, status]);
 
   const isEmptyWithoutSearch =
     !modelsQ.isLoading && allModels.length === 0 && !search.trim();
@@ -361,7 +368,7 @@ export function AdminModels() {
     ) : undefined;
 
   return (
-    <>
+    <section className="admin-sheet">
       <PageHeader
         title={t("adminModels.title")}
         subtitle={t("adminModels.subtitle")}
@@ -374,30 +381,24 @@ export function AdminModels() {
         tableKey="models"
         rowKey="id"
         size="small"
-        fitContainer
+        scroll={{ x: 835 }}
         columns={columns}
         dataSource={filteredModels}
         loading={modelsQ.isLoading}
         error={modelsQ.error}
         onRetry={() => modelsQ.refetch()}
-        pagination={{ pageSize: 20 }}
+        pagination={{ defaultPageSize: 20 }}
         leftToolbar={
-          <Input.Search
-            allowClear
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onSearch={(v) => setSearch(v)}
-            placeholder={t("adminModels.searchPlaceholder", {
-              defaultValue: "Поиск по названию, семейству, квантизации…",
-            })}
-            aria-label={t("adminModels.searchPlaceholder", {
-              defaultValue: "Поиск по названию, семейству, квантизации…",
-            })}
-            style={{ width: 300, maxWidth: "100%" }}
+          <AdminTableControls
+            status={status}
+            setStatus={setStatus}
+            search={search}
+            setSearch={setSearch}
+            placeholder={t("adminModels.searchPlaceholder")}
           />
         }
         locale={{
-          emptyText: modelsQ.isLoading ? undefined : search.trim() &&
+          emptyText: modelsQ.isLoading ? undefined : (search.trim() || status !== "all") &&
             allModels.length > 0 ? (
             <EmptyState
               title={t("adminModels.emptyFilteredTitle", {
@@ -407,7 +408,7 @@ export function AdminModels() {
                 defaultValue: "По вашему запросу нет подходящих моделей.",
               })}
               primaryAction={
-                <Button onClick={() => setSearch("")}>
+                <Button onClick={resetFilters}>
                   {t("adminModels.resetSearch", {
                     defaultValue: "Сбросить поиск",
                   })}
@@ -469,7 +470,7 @@ export function AdminModels() {
         }
         loading={updateMutation.isPending}
       />
-    </>
+    </section>
   );
 }
 
@@ -506,6 +507,7 @@ function CreateModelModal({
 
   return (
     <Modal
+        rootClassName="admin-editor"
       title={t("adminModels.createModal.title")}
       open={open}
       width="min(560px, calc(100vw - 24px))"
@@ -537,7 +539,7 @@ function CreateModelModal({
         <Form.Item
           name="name"
           label={t("adminModels.createModal.nameLabel")}
-          rules={[{ required: true, message: t("adminModels.createModal.nameRequired") }]}
+          rules={[{ required: true, whitespace: true, message: t("adminModels.createModal.nameRequired") }]}
         >
           <Input autoFocus placeholder={t("adminModels.createModal.namePlaceholder")} />
         </Form.Item>
@@ -671,6 +673,7 @@ function EditModelModal({
 
   return (
     <Modal
+        rootClassName="admin-editor"
       title={model ? t("adminModels.editModal.title", { name: model.name }) : ""}
       open={open}
       width="min(540px, calc(100vw - 24px))"

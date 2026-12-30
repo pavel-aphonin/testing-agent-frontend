@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Form, Input, Modal, Select, Switch } from "antd";
+import { LockOutlined, MailOutlined } from "@ant-design/icons";
+import { Form, Input, Select } from "antd";
+import { EditorDrawer } from "./EditorDrawer";
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -84,21 +86,21 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
   });
 
   return (
-    <Modal
+    <EditorDrawer
       title={t("newUserModal.title")}
       open={open}
-      width="min(480px, calc(100vw - 24px))"
       onCancel={onClose}
       onOk={() => form.submit()}
       okText={t("newUserModal.create")}
       cancelText={t("common.cancel")}
       confirmLoading={mutation.isPending}
-      destroyOnHidden
     >
       <Form
         form={form}
         layout="vertical"
-        onFinish={(values) => mutation.mutate(values)}
+        className="mk-user-create"
+        noValidate
+        onFinish={(values) => { if (!mutation.isPending) mutation.mutate(values); }}
         initialValues={{
           must_change_password: true,
         }}
@@ -112,7 +114,7 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
 
         <Form.Item
           name="email"
-          label={t("newUserModal.email")}
+          label={isEn ? "Email" : "Электронная почта"}
           rules={[
             { required: true, message: t("newUserModal.emailRequired") },
             { type: "email", message: t("newUserModal.emailInvalid") },
@@ -120,21 +122,11 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
         >
           <Input
             autoFocus
+            type="email"
+            prefix={<MailOutlined aria-hidden />}
             autoComplete="off"
             placeholder={t("newUserModal.emailPlaceholder")}
           />
-        </Form.Item>
-
-        <Form.Item
-          name="password"
-          label={t("newUserModal.password")}
-          rules={[
-            { required: true, message: t("newUserModal.passwordRequired") },
-            { min: 8, message: t("newUserModal.passwordMin") },
-          ]}
-          extra={t("newUserModal.passwordHelp")}
-        >
-          <Input.Password autoComplete="new-password" />
         </Form.Item>
 
         <Form.Item
@@ -152,13 +144,31 @@ export function NewUserModal({ open, onClose }: NewUserModalProps) {
         </Form.Item>
 
         <Form.Item
-          name="must_change_password"
-          label={t("newUserModal.mustChangePassword")}
-          valuePropName="checked"
+          name="password"
+          label={isEn ? "Temporary password" : "Временный пароль"}
+          rules={[
+            { required: true, message: t("newUserModal.passwordRequired") },
+            { min: 8, message: t("newUserModal.passwordMin") },
+          ]}
+          tooltip={isEn ? "Use at least 8 characters and share this password privately." : "Минимум 8 символов. Передайте пароль пользователю лично."}
         >
-          <Switch aria-label={t("newUserModal.mustChangePassword")} />
+          <Input.Password prefix={<LockOutlined aria-hidden />} autoComplete="new-password" placeholder={isEn ? "At least 8 characters" : "Не менее 8 символов"} />
+        </Form.Item>
+
+        <Form.Item
+          name="must_change_password"
+          label={isEn ? "Change password at first sign-in" : "Смена пароля при входе"}
+          getValueProps={(required: boolean) => ({ value: required ? "required" : "optional" })}
+          normalize={(value: string) => value === "required"}
+        >
+          <Select
+            options={[
+              { value: "required", label: isEn ? "Required" : "Обязательна" },
+              { value: "optional", label: isEn ? "Optional" : "Необязательна" },
+            ]}
+          />
         </Form.Item>
       </Form>
-    </Modal>
+    </EditorDrawer>
   );
 }

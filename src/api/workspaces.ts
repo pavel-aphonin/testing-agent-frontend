@@ -99,3 +99,10 @@ export function workspaceLogoUrl(wsId: string, hasLogo: boolean | string | null)
   const base = resolveApiBaseUrl();
   return `${base}/api/workspaces/${wsId}/logo`;
 }
+
+export async function changeMemberRole(wsId:string,userId:string,role:"member"|"moderator") {
+  const response = await apiClient.patch<WorkspaceMemberRead>(
+    `/api/workspaces/${wsId}/members/${userId}`, {role}
+  );
+  return response.data;
+}

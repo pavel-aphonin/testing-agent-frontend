@@ -20,6 +20,7 @@ export interface Paginated<T> {
 export type UserRole = string;
 
 export interface CurrentUser {
+  full_name?: string | null;
   id: string;
   email: string;
   is_active: boolean;
@@ -778,6 +779,7 @@ export interface Run {
   finished_at: string | null;
   error_message: string | null;
   stats_json: Record<string, unknown> | null;
+  defect_count?: number | null;
   // V2 auto-provisioning fields
   device_type: string | null;
   test_data_ids?: string[] | null;
@@ -1303,6 +1305,7 @@ export interface DeviceConfigRead {
 }
 
 export interface DeviceConfigCreate {
+  is_active?: boolean;
   name?: string;
   device_kind?: DeviceKind;
   scope?: DeviceScope;
@@ -1343,6 +1346,10 @@ export interface RunCreateV2 {
   app_file_id?: string | null;
   installed_bundle_id?: string | null;
   reset_app_data?: boolean;
+  byok_consent?: boolean;
+  byok_connection?: string;
+  byok_generation?: string;
+  byok_model?: string;
   local_bundle_id?: string;
   local_platform?: "ios" | "android";
   mode?: RunMode;

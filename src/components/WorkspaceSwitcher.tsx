@@ -1,4 +1,4 @@
-import { AppstoreOutlined, ReloadOutlined, SwapOutlined } from "@ant-design/icons";
+import { CheckOutlined, AppstoreOutlined, ReloadOutlined, DownOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   Avatar,
@@ -7,7 +7,6 @@ import {
   Popover,
   Skeleton,
   Space,
-  Tag,
   theme as antdTheme,
   Typography,
 } from "antd";
@@ -20,7 +19,6 @@ import { myWorkspaces, workspaceLogoUrl } from "@/api/workspaces";
 import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
-import { useTagColorProps } from "@/utils/tagColor";
 
 /**
  * Maps workspace-specific detail routes to their clean list root so switching
@@ -35,36 +33,24 @@ export function resolveWorkspaceSwitchRedirect(pathname: string): string | null 
   return null;
 }
 
-/**
- * Workspace switcher in the top-left of the header bar.
- *
- * Shows current workspace name + a dropdown of all workspaces the user
- * belongs to. Clicking one switches the context — all scoped queries
- * (runs, scenarios, etc.) filter by this `workspace_id`, and workspace-specific
- * detail pages redirect cleanly to their list root.
- */
-export function WorkspaceSwitcher() {
-  const { t } = useTranslation();
-  const authToken = useAuthStore((s) => s.token);
-  const current = useWorkspaceStore((s) => s.current);
-  const setCurrent = useWorkspaceStore((s) => s.setCurrent);
-  const { token } = antdTheme.useToken();
-  const tagProps = useTagColorProps();
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  const {
-    data: workspaces,
-    isPending,
-    isError,
-    error,
-    refetch,
-  } = useQuery({
-    queryKey: ["my-workspaces"],
+export function useMyWorkspaces() {
+  const token = useAuthStore(s => s.token);
+  const userId = useAuthStore(s => s.user?.id);
+  return useQuery({
+    queryKey: ["my-workspaces", userId],
     queryFn: myWorkspaces,
-    enabled: Boolean(authToken),
+    enabled: Boolean(token && userId),
     staleTime: 30_000,
   });
+}
+
+// Keep workspace selection active even while the mobile navigation is unmounted.
+export function useWorkspaceSelection() {
+  const { data: workspaces } = useMyWorkspaces();
+  const current = useWorkspaceStore(s => s.current);
+  const setCurrent = useWorkspaceStore(s => s.setCurrent);
+  const location = useLocation();
+  const navigate = useNavigate();
 
   // Auto-select first workspace if none selected
   useEffect(() => {
@@ -83,6 +69,31 @@ export function WorkspaceSwitcher() {
       }
     }
   }, [current, workspaces, setCurrent, location.pathname, navigate]);
+}
+
+/**
+ * Workspace switcher in the top-left of the header bar.
+ *
+ * Shows current workspace name + a dropdown of all workspaces the user
+ * belongs to. Clicking one switches the context — all scoped queries
+ * (runs, scenarios, etc.) filter by this `workspace_id`, and workspace-specific
+ * detail pages redirect cleanly to their list root.
+ */
+export function WorkspaceSwitcher() {
+  const { t } = useTranslation();
+  const current = useWorkspaceStore((s) => s.current);
+  const setCurrent = useWorkspaceStore((s) => s.setCurrent);
+  const { token } = antdTheme.useToken();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const {
+    data: workspaces,
+    isPending,
+    isError,
+    error,
+    refetch,
+  } = useMyWorkspaces();
 
   if (isError && !workspaces) {
     return (
@@ -124,17 +135,14 @@ export function WorkspaceSwitcher() {
         key: ws.id,
         label: (
           <Space>
-            {logoUrl ? (
+            {ws.id === current?.id ? (
+              <CheckOutlined />
+            ) : logoUrl ? (
               <Avatar size={20} src={logoUrl} shape="square" />
             ) : (
               <AppstoreOutlined />
             )}
             <span>{ws.name}</span>
-            {ws.id === current?.id && (
-              <Tag {...tagProps("green")}>
-                {t("workspaceSwitcher.currentTag", { defaultValue: "текущее" })}
-              </Tag>
-            )}
           </Space>
         ),
         onClick: () => {
@@ -175,7 +183,13 @@ export function WorkspaceSwitcher() {
     t("workspaceSwitcher.selectWorkspace", { defaultValue: "Выберите пространство" });
 
   return (
-    <Dropdown menu={{ items }} trigger={["click"]} placement="bottomLeft">
+    <Dropdown
+      classNames={{ root: "mk-switch-menu mk-workspace-options" }}
+      menu={{ items, selectable: true, selectedKeys: current ? [current.id] : [] }}
+      trigger={["click"]}
+      autoFocus
+      placement="bottomLeft"
+    >
       <Button
         type="text"
         size="small"
@@ -186,13 +200,13 @@ export function WorkspaceSwitcher() {
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 6,
-          fontWeight: 600,
-          fontSize: 13,
+          gap: 10,
+          fontWeight: 590,
+          fontSize: 15,
           color: token.colorText,
           maxWidth: "min(260px, 100%)",
           minWidth: 32,
-          minHeight: 32,
+          minHeight: 40,
         }}
       >
         {current && workspaceLogoUrl(current.id, current.logo_path) ? (
@@ -203,7 +217,7 @@ export function WorkspaceSwitcher() {
             style={{ flexShrink: 0 }}
           />
         ) : (
-          <AppstoreOutlined style={{ color: token.colorPrimary, flexShrink: 0 }} />
+          <AppstoreOutlined style={{ fontSize: 16, color: token.colorPrimary, flexShrink: 0 }} />
         )}
         <span
           style={{
@@ -215,7 +229,7 @@ export function WorkspaceSwitcher() {
         >
           {currentLabel}
         </span>
-        <SwapOutlined style={{ fontSize: 10, color: token.colorTextTertiary, flexShrink: 0 }} />
+        <DownOutlined style={{ fontSize: 10, color: token.colorTextTertiary, flexShrink: 0 }} />
       </Button>
     </Dropdown>
   );

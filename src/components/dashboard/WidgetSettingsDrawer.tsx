@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
 import {
+  addWidget,
   createWidgetTemplate,
   listDatasources,
   listWidgetPackages,
@@ -30,6 +31,7 @@ import {
 } from "@/api/dashboards";
 import { useWorkspaceStore } from "@/store/workspace";
 import type { DashboardWidgetRead, WidgetType } from "@/types";
+import { useRunCopy } from "@/components/runs/RunDesign";
 import { notify } from "@/utils/notify";
 
 /**
@@ -484,11 +486,15 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
     return out;
   };
 
+  const tr=useRunCopy();
   const updateM = useMutation({
     mutationFn: (patch: Partial<DashboardWidgetRead>) =>
-      updateWidget(widget!.id, patch),
+      widget!.id ? updateWidget(widget!.id, patch) : addWidget(dashId,{
+        title:widget!.title, grid_x:widget!.grid_x,grid_y:widget!.grid_y,grid_w:widget!.grid_w,grid_h:widget!.grid_h,
+        ...patch, widget_type:patch.widget_type ?? widget!.widget_type,
+      }),
     onSuccess: () => {
-      notify.success(t("dashboard.widgetSettings.savedToast"));
+      notify.success(widget!.id?t("dashboard.widgetSettings.savedToast"):tr("Виджет добавлен","Widget added"));
       qc.invalidateQueries({ queryKey: ["dashboard", dashId] });
       qc.invalidateQueries({ queryKey: ["widget-data", widget!.id] });
       onClose();
@@ -567,6 +573,7 @@ export function WidgetSettingsDrawer({ dashId, widget, onClose }: Props) {
   return (
     <>
     <Drawer
+      rootClassName="mk-widget-settings"
       open={!!widget}
       onClose={onClose}
       title={t("dashboard.widgetSettings.drawerTitle", { title: widget.title })}

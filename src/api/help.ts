@@ -55,11 +55,12 @@ export interface PromoCount {
   source: string;
   content: string;
   requests: number;
+  last_request?: string;
 }
 
 export async function getPromoCounts(start: string, end: string): Promise<PromoCount[]> {
   const result = await apiClient.get<PromoCount[]>("/api/help/admin/access-requests/stats", {
-    params: { start, end },
+    params: { start, end, include_last: true },
   });
   return result.data;
 }

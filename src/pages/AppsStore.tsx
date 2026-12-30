@@ -1,3 +1,5 @@
+import { CompactCollection } from "@/components/CompactCollection";
+import { localizeBuiltin } from "@/i18n/builtinApps";
 import {
   ApiOutlined,
   AppstoreAddOutlined,
@@ -6,7 +8,6 @@ import {
   BarChartOutlined,
   CheckCircleOutlined,
   CloudUploadOutlined,
-  DownloadOutlined,
   LockOutlined,
   RobotOutlined,
   SearchOutlined,
@@ -23,7 +24,6 @@ import {
   Button,
   Input,
   Skeleton,
-  Space,
   Tag,
   theme as antdTheme,
   Typography,
@@ -41,7 +41,6 @@ import {
 
 import {
   bundleAssetUrl,
-  installApp,
   listInstallations,
   searchStore,
   uploadBundle,
@@ -50,7 +49,6 @@ import { EmptyState } from "@/components/EmptyState";
 import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { useSystemDict } from "@/hooks/useSystemDictionaries";
 import { useAuthStore } from "@/store/auth";
-import { useThemeStore } from "@/store/theme";
 import { useWorkspaceStore } from "@/store/workspace";
 import type { AppPackageRead } from "@/types";
 import { notify } from "@/utils/notify";
@@ -161,9 +159,10 @@ export function AppsStore() {
   );
   const categoryColor = useMemo(
     () =>
-      Object.fromEntries(
-        categories.map((c) => [c.code, c.color]),
-      ) as Record<string, string | undefined>,
+      Object.fromEntries(categories.map((c) => [c.code, c.color])) as Record<
+        string,
+        string | undefined
+      >,
     [categories],
   );
 
@@ -182,27 +181,6 @@ export function AppsStore() {
     () => new Set((installedQ.data ?? []).map((i) => i.app_package_id)),
     [installedQ.data],
   );
-
-  const installM = useMutation({
-    mutationFn: (pkgId: string) => {
-      if (!ws) {
-        return Promise.reject(new Error(tr("appsStore.selectWorkspaceError")));
-      }
-      return installApp(ws.id, { app_package_id: pkgId });
-    },
-    onSuccess: () => {
-      notify.success(tr("appsStore.installedToast"));
-      qc.invalidateQueries({ queryKey: ["ws-apps"] });
-    },
-    onError: (e: unknown) => {
-      const detail =
-        (e as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ||
-        (e as Error)?.message ||
-        tr("appsStore.installFailed");
-      notify.error(detail);
-    },
-  });
 
   const uploadM = useMutation({
     mutationFn: (file: File) => uploadBundle(file, { submit_for_review: true }),
@@ -240,10 +218,7 @@ export function AppsStore() {
     me && (me.is_superuser || (me.permissions ?? []).includes("apps.upload")),
   );
   const { token: t } = antdTheme.useToken();
-  const isDark = useThemeStore((s) => s.resolved === "dark");
-  const starColor = isDark ? "#faad14" : "#ad6800";
-
-  const data = storeQ.data ?? [];
+  const data = (storeQ.data ?? []).map((pkg) => localizeBuiltin(pkg, isEn));
   const searching = q.trim().length > 0 || Boolean(category);
 
   const catalogQ = useQuery({
@@ -257,6 +232,7 @@ export function AppsStore() {
     const needle = q.trim().toLowerCase();
     if (!needle || !catalogQ.data) return [];
     return catalogQ.data
+      .map((pkg) => localizeBuiltin(pkg, isEn))
       .filter(
         (p) =>
           p.name.toLowerCase().includes(needle) ||
@@ -309,411 +285,165 @@ export function AppsStore() {
           </div>
         ),
       }));
-  }, [q, catalogQ.data]);
-
-  const featured = useMemo(
-    () => data.filter((p) => p.cover_path).slice(0, 3),
-    [data],
-  );
-  const popular = useMemo(
-    () =>
-      [...data].sort((a, b) => b.install_count - a.install_count).slice(0, 8),
-    [data],
-  );
-  const fresh = useMemo(
-    () =>
-      [...data]
-        .sort(
-          (a, b) =>
-            new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-        )
-        .slice(0, 8),
-    [data],
-  );
+  }, [q, catalogQ.data, isEn]);
 
   return (
     <>
-      <style>{`
-        .store-page h1.store-hero-title{
-          font-size: 30px; font-weight: 600; margin: 0 0 6px;
-          letter-spacing: -0.5px; color: ${t.colorText};
+      <CompactCollection
+        title={tr("appsStore.title")}
+        subtitle={
+          isEn
+            ? "Testing tools and automation extensions."
+            : "Расширения для тестирования и автоматизации."
         }
-        .store-page .hero-subtitle{font-size: 15px; color: ${t.colorTextSecondary}}
-        .store-page .section-head{
-          display:flex; align-items:baseline; justify-content:space-between;
-          margin: 28px 0 12px;
-        }
-        .store-page .section-title{
-          font-size: 20px; font-weight: 600; margin:0;
-          letter-spacing: -0.3px; color: ${t.colorText};
-        }
-        .store-page .section-sub{color:${t.colorTextSecondary}; font-size: 13px; margin-top: 2px}
-        .store-page .hero-card{
-          position:relative; overflow:hidden; border-radius: ${t.borderRadiusLG}px;
-          cursor:pointer; transition: transform .25s, border-color .15s, box-shadow .15s;
-          background: ${t.colorBgContainer};
-          border: 1px solid ${t.colorBorderSecondary};
-        }
-        .store-page .hero-card:hover{transform: translateY(-2px); border-color: ${t.colorPrimary}}
-        .store-page .hero-card:focus-within:has(.ta-stretched-link:focus-visible),
-        .store-page .app-tile:focus-within:has(.ta-stretched-link:focus-visible){
-          outline: 2px solid ${t.colorPrimary};
-          outline-offset: 2px;
-          border-color: ${t.colorPrimary};
-        }
-        .store-page .ta-stretched-link::after{
-          content: "";
-          position: absolute;
-          inset: 0;
-          z-index: 0;
-          border-radius: inherit;
-        }
-        .store-page .ta-stretched-link:focus-visible{
-          outline: none;
-        }
-        .store-page .card-action{
-          position: relative;
-          z-index: 1;
-        }
-        .store-page .hero-cover{
-          height: 240px; background-size:cover; background-position:center;
-        }
-        .store-page .hero-body{padding: 18px 22px 20px; color: ${t.colorText}}
-        .store-page .hero-app-title{
-          font-size: 22px; font-weight: 600; margin: 0 0 2px;
-          letter-spacing: -0.3px; color: ${t.colorText};
-        }
-        .store-page .hero-app-title a, .store-page .app-tile .tile-name a{
-          color: inherit; text-decoration: none;
-        }
-        .store-page .hero-app-title a:hover, .store-page .app-tile .tile-name a:hover{
-          color: ${t.colorPrimary};
-        }
-        .store-page .hero-app-sub{font-size: 13px; color: ${t.colorTextSecondary}}
-        .store-page .app-tile{
-          position: relative;
-          border-radius: ${t.borderRadiusLG}px; padding: 18px;
-          background: ${t.colorBgContainer};
-          border: 1px solid ${t.colorBorderSecondary};
-          cursor:pointer; transition: all .2s; height: 100%;
-          display:flex; flex-direction:column; gap: 10px;
-          color: ${t.colorText};
-        }
-        .store-page .app-tile:hover{
-          border-color: ${t.colorPrimary};
-          box-shadow: 0 4px 16px color-mix(in srgb, ${t.colorPrimary} 15%, transparent);
-          transform: translateY(-2px);
-        }
-        .store-page .app-tile .tile-head{display:flex; gap: 12px; align-items:flex-start}
-        .store-page .app-tile .tile-body{flex:1; min-width: 0}
-        .store-page .app-tile .tile-name{
-          font-size: 15px; font-weight: 600; margin: 0 0 2px;
-          white-space: nowrap; overflow:hidden; text-overflow: ellipsis;
-          color: ${t.colorText};
-        }
-        .store-page .app-tile .tile-desc{
-          font-size: 12.5px; color: ${t.colorTextSecondary}; line-height: 1.45;
-          min-height: 54px;
-        }
-        .store-page .app-tile .tile-foot{
-          display:flex; justify-content:space-between; align-items:center;
-          font-size: 12px; color: ${t.colorTextSecondary}; margin-top:auto;
-          gap: 8px;
-        }
-        .store-page .app-tile .tile-rating{
-          display:inline-flex; gap: 4px; align-items:center;
-          color: ${starColor}; font-weight: 500;
-        }
-        .store-page .cat-chips{display:flex; gap: 8px; flex-wrap:wrap}
-        .store-page .cat-chip{
-          padding: 6px 14px; border-radius: 999px; font-size: 13px;
-          font-family: inherit; line-height: 1.35;
-          background: ${t.colorFillTertiary};
-          color: ${t.colorText};
-          cursor:pointer; transition: background .15s, border-color .15s, color .15s;
-          border: 1px solid ${t.colorBorderSecondary};
-          display:inline-flex; align-items:center; gap: 6px;
-        }
-        .store-page .cat-chip:hover{
-          background: ${t.colorFillSecondary};
-          border-color: ${t.colorBorder};
-        }
-        .store-page .cat-chip:focus-visible{
-          outline: 2px solid ${t.colorPrimary};
-          outline-offset: 2px;
-        }
-        .store-page .cat-chip.active{
-          background: ${t.colorPrimary};
-          color: #FFFFFF;
-          border-color: ${t.colorPrimary};
-          font-weight: 500;
-        }
-        .store-page .row-grid{
-          display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-          gap: 14px;
-        }
-        @media (min-width: 1400px){
-          .store-page .row-grid{grid-template-columns: repeat(4, 1fr);}
-        }
-      `}</style>
-
-      <div className="store-page">
-        {/* ═══ Hero ═══ */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            flexWrap: "wrap",
-            gap: 16,
-            marginBottom: 16,
-          }}
-        >
-          <div>
-            <h1 className="store-hero-title">{tr("appsStore.title")}</h1>
-            <div className="hero-subtitle">{tr("appsStore.subtitle")}</div>
-          </div>
-          {canUpload && (
-            <Upload
-              accept=".zip"
-              showUploadList={false}
-              beforeUpload={(file) => {
-                uploadM.mutate(file);
-                return false;
-              }}
-            >
-              <Button
-                icon={<CloudUploadOutlined />}
-                loading={uploadM.isPending}
-                size="large"
-              >
-                {tr("appsStore.uploadApp")}
-              </Button>
-            </Upload>
-          )}
-        </div>
-
-        <AutoComplete
-          popupMatchSelectWidth
-          aria-label={tr("appsStore.searchAriaLabel")}
-          options={suggestions as never}
-          value={q}
-          onChange={(val) => setQ(val)}
-          onSelect={(_, opt: { pkg?: AppPackageRead }) => {
-            if (opt?.pkg?.id) nav(detailPath(opt.pkg.id));
-          }}
-          style={{ width: "100%" }}
-        >
-          <Input
-            size="large"
-            prefix={<SearchOutlined style={{ color: t.colorTextSecondary }} />}
-            placeholder={tr("appsStore.searchPlaceholder")}
-            aria-label={tr("appsStore.searchAriaLabel")}
-            style={{ borderRadius: t.borderRadiusLG }}
-            allowClear
-          />
-        </AutoComplete>
-
-        <div
-          className="cat-chips"
-          role="group"
-          aria-label={tr("adminApps.columns.category")}
-          style={{ marginTop: 14, marginBottom: 8 }}
-        >
-          <button
-            type="button"
-            className={`cat-chip ${!category ? "active" : ""}`}
-            aria-pressed={!category}
-            onClick={() => setCategory(undefined)}
+        target="/workspace/apps"
+        action={isEn ? "My apps" : "Мои приложения"}
+        filtered={searching}
+      >
+        <div className="store-page">
+          {/* ═══ Hero ═══ */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              flexWrap: "wrap",
+              gap: 16,
+              marginBottom: 16,
+            }}
           >
-            <AppstoreOutlined />
-            <span>{tr("appsStore.allCategories")}</span>
-          </button>
-          {categories.map((c) => {
-            const isActive = category === c.code;
-            return (
+            <div>
+              <h1 className="store-hero-title">{tr("appsStore.title")}</h1>
+              <div className="hero-subtitle">
+                {isEn
+                  ? "Testing tools and automation extensions."
+                  : "Расширения для тестирования и автоматизации."}
+              </div>
+            </div>
+            {canUpload && (
+              <Upload
+                accept=".zip"
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  uploadM.mutate(file);
+                  return false;
+                }}
+              >
+                <Button
+                  icon={<CloudUploadOutlined />}
+                  loading={uploadM.isPending}
+                  size="large"
+                >
+                  {tr("appsStore.uploadApp")}
+                </Button>
+              </Upload>
+            )}
+          </div>
+
+          <div className="mk-store-tools">
+            <AutoComplete
+              popupMatchSelectWidth
+              aria-label={tr("appsStore.searchAriaLabel")}
+              options={suggestions as never}
+              value={q}
+              onChange={(val) => setQ(val)}
+              onSelect={(_, opt: { pkg?: AppPackageRead }) => {
+                if (opt?.pkg?.id) nav(detailPath(opt.pkg.id));
+              }}
+              style={{ width: "100%" }}
+            >
+              <Input
+                size="large"
+                prefix={
+                  <SearchOutlined style={{ color: t.colorTextSecondary }} />
+                }
+                placeholder={tr("appsStore.searchPlaceholder")}
+                aria-label={tr("appsStore.searchAriaLabel")}
+                style={{ borderRadius: t.borderRadiusLG }}
+                allowClear
+              />
+            </AutoComplete>
+
+            <div
+              className="cat-chips"
+              role="group"
+              aria-label={tr("adminApps.columns.category")}
+            >
               <button
                 type="button"
-                key={c.code}
-                className={`cat-chip ${isActive ? "active" : ""}`}
-                aria-pressed={isActive}
-                onClick={() => setCategory(isActive ? undefined : c.code)}
+                className={`cat-chip ${!category ? "active" : ""}`}
+                aria-pressed={!category}
+                onClick={() => setCategory(undefined)}
               >
-                {renderCategoryIcon(c.code, c.icon)}
-                <span>{resolveCategoryName(c.code, c.name)}</span>
+                <span>{tr("appsStore.allCategories")}</span>
               </button>
-            );
-          })}
-        </div>
-
-        {/* ═══ Content ═══ */}
-        {storeQ.isLoading ? (
-          <div style={{ marginTop: 24 }}>
-            <Skeleton active paragraph={{ rows: 6 }} />
+              {categories.map((c) => {
+                const isActive = category === c.code;
+                return (
+                  <button
+                    type="button"
+                    key={c.code}
+                    className={`cat-chip ${isActive ? "active" : ""}`}
+                    aria-pressed={isActive}
+                    onClick={() => setCategory(isActive ? undefined : c.code)}
+                  >
+                    <span>{resolveCategoryName(c.code, c.name)}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        ) : storeQ.isError ? (
-          <div style={{ marginTop: 20 }}>
-            <QueryErrorAlert
-              error={storeQ.error}
-              onRetry={() => storeQ.refetch()}
-            />
-          </div>
-        ) : data.length === 0 ? (
-          <div style={{ marginTop: 32 }}>
-            <EmptyState
-              icon={<ShopOutlined />}
-              title={tr("appsStore.emptyTitle")}
-              description={
-                searching
-                  ? tr("appsStore.emptyFilteredDesc")
-                  : tr("appsStore.emptyCatalogDesc")
-              }
-              primaryAction={
-                searching ? (
-                  <Button onClick={resetFilters}>
-                    {tr("appsStore.resetFilters")}
-                  </Button>
-                ) : undefined
-              }
-            />
-          </div>
-        ) : searching ? (
-          <div style={{ marginTop: 24 }}>
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-              {tr("appsStore.foundCount", { count: data.length })}
-            </Typography.Text>
-            <div className="row-grid" style={{ marginTop: 12 }}>
+          {storeQ.isLoading ? (
+            <div style={{ marginTop: 24 }}>
+              <Skeleton active paragraph={{ rows: 6 }} />
+            </div>
+          ) : storeQ.isError ? (
+            <div style={{ marginTop: 20 }}>
+              <QueryErrorAlert
+                error={storeQ.error}
+                onRetry={() => storeQ.refetch()}
+              />
+            </div>
+          ) : data.length === 0 ? (
+            <div style={{ marginTop: 32 }}>
+              <EmptyState
+                icon={<ShopOutlined />}
+                title={tr("appsStore.emptyTitle")}
+                description={
+                  searching
+                    ? tr("appsStore.emptyFilteredDesc")
+                    : tr("appsStore.emptyCatalogDesc")
+                }
+                primaryAction={
+                  searching ? (
+                    <Button onClick={resetFilters}>
+                      {tr("appsStore.resetFilters")}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : (
+            <div className="row-grid">
               {data.map((pkg) => (
                 <AppTile
                   key={pkg.id}
                   pkg={pkg}
                   to={detailPath(pkg.id)}
                   installed={installedIds.has(pkg.id)}
-                  onInstall={() => installM.mutate(pkg.id)}
-                  installing={
-                    installM.isPending && installM.variables === pkg.id
-                  }
+                  onInstall={() => nav(detailPath(pkg.id), {state:{install:true}})}
                   categoryLabel={categoryLabel}
                   categoryColor={categoryColor}
                 />
               ))}
             </div>
-          </div>
-        ) : (
-          <>
-            {featured.length > 0 && (
-              <section>
-                <div className="section-head">
-                  <div>
-                    <h2 className="section-title">
-                      {tr("appsStore.featuredTitle")}
-                    </h2>
-                    <div className="section-sub">
-                      {tr("appsStore.featuredSub")}
-                    </div>
-                  </div>
-                </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns:
-                      featured.length === 1
-                        ? "1fr"
-                        : "repeat(auto-fit, minmax(320px, 1fr))",
-                    gap: 16,
-                  }}
-                >
-                  {featured.map((pkg) => (
-                    <HeroCard
-                      key={pkg.id}
-                      pkg={pkg}
-                      to={detailPath(pkg.id)}
-                      installed={installedIds.has(pkg.id)}
-                      onOpen={() => nav(detailPath(pkg.id))}
-                      onInstall={() => installM.mutate(pkg.id)}
-                      installing={
-                        installM.isPending && installM.variables === pkg.id
-                      }
-                      categoryLabel={categoryLabel}
-                      categoryColor={categoryColor}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {popular.length > 0 && (
-              <section>
-                <div className="section-head">
-                  <div>
-                    <h2 className="section-title">
-                      <ThunderboltOutlined
-                        style={{ color: starColor, marginRight: 8 }}
-                      />
-                      {tr("appsStore.popularTitle")}
-                    </h2>
-                    <div className="section-sub">
-                      {tr("appsStore.popularSub")}
-                    </div>
-                  </div>
-                </div>
-                <div className="row-grid">
-                  {popular.map((pkg) => (
-                    <AppTile
-                      key={pkg.id}
-                      pkg={pkg}
-                      to={detailPath(pkg.id)}
-                      installed={installedIds.has(pkg.id)}
-                      onInstall={() => installM.mutate(pkg.id)}
-                      installing={
-                        installM.isPending && installM.variables === pkg.id
-                      }
-                      categoryLabel={categoryLabel}
-                      categoryColor={categoryColor}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {fresh.length > 0 && (
-              <section style={{ marginBottom: 32 }}>
-                <div className="section-head">
-                  <div>
-                    <h2 className="section-title">
-                      {tr("appsStore.freshTitle")}
-                    </h2>
-                    <div className="section-sub">
-                      {tr("appsStore.freshSub")}
-                    </div>
-                  </div>
-                </div>
-                <div className="row-grid">
-                  {fresh.map((pkg) => (
-                    <AppTile
-                      key={pkg.id}
-                      pkg={pkg}
-                      to={detailPath(pkg.id)}
-                      installed={installedIds.has(pkg.id)}
-                      onInstall={() => installM.mutate(pkg.id)}
-                      installing={
-                        installM.isPending && installM.variables === pkg.id
-                      }
-                      categoryLabel={categoryLabel}
-                      categoryColor={categoryColor}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-          </>
-        )}
-      </div>
+          )}
+        </div>
+      </CompactCollection>
     </>
   );
 }
 
-/* ── Branded avatar with graceful fallback when logo_path 404s ──────── */
 function AppLogoAvatar({
   src,
   name,
@@ -771,182 +501,11 @@ function AppLogoAvatar({
 }
 
 /* ── Hero card: wide banner with cover + strong CTA ─────────────────── */
-function HeroCard({
-  pkg,
-  to,
-  installed,
-  onOpen,
-  onInstall,
-  installing,
-  categoryLabel,
-  categoryColor,
-}: {
-  pkg: AppPackageRead;
-  to: string;
-  installed: boolean;
-  onOpen: () => void;
-  onInstall: () => void;
-  installing: boolean;
-  categoryLabel: Record<string, string>;
-  categoryColor?: Record<string, string | undefined>;
-}) {
-  const { t: tr } = useTranslation();
-  const cover = bundleAssetUrl(pkg.cover_path);
-  const logo = bundleAssetUrl(pkg.logo_path);
-  const [coverFailed, setCoverFailed] = useState(false);
-  const { token: t } = antdTheme.useToken();
-  const isDark = useThemeStore((s) => s.resolved === "dark");
-  const starColor = isDark ? "#faad14" : "#ad6800";
-  const tagColorProps = useTagColorProps();
-  const showCoverImg = Boolean(cover && !coverFailed);
-
-  return (
-    <article className="hero-card">
-      <div
-        className="hero-cover"
-        style={{
-          position: "relative",
-          overflow: "hidden",
-          background: `linear-gradient(135deg, color-mix(in srgb, ${t.colorPrimary} 15%, transparent) 0%, rgba(114, 46, 209, 0.18) 55%, rgba(19, 194, 194, 0.15) 100%)`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {showCoverImg ? (
-          <img
-            src={cover!}
-            alt={pkg.name}
-            onError={() => setCoverFailed(true)}
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              display: "block",
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 6,
-              opacity: 0.85,
-              userSelect: "none",
-            }}
-          >
-            <AppstoreAddOutlined
-              style={{ fontSize: 42, color: t.colorPrimary }}
-            />
-            <span
-              style={{
-                fontSize: 13,
-                fontWeight: 600,
-                color: t.colorTextSecondary,
-              }}
-            >
-              {categoryLabel[pkg.category] ?? pkg.category}
-            </span>
-          </div>
-        )}
-      </div>
-      <div
-        className="hero-body"
-        style={{ display: "flex", gap: 14, alignItems: "flex-start" }}
-      >
-        <AppLogoAvatar
-          src={logo}
-          name={pkg.name}
-          size={56}
-          style={{
-            marginTop: -32,
-            border: `3px solid ${t.colorBgContainer}`,
-            boxShadow: t.boxShadowTertiary,
-          }}
-        />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 className="hero-app-title">
-            <Link className="ta-stretched-link" to={to}>
-              {pkg.name}
-            </Link>
-          </h3>
-          <div className="hero-app-sub">
-            {pkg.author || "—"} ·{" "}
-            <Tag
-              icon={renderCategoryIcon(pkg.category)}
-              {...tagColorProps(categoryColor?.[pkg.category], {
-                marginRight: 0,
-                borderRadius: t.borderRadius,
-                fontSize: 11,
-                padding: "0 8px",
-                lineHeight: "18px",
-              })}
-            >
-              {categoryLabel[pkg.category] ?? pkg.category}
-            </Tag>
-            {pkg.review_count > 0 && (
-              <span style={{ marginLeft: 10, color: starColor, fontWeight: 500 }}>
-                <StarFilled /> {pkg.avg_rating?.toFixed(1)}
-              </span>
-            )}
-          </div>
-          <Typography.Paragraph
-            style={{
-              margin: "10px 0 14px",
-              color: t.colorTextSecondary,
-              fontSize: 13,
-              lineHeight: 1.5,
-            }}
-            ellipsis={{ rows: 3, tooltip: true }}
-          >
-            {pkg.description || tr("appsStore.noDescription")}
-          </Typography.Paragraph>
-          <Space className="card-action">
-            {installed ? (
-              <Tag
-                icon={<CheckCircleOutlined />}
-                {...tagColorProps("green", {
-                  borderRadius: t.borderRadiusLG,
-                  padding: "3px 10px",
-                  marginRight: 0,
-                })}
-              >
-                {tr("appsStore.installedTag")}
-              </Tag>
-            ) : (
-              <Button
-                type="primary"
-                icon={<DownloadOutlined />}
-                loading={installing}
-                aria-label={`${tr("appsStore.installBtn")}: ${pkg.name}`}
-                style={{ position: "relative", zIndex: 1 }}
-                onClick={onInstall}
-              >
-                {tr("appsStore.installBtn")}
-              </Button>
-            )}
-            <Button
-              type="text"
-              onClick={onOpen}
-              style={{ position: "relative", zIndex: 1 }}
-            >
-              {tr("appsStore.detailsBtn")} <ArrowRightOutlined />
-            </Button>
-          </Space>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-/* ── Compact tile for popular / fresh sections and search results ───── */
 function AppTile({
   pkg,
   to,
   installed,
   onInstall,
-  installing,
   categoryLabel,
   categoryColor,
 }: {
@@ -954,11 +513,10 @@ function AppTile({
   to: string;
   installed: boolean;
   onInstall: () => void;
-  installing: boolean;
   categoryLabel: Record<string, string>;
   categoryColor?: Record<string, string | undefined>;
 }) {
-  const { t: tr } = useTranslation();
+  const { t: tr, i18n } = useTranslation();
   const logo = bundleAssetUrl(pkg.logo_path);
   const { token: t } = antdTheme.useToken();
   const tagColorProps = useTagColorProps();
@@ -1001,6 +559,18 @@ function AppTile({
         {pkg.description || tr("appsStore.noDescription")}
       </Typography.Paragraph>
       <div className="tile-foot">
+        <Link
+          to={to}
+          className="mk-details"
+          aria-label={
+            pkg.name +
+            " · " +
+            (i18n.language.startsWith("en") ? "Details" : "Подробнее")
+          }
+        >
+          {i18n.language.startsWith("en") ? "Details" : "Подробнее"}{" "}
+          <ArrowRightOutlined />
+        </Link>
         <span>
           <Tag
             icon={renderCategoryIcon(pkg.category)}
@@ -1042,7 +612,6 @@ function AppTile({
             className="card-action"
             aria-label={`${tr("appsStore.installBtn")}: ${pkg.name}`}
             onClick={onInstall}
-            loading={installing}
             style={{
               borderRadius: t.borderRadius,
               position: "relative",

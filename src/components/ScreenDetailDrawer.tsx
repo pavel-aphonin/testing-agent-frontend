@@ -5,7 +5,7 @@ import {
   Button,
   Drawer,
   Empty,
-  Image,
+  Modal,
   Input,
   Select,
   Skeleton,
@@ -14,11 +14,11 @@ import {
   Tag,
   Tooltip,
   Typography,
-  theme,
 } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useRunCopy } from "./runs/RunDesign";
 import { apiClient } from "@/api/client";
 import { getScreenElements, type ScreenElement } from "@/api/runs";
 import { useActionLabel } from "@/hooks/useSystemDictionaries";
@@ -32,8 +32,11 @@ interface Props {
   screenHash: string | null;
   edges?: RunEdgeSummary[];
   screenNames?: Map<string, string>;
+  visits?: number;
   onStartFromScreen?: (screenHash: string) => void;
   onClose: () => void;
+  onGraph?:()=>void;
+  onMissing?:(hash:string)=>void;
 }
 
 function normalizeActionDetail(
@@ -72,15 +75,21 @@ export function ScreenDetailDrawer({
   screenHash,
   edges,
   screenNames,
+  visits,
   onStartFromScreen,
+  onGraph,
+  onMissing,
   onClose,
 }: Props) {
   const { t } = useTranslation();
+  const tr = useRunCopy();
   const user = useAuthStore((s) => s.user);
   const canCreateRun = Boolean(
     user?.is_superuser ||
       (user?.permissions ? user.permissions.includes("runs.create") : user?.role === "admin"),
   );
+  const [expanded,setExpanded] = useState(false);
+  useEffect(() => { setExpanded(false) }, [runId,screenHash,open]);
   const enabled = open && Boolean(runId) && Boolean(screenHash);
   const elementsQ = useQuery({
     queryKey: ["screen-elements", runId, screenHash],
@@ -100,71 +109,15 @@ export function ScreenDetailDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      size="min(740px, 100vw)"
+      rootClassName={expanded ? "mk-screen-detail mk-screen-hidden" : "mk-screen-detail"}
+      keyboard={!expanded}
+      size="min(486px, 100vw)"
       styles={{
         wrapper: { maxWidth: "100vw" },
         body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
       }}
       destroyOnHidden
-      title={
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            minWidth: 0,
-            maxWidth: "100%",
-            marginRight: 12,
-          }}
-        >
-          <Tooltip title={title}>
-            <span
-              title={title}
-              style={{
-                minWidth: 0,
-                flex: 1,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                fontWeight: 600,
-              }}
-            >
-              {title}
-            </span>
-          </Tooltip>
-          {screenHash && (
-            <Tooltip title={screenHash}>
-              <Tag
-                style={{
-                  margin: 0,
-                  fontSize: 11,
-                  fontFamily: "monospace",
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                }}
-              >
-                {screenHash.slice(0, 8)}
-              </Tag>
-            </Tooltip>
-          )}
-        </div>
-      }
-      extra={
-        canCreateRun && onStartFromScreen && screenHash && runId ? (
-          <Button
-            type="primary"
-            icon={<PlayCircleOutlined />}
-            style={{ whiteSpace: "nowrap", flexShrink: 0 }}
-            onClick={() => {
-              const target = screenHash;
-              onClose();
-              onStartFromScreen(target);
-            }}
-          >
-            {t("screenDrawer.startFromHere")}
-          </Button>
-        ) : undefined
-      }
+      title={tr("Узел графа","Graph node")}
     >
       {!screenHash || !runId ? (
         <Empty
@@ -182,6 +135,13 @@ export function ScreenDetailDrawer({
         />
       ) : (
         <ScreenBody
+          key={runId+screenHash}
+          visits={visits}
+          enlarged={expanded} setEnlarged={setExpanded}
+          title={title||screenHash}
+          onGraph={onGraph}
+          onMissing={onMissing}
+          start={canCreateRun && onStartFromScreen ? ()=>{onClose();onStartFromScreen(screenHash)} : undefined}
           runId={runId}
           screenHash={screenHash}
           screenshotPath={elementsQ.data?.screenshot_path ?? null}
@@ -194,14 +154,37 @@ export function ScreenDetailDrawer({
   );
 }
 
+function ScreenshotViewer({ src, title }: { src: string; title: string }) {
+  const tr = useRunCopy();
+  const [nativeSize, setNativeSize] = useState(false);
+  const label = nativeSize
+    ? tr("Вписать снимок в окно", "Fit screenshot to window")
+    : tr("Показать в исходном размере", "View at original size");
+
+  return (
+    <div className={nativeSize ? "mk-shot-viewport is-native" : "mk-shot-viewport"}>
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        onClick={() => setNativeSize((value) => !value)}
+      >
+        <img src={src} alt={title} />
+      </button>
+    </div>
+  );
+}
+
 function ScreenBody({
-  runId,
+  title, start, runId, onGraph, onMissing, visits, enlarged, setEnlarged,
   screenHash,
   screenshotPath,
   elements,
   edges,
   screenNames,
 }: {
+  visits?: number; enlarged: boolean; setEnlarged: (show:boolean)=>void;
+  title: string; start?:()=>void;onGraph?:()=>void;onMissing?:(hash:string)=>void;
   runId: string;
   screenHash: string;
   screenshotPath: string | null;
@@ -210,7 +193,6 @@ function ScreenBody({
   screenNames?: Map<string, string>;
 }) {
   const { t } = useTranslation();
-  const { token } = theme.useToken();
   const { formatAction } = useActionLabel();
   const tagColorProps = useTagColorProps();
   const [search, setSearch] = useState("");
@@ -254,71 +236,67 @@ function ScreenBody({
     screenshotPath && runId && screenHash
       ? `/api/runs/${runId}/screens/${screenHash}/screenshot`
       : null;
+  const tr=useRunCopy()
+
+  const [loading,setLoading]=useState(!!screenshotApiPath)
+  const [retry,reload]=useState(0)
   const [screenshotSrc, setScreenshotSrc] = useState<string | null>(null);
   useEffect(() => {
+    setLoading(!!screenshotApiPath);setScreenshotSrc(null);
     if (!screenshotApiPath) {
       setScreenshotSrc(null);
       return;
     }
+    const abort=new AbortController();
     let cancelled = false;
     let createdUrl: string | null = null;
     apiClient
-      .get(screenshotApiPath, { responseType: "blob" })
+      .get(screenshotApiPath, { responseType: "blob",signal:abort.signal })
       .then((res) => {
         if (!cancelled) {
+          if(!res.data?.size){onMissing?.(screenHash);return}
           createdUrl = URL.createObjectURL(res.data as Blob);
           setScreenshotSrc(createdUrl);
         }
       })
       .catch(() => {
-        if (!cancelled) setScreenshotSrc(null);
-      });
+        if (!cancelled){setScreenshotSrc(null);onMissing?.(screenHash)}
+      }).finally(()=>{if(!cancelled)setLoading(false)});
     return () => {
-      cancelled = true;
+      cancelled = true;abort.abort();
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [screenshotApiPath]);
+  }, [screenshotApiPath,retry,onMissing,screenHash]);
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
       {screenshotSrc ? (
-        <Image
-          src={screenshotSrc}
-          alt={screenNames?.get(screenHash) ?? screenHash}
-          width="100%"
-          style={{
-            maxHeight: 360,
-            objectFit: "contain",
-            background: token.colorFillQuaternary,
-            borderRadius: 6,
-          }}
-          preview
-        />
-      ) : (
-        <div
-          style={{
-            height: 200,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: token.colorFillQuaternary,
-            borderRadius: 6,
-            color: token.colorTextSecondary,
-            fontSize: 13,
-          }}
-        >
-          {t("screenDrawer.screenshotNotSaved")}
-        </div>
+        <button type="button" className="mk-detail-shot" onClick={()=>setEnlarged(true)}>
+          <img src={screenshotSrc} alt={title} onError={()=>{setEnlarged(false);setScreenshotSrc(null);onMissing?.(screenHash)}}/>
+        </button>
+      ) : loading ? <Skeleton active/> : (
+        <section className="mk-shot-missing" role="status">
+          <h3>{tr("Снимок недоступен","Screenshot unavailable")}</h3>
+          {screenshotApiPath?<Button onClick={()=>reload(n=>n+1)}>{tr("Повторить","Retry")}</Button>:t("screenDrawer.screenshotNotSaved")}
+        </section>
       )}
-
+      <Typography.Title level={4}>{title}</Typography.Title>
+      <Typography.Text type="secondary">{visits != null && <>{tr("Посещения","Visits")} · {visits}　/　</>}{tr("Исходящие переходы","Outgoing transitions")} · {outgoingEdges.length}</Typography.Text>
+      {screenshotSrc&&<Button block onClick={()=>setEnlarged(true)}>{tr("Открыть снимок","Open screenshot")}</Button>}
+      {start&&<Button block type="primary" icon={<PlayCircleOutlined/>} onClick={start}>{tr("Начать отсюда","Start here")}</Button>}
+      <Modal title={title} open={enlarged} width={610} centered className="mk-shot-viewer" rootClassName="mk-shot-overlay" destroyOnHidden onCancel={()=>setEnlarged(false)}
+        footer={<Button onClick={()=>{setEnlarged(false);onGraph?.()}}>{onGraph?tr("К графу","View graph"):tr("Действия","Actions")}</Button>}>
+        {screenshotSrc && <ScreenshotViewer src={screenshotSrc} title={title} />}
+      </Modal>
       {outgoingEdges.length > 0 && (
-        <div>
+        <details>
+          <summary style={{cursor:"pointer",paddingBlock:8}}>
           <Typography.Text
             type="secondary"
-            style={{ fontSize: 12, display: "block", marginBottom: 6 }}
+            style={{ fontSize: 13 }}
           >
             {t("screenDrawer.executedActions", { count: outgoingEdges.length })}
-          </Typography.Text>
+          </Typography.Text></summary>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {outgoingEdges.map((edge) => {
               const actionDesc = formatAction(
@@ -358,7 +336,7 @@ function ScreenBody({
               );
             })}
           </div>
-        </div>
+        </details>
       )}
 
       <div

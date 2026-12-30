@@ -1,3 +1,8 @@
+import "./installed-apps.css";
+import { localizedField } from "@/components/AppSettingField";
+import { AppRunner } from "@/components/AppRunner";
+import { AppInstallDrawer } from "@/components/AppInstallDrawer";
+import { localizeBuiltin } from "@/i18n/builtinApps";
 import {
   ApiOutlined,
   AppstoreAddOutlined,
@@ -20,16 +25,16 @@ import {
   Avatar,
   Button,
   Card,
-  Col,
+  Tabs,
   Collapse,
   Descriptions,
   Divider,
   Image,
   Input,
+  Modal,
   Popconfirm,
   Rate,
   Result,
-  Row,
   Skeleton,
   Space,
   Tag,
@@ -41,7 +46,7 @@ import type React from "react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 
 import {
@@ -49,10 +54,11 @@ import {
   bundleFileUrl,
   deleteReview,
   getPackage,
-  installApp,
   listInstallations,
   listReviews,
   listVersions,
+  updateInstallation,
+  uninstallApp,
   upsertReview,
 } from "@/api/apps";
 import { EmptyState } from "@/components/EmptyState";
@@ -158,23 +164,35 @@ export function AppDetail() {
     setDraftText("");
   };
 
-  const installM = useMutation({
-    mutationFn: () => {
-      if (!ws || !id) return Promise.reject();
-      return installApp(ws.id, { app_package_id: id });
+  const [installOpen, setInstallOpen] = useState(
+    Boolean(location.state?.install),
+  );
+  const [view, setView] = useState("about");
+  const [activeApp, setActiveApp] = useState<string>();
+  const [confirmation, setConfirmation] = useState<{
+    action: "remove" | "update";
+    installationId: string;
+    versionId?: string;
+  }>();
+  const manage = useMutation({
+    mutationFn: async (change: NonNullable<typeof confirmation>) => {
+      if (!ws || !installed || installed.id !== change.installationId) throw new Error();
+      if (change.action === "remove") return uninstallApp(ws.id, installed.id);
+      if (!change.versionId) throw new Error();
+      await updateInstallation(ws.id, installed.id, { version_id: change.versionId });
     },
-    onSuccess: () => {
-      notify.success(tr("appsStore.installedToast"));
-      qc.invalidateQueries({ queryKey: ["ws-apps"] });
+    onSuccess: (_, { action }) => {
+      setConfirmation(undefined);
+      setActiveApp(undefined);
+      notify.success(tr(action === "remove" ? "workspaceApps.uninstalled" : "workspaceApps.updatedToast"));
+      void qc.invalidateQueries({ queryKey: ["ws-apps"] });
+      void qc.invalidateQueries({ queryKey: ["ws-apps-history"] });
+      void qc.invalidateQueries({ queryKey: ["app-pkg", id] });
     },
-    onError: (e: unknown) => {
-      const detail =
-        (e as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? tr("appsStore.installFailed");
-      notify.error(detail);
-    },
+    onError: () => notify.error(isEn
+      ? "Could not change this app. Check your workspace permissions and try again."
+      : "Не удалось изменить приложение. Проверьте права в рабочем пространстве и повторите попытку."),
   });
-
   const reviewM = useMutation({
     mutationFn: () => {
       if (!id) return Promise.reject();
@@ -220,7 +238,6 @@ export function AppDetail() {
   const categoriesDict = useSystemDict("app-categories");
   const appStatusesDict = useSystemDict("app-statuses");
   const tagColorProps = useTagColorProps();
-  const [coverFailed, setCoverFailed] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
 
   if (pkgQ.isLoading) {
@@ -245,10 +262,7 @@ export function AppDetail() {
             backLabel={tr("appDetail.backToStore")}
             title={tr("appsStore.title")}
           />
-          <QueryErrorAlert
-            error={pkgQ.error}
-            onRetry={() => pkgQ.refetch()}
-          />
+          <QueryErrorAlert error={pkgQ.error} onRetry={() => pkgQ.refetch()} />
         </>
       );
     }
@@ -266,8 +280,18 @@ export function AppDetail() {
     );
   }
 
-  const pkg = pkgQ.data;
-  const coverUrl = bundleAssetUrl(pkg.cover_path);
+  const pkg = localizeBuiltin(pkgQ.data, isEn);
+  const version = versionsQ.data?.find((v) => v.version === pkg.latest_version);
+  const slot = installed?.is_enabled && installed.version?.manifest?.ui_slots?.find(
+    (item) => ["sidebar", "top_bar", "corner"].includes(item.slot),
+  );
+  const running = !!installed && activeApp === installed.id && !!slot;
+  const updating = confirmation?.action === "update";
+  const closeSetup = () => {
+    setInstallOpen(false);
+    if (location.state?.install)
+      nav(location.pathname + location.search, { replace: true, state: null });
+  };
   const logoUrl = bundleAssetUrl(pkg.logo_path);
 
   const STATUS_COLOR: Record<string, string> = {
@@ -285,19 +309,19 @@ export function AppDetail() {
   const categoryName =
     isEn && i18n.exists(`appsStore.categories.${pkg.category}`)
       ? tr(`appsStore.categories.${pkg.category}`)
-      : categoryRef?.name ??
+      : (categoryRef?.name ??
         tr(`appsStore.categories.${pkg.category}`, {
           defaultValue: pkg.category,
-        });
+        }));
 
   const statusLabel = isEn
     ? tr(`appDetail.statuses.${pkg.approval_status}`, {
         defaultValue: statusRef?.name ?? pkg.approval_status,
       })
-    : statusRef?.name ??
+    : (statusRef?.name ??
       tr(`appDetail.statuses.${pkg.approval_status}`, {
         defaultValue: pkg.approval_status,
-      });
+      }));
 
   return (
     <>
@@ -326,424 +350,494 @@ export function AppDetail() {
         }
       `}</style>
 
-      <PageHeader
-        backTo={backToStoreUrl}
-        backLabel={tr("appDetail.backToStore")}
-        title={pkg.name}
-      />
-
-      <Row gutter={[24, 16]}>
-        <Col xs={24} lg={16}>
-          <Card styles={{ body: { padding: 0 } }}>
-            {coverUrl && (
-              <div
-                style={{
-                  width: "100%",
-                  height: 180,
-                  borderRadius: `${t.borderRadiusLG}px ${t.borderRadiusLG}px 0 0`,
-                  overflow: "hidden",
-                  background: `linear-gradient(135deg, color-mix(in srgb, ${t.colorPrimary} 15%, transparent) 0%, rgba(114, 46, 209, 0.18) 55%, rgba(19, 194, 194, 0.15) 100%)`,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                {!coverFailed ? (
-                  <img
-                    src={coverUrl}
-                    alt={pkg.name}
-                    onError={() => setCoverFailed(true)}
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                      display: "block",
-                    }}
-                  />
-                ) : (
-                  <AppstoreAddOutlined
-                    style={{
-                      fontSize: 44,
-                      color: t.colorPrimary,
-                      opacity: 0.8,
-                    }}
-                  />
+      <section className="mk-app-info">
+        <PageHeader
+          title={pkg.name}
+          subtitle={
+            <>
+              <Link to={backToStoreUrl}>{tr("appDetail.backToStore")}</Link>
+              　/　{categoryName}　/　v{pkg.latest_version || "—"}
+            </>
+          }
+        />
+        <div className="mk-app-intro">
+          {logoUrl && !logoFailed ? (
+            <Avatar
+              shape="square"
+              size={44}
+              src={logoUrl}
+              onError={() => {
+                setLogoFailed(true);
+                return false;
+              }}
+              icon={<AppstoreAddOutlined />}
+              style={{
+                background: t.colorFillQuaternary,
+                color: t.colorTextSecondary,
+                flexShrink: 0,
+              }}
+            />
+          ) : (
+            <Avatar
+              shape="square"
+              size={44}
+              style={{
+                background: `linear-gradient(135deg, ${t.colorPrimary} 0%, #722ed1 100%)`,
+                color: "#fff",
+                fontWeight: 700,
+                fontSize: 38,
+                flexShrink: 0,
+              }}
+            >
+              {(pkg.name || "A").trim().charAt(0).toUpperCase()}
+            </Avatar>
+          )}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <Typography.Title
+              level={4}
+              style={{ marginTop: 0, marginBottom: 4 }}
+            >
+              {pkg.name}
+            </Typography.Title>
+            <Typography.Text type="secondary">
+              {pkg.author || "—"} · v{pkg.latest_version ?? "—"} ·{" "}
+              {tr("appDetail.installsCount", { count: pkg.install_count })}
+            </Typography.Text>
+          </div>
+          <div style={{ marginTop: 16 }}>
+            {installed ? (
+              <Space className="mk-app-controls" wrap>
+                <Tag icon={<CheckCircleOutlined />} {...tagColorProps("green", { marginRight: 0 })}>
+                  {tr("appDetail.installedInWorkspace")}
+                </Tag>
+                {slot && (
+                  <Button type="primary" onClick={() => {
+                    setView("about");
+                    setActiveApp(running ? undefined : installed.id);
+                  }}>
+                    {running ? tr("common.close") : isEn ? "Open" : "Открыть"}
+                  </Button>
                 )}
-              </div>
-            )}
-            <div style={{ padding: 24 }}>
-              <Space align="start" size={24} style={{ width: "100%" }} wrap>
-                {logoUrl && !logoFailed ? (
-                  <Avatar
-                    shape="square"
-                    size={96}
-                    src={logoUrl}
-                    onError={() => {
-                      setLogoFailed(true);
-                      return false;
-                    }}
-                    icon={<AppstoreAddOutlined />}
-                    style={{
-                      background: t.colorFillQuaternary,
-                      color: t.colorTextSecondary,
-                      marginTop: coverUrl ? -48 : 0,
-                      border: coverUrl
-                        ? `4px solid ${t.colorBgContainer}`
-                        : undefined,
-                      boxShadow: coverUrl ? t.boxShadowTertiary : undefined,
-                      flexShrink: 0,
-                    }}
-                  />
-                ) : (
-                  <Avatar
-                    shape="square"
-                    size={96}
-                    style={{
-                      background: `linear-gradient(135deg, ${t.colorPrimary} 0%, #722ed1 100%)`,
-                      color: "#fff",
-                      fontWeight: 700,
-                      fontSize: 38,
-                      marginTop: coverUrl ? -48 : 0,
-                      border: coverUrl
-                        ? `4px solid ${t.colorBgContainer}`
-                        : undefined,
-                      boxShadow: coverUrl ? t.boxShadowTertiary : undefined,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {(pkg.name || "A").trim().charAt(0).toUpperCase()}
-                  </Avatar>
+                {version && version.id !== installed.version_id && !version.is_deprecated && (
+                  <Button onClick={() => setConfirmation({
+                    action: "update", installationId: installed.id, versionId: version.id,
+                  })}>
+                    {tr("workspaceApps.updateBtn")}
+                  </Button>
                 )}
-                <div style={{ flex: 1, minWidth: 220 }}>
-                  <Typography.Title
-                    level={4}
-                    style={{ marginTop: 0, marginBottom: 4 }}
-                  >
-                    {pkg.name}
-                  </Typography.Title>
-                  <Typography.Text type="secondary">
-                    {pkg.author || "—"} · v{pkg.latest_version ?? "—"} ·{" "}
-                    {tr("appDetail.installsCount", { count: pkg.install_count })}
-                  </Typography.Text>
-                  <div style={{ marginTop: 6 }}>
-                    <Space size={8}>
-                      <Rate
-                        disabled
-                        allowHalf
-                        value={pkg.avg_rating ?? 0}
-                        style={{ fontSize: 14 }}
-                      />
-                      {pkg.review_count > 0 ? (
-                        <Typography.Text strong>
-                          {pkg.avg_rating?.toFixed(1)}
-                        </Typography.Text>
-                      ) : (
-                        <Typography.Text type="secondary">—</Typography.Text>
-                      )}
-                      <Typography.Text
-                        type="secondary"
-                        style={{ fontSize: 12 }}
-                      >
-                        {pkg.review_count > 0
-                          ? `(${tr("appDetail.reviewsCount", { count: pkg.review_count })})`
-                          : tr("appDetail.noReviews")}
-                      </Typography.Text>
-                    </Space>
-                  </div>
-                  <div style={{ marginTop: 8 }}>
-                    <Space size={6} wrap>
-                      {!pkg.is_public && (
-                        <Tag
-                          {...tagColorProps("gold", { marginRight: 0 })}
-                          icon={<LockOutlined />}
-                        >
-                          {tr("appDetail.privateTag")}
-                        </Tag>
-                      )}
-                      <Tag
-                        icon={renderCategoryIcon(
-                          pkg.category,
-                          categoryRef?.icon,
-                        )}
-                        {...tagColorProps(categoryRef?.color, {
-                          marginRight: 0,
-                        })}
-                      >
-                        {categoryName}
-                      </Tag>
-                    </Space>
-                  </div>
-                  <div style={{ marginTop: 16 }}>
-                    {installed ? (
-                      <Tag
-                        icon={<CheckCircleOutlined />}
-                        {...tagColorProps("green", { marginRight: 0 })}
-                      >
-                        {tr("appDetail.installedInWorkspace")}
-                      </Tag>
-                    ) : (
-                      <Button
-                        type="primary"
-                        icon={<DownloadOutlined />}
-                        loading={installM.isPending}
-                        onClick={() => installM.mutate()}
-                        disabled={!ws}
-                      >
-                        {ws
-                          ? tr("appDetail.installInWorkspace", {
-                              name: ws.name,
-                            })
-                          : tr("appDetail.installNoWorkspace")}
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                <Button danger onClick={() => setConfirmation({ action: "remove", installationId: installed.id })}>
+                  {tr("common.delete")}
+                </Button>
               </Space>
+            ) : (
+              <Button
+                type="primary"
+                icon={<DownloadOutlined />}
+                loading={versionsQ.isLoading}
+                onClick={() => setInstallOpen(true)}
+                disabled={
+                  !ws || !version || installedQ.isLoading || installedQ.isError
+                }
+              >
+                {ws
+                  ? tr("appDetail.installInWorkspace", {
+                      name: ws.name,
+                    })
+                  : tr("appDetail.installNoWorkspace")}
+              </Button>
+            )}
+          </div>
+        </div>
 
-              <Divider />
+        {confirmation && installed && confirmation.installationId === installed.id && (
+          <Modal
+            centered
+            width={520}
+            open
+            title={updating ? (isEn ? "Update app?" : "Обновить приложение?") : (isEn ? "Remove integration?" : "Удалить интеграцию?")}
+            okText={updating ? tr("workspaceApps.updateBtn") : tr("common.delete")}
+            okButtonProps={{ danger: !updating, disabled: updating && confirmation.versionId !== version?.id }}
+            cancelText={tr("common.cancel")}
+            cancelButtonProps={{ disabled: manage.isPending }}
+            confirmLoading={manage.isPending}
+            closable={!manage.isPending}
+            onCancel={() => { if (!manage.isPending) setConfirmation(undefined); }}
+            onOk={() => { if (!manage.isPending) manage.mutate(confirmation); }}
+          >
+            {updating
+              ? isEn
+                ? `Update ${pkg.name} from ${installed.version?.version} to ${version?.version} for everyone in ${ws?.name}?`
+                : `Обновить ${pkg.name} с версии ${installed.version?.version} до ${version?.version} для всех участников пространства «${ws?.name}»?`
+              : isEn
+                ? `${pkg.name} will no longer be available to anyone in ${ws?.name}.`
+                : `${pkg.name} станет недоступно всем участникам пространства «${ws?.name}».`}
+          </Modal>
+        )}
+        {installOpen &&
+          ws &&
+          version &&
+          !installed &&
+          !installedQ.isLoading &&
+          !installedQ.isError && (
+            <AppInstallDrawer
+              key={ws.id + version.id}
+              workspace={ws}
+              version={version}
+              onCancel={closeSetup}
+              onDone={() => {
+                closeSetup();
+                notify.success(tr("appsStore.installedToast"));
+                qc.invalidateQueries({ queryKey: ["ws-apps"] });
+                qc.invalidateQueries({ queryKey: ["app-pkg", id] });
+              }}
+            />
+          )}
+        <QueryErrorAlert
+          error={installedQ.error || versionsQ.error}
+          onRetry={() => {
+            void installedQ.refetch();
+            void versionsQ.refetch();
+          }}
+        />
+        <Tabs
+          activeKey={view}
+          onChange={setView}
+          items={[
+            { key: "about", label: isEn ? "Overview" : "Описание" },
+            { key: "gallery", label: isEn ? "Gallery" : "Галерея" },
+            { key: "versions", label: isEn ? "Versions" : "Версии" },
+            { key: "reviews", label: tr("appDetail.reviewsTitle") },
+          ]}
+        />
+        <section hidden={view !== "gallery"} className="mk-app-section">
+          {!version?.manifest.screenshots?.length && !pkg.cover_path && (
+            <p>{isEn ? "No screenshots yet." : "Снимков пока нет."}</p>
+          )}
+          {pkg.cover_path && (
+            <Image
+              src={bundleAssetUrl(pkg.cover_path) || undefined}
+              alt={pkg.name}
+              style={{ maxHeight: 260, objectFit: "contain" }}
+            />
+          )}
+          {/* Screenshots gallery */}
+          {pkg.latest_version &&
+            (versionsQ.data?.[0]?.manifest?.screenshots ?? []).length > 0 && (
+              <>
+                <Typography.Title level={5}>
+                  {tr("appDetail.screenshotsTitle")}
+                </Typography.Title>
+                <Image.PreviewGroup>
+                  <Space wrap>
+                    {(versionsQ.data![0].manifest.screenshots ?? []).map(
+                      (s) => (
+                        <Image
+                          key={s.path}
+                          width={160}
+                          height={120}
+                          style={{ objectFit: "cover", borderRadius: 6 }}
+                          src={bundleFileUrl(
+                            pkg.code,
+                            versionsQ.data![0].version,
+                            s.path,
+                          )}
+                          alt={s.caption ?? s.path}
+                        />
+                      ),
+                    )}
+                  </Space>
+                </Image.PreviewGroup>
+                <Divider />
+              </>
+            )}
+        </section>
+        {running && slot && installed && (
+          <section hidden={view !== "about"} className="mk-app-section mk-installed-runner">
+            <AppRunner
+              inline
+              key={installed.version_id}
+              installation={installed}
+              slotPath={slot.path || "frontend/index.html"}
+              onClose={() => setActiveApp(undefined)}
+            />
+          </section>
+        )}
+        <section hidden={view !== "about" || running} className="mk-app-section">
+          <Typography.Title level={5}>
+            {tr("appDetail.descriptionTitle")}
+          </Typography.Title>
+          <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>
+            {pkg.description || tr("appDetail.noDescription")}
+          </Typography.Paragraph>
 
-              {/* Screenshots gallery */}
-              {pkg.latest_version &&
-                (versionsQ.data?.[0]?.manifest?.screenshots ?? []).length >
-                  0 && (
-                  <>
-                    <Typography.Title level={5}>
-                      {tr("appDetail.screenshotsTitle")}
-                    </Typography.Title>
-                    <Image.PreviewGroup>
-                      <Space wrap>
-                        {(versionsQ.data![0].manifest.screenshots ?? []).map(
-                          (s) => (
-                            <Image
-                              key={s.path}
-                              width={160}
-                              height={120}
-                              style={{ objectFit: "cover", borderRadius: 6 }}
-                              src={bundleFileUrl(
-                                pkg.code,
-                                versionsQ.data![0].version,
-                                s.path,
-                              )}
-                              alt={s.caption ?? s.path}
-                            />
-                          ),
-                        )}
-                      </Space>
-                    </Image.PreviewGroup>
-                    <Divider />
-                  </>
-                )}
-
-              <Typography.Title level={5}>
-                {tr("appDetail.descriptionTitle")}
-              </Typography.Title>
-              <Typography.Paragraph style={{ whiteSpace: "pre-wrap" }}>
-                {pkg.description || tr("appDetail.noDescription")}
-              </Typography.Paragraph>
-
-              <Divider />
-
-              <Typography.Title level={5}>
-                {tr("appDetail.reviewsTitle")}
-              </Typography.Title>
-
-              <QueryErrorAlert
-                error={reviewsQ.error}
-                onRetry={() => reviewsQ.refetch()}
+          {version?.manifest.settings_schema?.length ? (
+            <>
+              <h3>{isEn ? "What you need" : "Что потребуется"}</h3>
+              <p>
+                {version.manifest.settings_schema
+                  .filter((f) => f.required)
+                  .map((f) => localizedField(f, isEn, pkg.code).name)
+                  .join(", ") ||
+                  (isEn
+                    ? "No required settings."
+                    : "Обязательных настроек нет.")}
+              </p>
+            </>
+          ) : null}
+          <h3>{isEn ? "Data access" : "Доступ к данным"}</h3>
+          <p>
+            {(version?.manifest.permissions_required ?? [])
+              .map((k) =>
+                k === "runs.view"
+                  ? isEn
+                    ? "View runs"
+                    : "Просмотр запусков"
+                  : k === "defects.view"
+                    ? isEn
+                      ? "View defects"
+                      : "Просмотр дефектов"
+                    : k,
+              )
+              .join(" · ") || "—"}
+          </p>
+          <Divider />
+          <div style={{ marginTop: 6 }}>
+            <Space size={8}>
+              <Rate
+                disabled
+                allowHalf
+                value={pkg.avg_rating ?? 0}
+                style={{ fontSize: 14 }}
               />
-
-              {myReview && !editing ? (
-                <div
-                  style={{
-                    marginBottom: 16,
-                    padding: "12px 14px",
-                    background: t.colorFillQuaternary,
-                    borderRadius: t.borderRadiusLG,
-                    border: `1px solid ${t.colorBorderSecondary}`,
-                  }}
+              {pkg.review_count > 0 ? (
+                <Typography.Text strong>
+                  {pkg.avg_rating?.toFixed(1)}
+                </Typography.Text>
+              ) : (
+                <Typography.Text type="secondary">—</Typography.Text>
+              )}
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {pkg.review_count > 0
+                  ? `(${tr("appDetail.reviewsCount", { count: pkg.review_count })})`
+                  : tr("appDetail.noReviews")}
+              </Typography.Text>
+            </Space>
+          </div>
+          <div style={{ marginTop: 8 }}>
+            <Space size={6} wrap>
+              {!pkg.is_public && (
+                <Tag
+                  {...tagColorProps("gold", { marginRight: 0 })}
+                  icon={<LockOutlined />}
                 >
-                  <Space
-                    align="start"
-                    style={{ justifyContent: "space-between", width: "100%" }}
+                  {tr("appDetail.privateTag")}
+                </Tag>
+              )}
+              <Tag
+                icon={renderCategoryIcon(pkg.category, categoryRef?.icon)}
+                {...tagColorProps(categoryRef?.color, {
+                  marginRight: 0,
+                })}
+              >
+                {categoryName}
+              </Tag>
+            </Space>
+          </div>
+        </section>
+        <section hidden={view !== "reviews"} className="mk-app-section">
+          <Typography.Title level={5}>
+            {tr("appDetail.reviewsTitle")}
+          </Typography.Title>
+
+          <QueryErrorAlert
+            error={reviewsQ.error}
+            onRetry={() => reviewsQ.refetch()}
+          />
+
+          {myReview && !editing ? (
+            <div
+              style={{
+                marginBottom: 16,
+                padding: "12px 14px",
+                background: t.colorFillQuaternary,
+                borderRadius: t.borderRadiusLG,
+                border: `1px solid ${t.colorBorderSecondary}`,
+              }}
+            >
+              <Space
+                align="start"
+                style={{ justifyContent: "space-between", width: "100%" }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {tr("appDetail.yourReview")}
+                  </Typography.Text>
+                  <div style={{ margin: "2px 0 4px" }}>
+                    <Rate
+                      disabled
+                      value={myReview.rating}
+                      style={{ fontSize: 14 }}
+                    />
+                  </div>
+                  {myReview.text && (
+                    <Typography.Paragraph
+                      style={{ margin: 0, whiteSpace: "pre-wrap" }}
+                    >
+                      {myReview.text}
+                    </Typography.Paragraph>
+                  )}
+                </div>
+                <Space size={2}>
+                  <Tooltip title={tr("appDetail.editReview")}>
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<EditOutlined />}
+                      aria-label={tr("appDetail.editReview")}
+                      style={{ minWidth: 28, minHeight: 28 }}
+                      onClick={startEdit}
+                    />
+                  </Tooltip>
+                  <Popconfirm
+                    title={tr("appDetail.deleteReviewConfirm")}
+                    okText={tr("common.delete")}
+                    cancelText={tr("common.cancel")}
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => delReviewM.mutateAsync()}
                   >
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <Typography.Text
-                        type="secondary"
-                        style={{ fontSize: 12 }}
-                      >
-                        {tr("appDetail.yourReview")}
-                      </Typography.Text>
-                      <div style={{ margin: "2px 0 4px" }}>
+                    <Tooltip title={tr("appDetail.deleteReview")}>
+                      <Button
+                        size="small"
+                        type="text"
+                        danger
+                        icon={<DeleteOutlined />}
+                        loading={delReviewM.isPending}
+                        aria-label={tr("appDetail.deleteReview")}
+                        style={{ minWidth: 28, minHeight: 28 }}
+                      />
+                    </Tooltip>
+                  </Popconfirm>
+                </Space>
+              </Space>
+            </div>
+          ) : (
+            <div style={{ marginBottom: 16 }}>
+              <Space orientation="vertical" style={{ width: "100%" }}>
+                <Space>
+                  <span>{tr("appDetail.yourRating")}</span>
+                  <Rate value={draftRating} onChange={setDraftRating} />
+                </Space>
+                <Input.TextArea
+                  rows={3}
+                  placeholder={tr("appDetail.reviewPlaceholder")}
+                  aria-label={tr("appDetail.reviewsTitle")}
+                  value={draftText}
+                  onChange={(e) => setDraftText(e.target.value)}
+                />
+                <Space>
+                  <Button
+                    type="primary"
+                    size="small"
+                    disabled={!draftRating}
+                    loading={reviewM.isPending}
+                    onClick={() => reviewM.mutate()}
+                  >
+                    {myReview
+                      ? tr("appDetail.saveReviewChanges")
+                      : tr("appDetail.publishReview")}
+                  </Button>
+                  {editing && (
+                    <Button size="small" onClick={cancelEdit}>
+                      {tr("common.cancel")}
+                    </Button>
+                  )}
+                </Space>
+              </Space>
+            </div>
+          )}
+
+          {(() => {
+            if (reviewsQ.isLoading) {
+              return <Skeleton active paragraph={{ rows: 2 }} />;
+            }
+            const others = (reviewsQ.data ?? []).filter(
+              (r) => r.user_id !== me?.id,
+            );
+            if (others.length === 0) {
+              return (
+                <EmptyState
+                  compact
+                  icon={<StarOutlined />}
+                  title={tr("appDetail.noOtherReviews")}
+                />
+              );
+            }
+            return (
+              <div role="list" aria-label={tr("appDetail.reviewsTitle")}>
+                {others.map((r, idx) => (
+                  <div
+                    key={r.id}
+                    role="listitem"
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: 12,
+                      padding: "12px 0",
+                      borderTop:
+                        idx === 0
+                          ? `1px solid ${t.colorBorderSecondary}`
+                          : undefined,
+                      borderBottom: `1px solid ${t.colorBorderSecondary}`,
+                    }}
+                  >
+                    <Avatar
+                      size={32}
+                      icon={<StarOutlined />}
+                      style={{
+                        background: t.colorFillTertiary,
+                        color: t.colorTextSecondary,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Space size={8} wrap>
+                        <Typography.Text strong>{r.user_email}</Typography.Text>
                         <Rate
                           disabled
-                          value={myReview.rating}
-                          style={{ fontSize: 14 }}
+                          value={r.rating}
+                          style={{ fontSize: 12 }}
                         />
-                      </div>
-                      {myReview.text && (
-                        <Typography.Paragraph
-                          style={{ margin: 0, whiteSpace: "pre-wrap" }}
+                      </Space>
+                      {r.text && (
+                        <div
+                          style={{
+                            marginTop: 4,
+                            fontSize: 13,
+                            color: t.colorText,
+                            whiteSpace: "pre-wrap",
+                          }}
                         >
-                          {myReview.text}
-                        </Typography.Paragraph>
+                          {r.text}
+                        </div>
                       )}
-                    </div>
-                    <Space size={2}>
-                      <Tooltip title={tr("appDetail.editReview")}>
-                        <Button
-                          size="small"
-                          type="text"
-                          icon={<EditOutlined />}
-                          aria-label={tr("appDetail.editReview")}
-                          style={{ minWidth: 28, minHeight: 28 }}
-                          onClick={startEdit}
-                        />
-                      </Tooltip>
-                      <Popconfirm
-                        title={tr("appDetail.deleteReviewConfirm")}
-                        okText={tr("common.delete")}
-                        cancelText={tr("common.cancel")}
-                        okButtonProps={{ danger: true }}
-                        onConfirm={() => delReviewM.mutateAsync()}
-                      >
-                        <Tooltip title={tr("appDetail.deleteReview")}>
-                          <Button
-                            size="small"
-                            type="text"
-                            danger
-                            icon={<DeleteOutlined />}
-                            loading={delReviewM.isPending}
-                            aria-label={tr("appDetail.deleteReview")}
-                            style={{ minWidth: 28, minHeight: 28 }}
-                          />
-                        </Tooltip>
-                      </Popconfirm>
-                    </Space>
-                  </Space>
-                </div>
-              ) : (
-                <div style={{ marginBottom: 16 }}>
-                  <Space orientation="vertical" style={{ width: "100%" }}>
-                    <Space>
-                      <span>{tr("appDetail.yourRating")}</span>
-                      <Rate value={draftRating} onChange={setDraftRating} />
-                    </Space>
-                    <Input.TextArea
-                      rows={3}
-                      placeholder={tr("appDetail.reviewPlaceholder")}
-                      aria-label={tr("appDetail.reviewsTitle")}
-                      value={draftText}
-                      onChange={(e) => setDraftText(e.target.value)}
-                    />
-                    <Space>
-                      <Button
-                        type="primary"
-                        size="small"
-                        disabled={!draftRating}
-                        loading={reviewM.isPending}
-                        onClick={() => reviewM.mutate()}
-                      >
-                        {myReview
-                          ? tr("appDetail.saveReviewChanges")
-                          : tr("appDetail.publishReview")}
-                      </Button>
-                      {editing && (
-                        <Button size="small" onClick={cancelEdit}>
-                          {tr("common.cancel")}
-                        </Button>
-                      )}
-                    </Space>
-                  </Space>
-                </div>
-              )}
-
-              {(() => {
-                if (reviewsQ.isLoading) {
-                  return <Skeleton active paragraph={{ rows: 2 }} />;
-                }
-                const others = (reviewsQ.data ?? []).filter(
-                  (r) => r.user_id !== me?.id,
-                );
-                if (others.length === 0) {
-                  return (
-                    <EmptyState
-                      compact
-                      icon={<StarOutlined />}
-                      title={tr("appDetail.noOtherReviews")}
-                    />
-                  );
-                }
-                return (
-                  <div role="list" aria-label={tr("appDetail.reviewsTitle")}>
-                    {others.map((r, idx) => (
-                      <div
-                        key={r.id}
-                        role="listitem"
+                      <Typography.Text
+                        type="secondary"
                         style={{
-                          display: "flex",
-                          alignItems: "flex-start",
-                          gap: 12,
-                          padding: "12px 0",
-                          borderTop:
-                            idx === 0
-                              ? `1px solid ${t.colorBorderSecondary}`
-                              : undefined,
-                          borderBottom: `1px solid ${t.colorBorderSecondary}`,
+                          fontSize: 11,
+                          display: "block",
+                          marginTop: 4,
                         }}
                       >
-                        <Avatar
-                          size={32}
-                          icon={<StarOutlined />}
-                          style={{
-                            background: t.colorFillTertiary,
-                            color: t.colorTextSecondary,
-                            flexShrink: 0,
-                          }}
-                        />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <Space size={8} wrap>
-                            <Typography.Text strong>
-                              {r.user_email}
-                            </Typography.Text>
-                            <Rate
-                              disabled
-                              value={r.rating}
-                              style={{ fontSize: 12 }}
-                            />
-                          </Space>
-                          {r.text && (
-                            <div
-                              style={{
-                                marginTop: 4,
-                                fontSize: 13,
-                                color: t.colorText,
-                                whiteSpace: "pre-wrap",
-                              }}
-                            >
-                              {r.text}
-                            </div>
-                          )}
-                          <Typography.Text
-                            type="secondary"
-                            style={{
-                              fontSize: 11,
-                              display: "block",
-                              marginTop: 4,
-                            }}
-                          >
-                            {new Date(r.created_at).toLocaleString(dateLocale)}
-                          </Typography.Text>
-                        </div>
-                      </div>
-                    ))}
+                        {new Date(r.created_at).toLocaleString(dateLocale)}
+                      </Typography.Text>
+                    </div>
                   </div>
-                );
-              })()}
-            </div>
-          </Card>
-        </Col>
-
-        <Col xs={24} lg={8}>
+                ))}
+              </div>
+            );
+          })()}
+        </section>
+        <section hidden={view !== "versions"}>
           <Card title={tr("appDetail.infoCardTitle")} size="small">
             <Descriptions
               column={1}
@@ -867,8 +961,8 @@ export function AppDetail() {
               style={{ marginTop: 16 }}
             />
           )}
-        </Col>
-      </Row>
+        </section>
+      </section>
     </>
   );
 }

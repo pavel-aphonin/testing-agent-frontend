@@ -16,6 +16,7 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { WhatsNewProvider } from "@/components/WhatsNew";
 import { composeTokens, useBranding, useUserThemeOverrides } from "@/hooks/useBranding";
 import { useResolvedTheme } from "@/hooks/useResolvedTheme";
+import { WorkspaceGate } from "@/pages/NoAccess";
 import { Login } from "@/pages/Login";
 import { useAuthStore } from "@/store/auth";
 import { isAppSubdomainHost } from "@/utils/domainRouting";
@@ -69,6 +70,7 @@ const WorkspaceMembers = lazyNamed(() => import("@/pages/WorkspaceMembers"), "Wo
 const AppsStore = lazyNamed(() => import("@/pages/AppsStore"), "AppsStore");
 const AppDetail = lazyNamed(() => import("@/pages/AppDetail"), "AppDetail");
 const AdminApps = lazyNamed(() => import("@/pages/AdminApps"), "AdminApps");
+const Access = lazyNamed(() => import("@/pages/access/Access"), "Access");
 const RunnersPage = lazyNamed(() => import("@/pages/RunnersPage"), "RunnersPage");
 const LandingPage = lazyNamed(() => import("@/pages/ConsoleLanding"), "ConsoleLanding");
 
@@ -143,6 +145,17 @@ export default function App() {
     }
   }, [settingsQuery.data?.language, i18n]);
 
+  const [reduceMotion, setReduceMotion] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReduceMotion(media.matches);
+    media.addEventListener("change", sync);
+    sync();
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
   const antdLocale = (i18n.resolvedLanguage || i18n.language || "ru")
     .toLowerCase()
     .startsWith("en")
@@ -184,7 +197,7 @@ export default function App() {
       locale={antdLocale}
       theme={{
         algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-        token: tokens.antd,
+        token: reduceMotion ? { ...tokens.antd, motion: false } : tokens.antd,
         components: {
           Menu: {
             itemHeight: 36,
@@ -238,14 +251,16 @@ export default function App() {
               <Route path="/runs" element={<Runs />} />
               <Route path="/runs/:id/progress" element={<RunProgress />} />
               <Route path="/runs/:id/results" element={<RunResults />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/dashboard" element={<WorkspaceGate><DashboardPage /></WorkspaceGate>} />
               <Route path="/dashboard/templates" element={<WidgetTemplatesPage />} />
               <Route path="/dashboard/packages" element={<WidgetPackagesPage />} />
-              <Route path="/dashboard/:id" element={<DashboardPage />} />
+              <Route path="/dashboard/:id" element={<WorkspaceGate><DashboardPage /></WorkspaceGate>} />
               <Route path="/widget-templates" element={<WidgetTemplatesPage />} />
               <Route path="/widget-packages" element={<WidgetPackagesPage />} />
               <Route path="/settings" element={<Settings />} />
-              <Route path="/profile" element={<Profile />} />
+              <Route path="/profile/account" element={<Profile />} />
+              <Route path="/profile/*" element={<Access />} />
+              <Route path="/admin/byok/*" element={<Access />} />
               <Route path="/help" element={<HelpPage />} />
               <Route path="/help/:slug" element={<HelpPage />} />
               <Route path="/whats-new" element={<WhatsNewPage />} />

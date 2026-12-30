@@ -43,6 +43,7 @@
     "passwordPlaceholder": "Ваш пароль"
   },
   "nav": {
+    "byok": "Доступ к ключам",
     "groupWorkspace": "Рабочее пространство",
     "groupAdmin": "Администрирование",
     "dashboard": "Дашборд",
@@ -53,7 +54,7 @@
     "moduleAssignments": "Модели по ролям",
     "systemPrompts": "Системные промпты",
     "knowledgeBase": "База знаний",
-    "runners": "Узлы Mac",
+    "runners": "Подключённые устройства",
     "scenarios": "Сценарии",
     "users": "Пользователи",
     "testData": "Тестовые данные",

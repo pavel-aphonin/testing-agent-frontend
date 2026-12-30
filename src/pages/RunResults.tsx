@@ -1,9 +1,20 @@
 import {
   DownloadOutlined,
+  ArrowRightOutlined,
+  ArrowLeftOutlined,
+  NodeIndexOutlined,
+  ExportOutlined,
+  ClockCircleOutlined,
+  CheckCircleOutlined,
+  WarningOutlined,
+  InfoCircleOutlined,
+  MobileOutlined,
   EyeOutlined,
   FilterOutlined,
   PlayCircleOutlined,
 } from "@ant-design/icons";
+import "@/components/runs/report-details.css";
+import {isAxiosError} from "axios";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -14,19 +25,19 @@ import {
   Row,
   Segmented,
   Space,
-  Statistic,
+  Modal,
+  Progress,
+  Select,
   Table,
-  Tabs,
   Tag,
   Tooltip,
   Typography,
-  theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { listRunDefects } from "@/api/defects";
 import { getRunResults } from "@/api/runs";
@@ -34,7 +45,7 @@ import { AppSlots } from "@/components/AppSlots";
 import { DefectsPanel } from "@/components/DefectsPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryErrorAlert } from "@/components/QueryErrorAlert";
-import { RunDiff } from "@/components/RunDiff";
+import { RunDiff, RunComparisonPicker } from "@/components/RunDiff";
 import { RunTimeline } from "@/components/RunTimeline";
 import { ScreenDetailDrawer } from "@/components/ScreenDetailDrawer";
 import { StartFromScreenModal } from "@/components/StartFromScreenModal";
@@ -55,19 +66,13 @@ import {
   formatHumanRunTiming,
   humanizeAppDisplayName,
 } from "@/utils/humanize";
-import { useTagColorProps } from "@/utils/tagColor";
-
-const STATUS_COLOR: Record<string, string> = {
-  pending: "default",
-  queued: "default",
-  starting: "processing",
-  booting: "processing",
-  installing: "processing",
-  running: "processing",
-  completed: "success",
-  failed: "error",
-  cancelled: "warning",
-};
+import {
+  RunMetric,
+  RunStatusPill,
+  useRunCopy,
+  clockDuration,
+} from "@/components/runs/RunDesign";
+import { RunJourney } from "@/components/runs/RunJourney";
 
 const VALID_RESULT_TABS = new Set(["summary", "graph", "defects", "screens"]);
 
@@ -190,7 +195,8 @@ function buildMermaid(
     const b = idFor.get(e.target_screen_hash);
     if (!a || !b) return;
     const ok = e.success ? "" : ":::failed";
-    lines.push(`  ${a} -- ${e.action_type} --> ${b}${ok}`);
+    const action = e.action_type.replace(/[^a-z0-9_ -]/gi, "");
+    lines.push(`  ${a} -- ${action || "action"} --> ${b}${ok}`);
   });
   lines.push("  classDef failed stroke:#cf1322,color:#cf1322;");
   return lines.join("\n");
@@ -199,24 +205,61 @@ function buildMermaid(
 type TablesViewMode = "both" | "screens" | "edges";
 
 export function RunResults() {
-  const { token } = theme.useToken();
+  const tr = useRunCopy();
+  const [reportParams,setReportParams]=useSearchParams();
+  const [failedShot,setFailedShot]=useState<{run:string;hash:string}>();
+  const [mobileReport,setMobileReport]=useState("");
+  const [exportFormat, setExportFormat] = useState("mmd");
+  const [exportName, setExportName] = useState("");
+  const [panel, setPanel] = useState<"compare" | "export" | "timeline" | null>(
+    null,
+  );
+
   const currentWs = useWorkspaceStore((s) => s.current);
   const user = useAuthStore((s) => s.user);
   const canCreateRun = Boolean(
     user?.is_superuser ||
-      (user?.permissions ? user.permissions.includes("runs.create") : user?.role === "admin"),
+    (user?.permissions
+      ? user.permissions.includes("runs.create")
+      : user?.role === "admin"),
   );
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage || i18n.language || "ru";
   const isEn = lang.startsWith("en");
   const { id: runId } = useParams<{ id: string }>();
 
-  const [rawTab, setTabParam] = useUrlParam("tab", "summary", { replace: true });
-  const activeTab = VALID_RESULT_TABS.has(rawTab) ? rawTab : "summary";
-
-  const [inspectScreenParam, setInspectScreenParam] = useUrlParam("screen", "", {
+  const [rawTab, setTabParam] = useUrlParam("tab", "summary", {
     replace: true,
   });
+  const activeTab = VALID_RESULT_TABS.has(rawTab) ? rawTab : "summary";
+  const baseline=reportParams.get("against");
+  const against = baseline && baseline!==runId && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(baseline) ? baseline : undefined;
+  const compareWith = (id?:string) => {
+    setPanel(null);
+    setFailedShot(undefined);
+    setReportParams(prev=>{
+      const next=new URLSearchParams(prev);
+      next.delete("tab");next.delete("screen");
+      if(id)next.set("against",id);else next.delete("against");
+      return next;
+    },{replace:true});
+  };
+  const showMissing = useCallback((hash:string)=>{
+    if(!runId)return;
+    setFailedShot({run:runId,hash});
+    setReportParams(prev=>{
+      const next=new URLSearchParams(prev);
+      next.delete("screen");next.set("tab","graph");return next;
+    },{replace:true});
+  },[runId,setReportParams]);
+
+  const [inspectScreenParam, setInspectScreenParam] = useUrlParam(
+    "screen",
+    "",
+    {
+      replace: true,
+    },
+  );
   const inspectScreenHash = inspectScreenParam || null;
 
   const [rawEdgeFilter, setRawEdgeFilter] = useUrlParam("edges", "all", {
@@ -237,6 +280,9 @@ export function RunResults() {
     setRawEdgeFilter(resolved === "all" ? "" : resolved);
   };
 
+  const [journeyTimeline,setJourneyTimeline] = useState<string>();
+  const [bugDetails,setBugDetails] = useState<string>();
+  const [selectedStep,setSelectedStep]=useState<RunEdgeSummary>();
   const [tablesView, setTablesView] = useState<TablesViewMode>("both");
   const [screenSearch, setScreenSearch] = useState("");
   const [edgeSearch, setEdgeSearch] = useState("");
@@ -246,11 +292,11 @@ export function RunResults() {
   const statusesDict = useSystemDict("run-statuses");
   const platformsDict = useSystemDict("platforms");
   const { formatAction } = useActionLabel();
-  const tagColorProps = useTagColorProps();
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["run-results", runId],
     queryFn: () => getRunResults(runId!),
+    retry:(count,failure)=>count<1&&(!isAxiosError(failure)||!failure.response||failure.response.status>=500),
     enabled: !!runId,
   });
 
@@ -275,7 +321,12 @@ export function RunResults() {
   }, [data, t]);
 
   if (!runId) return <Alert type="error" showIcon title={t("common.error")} />;
-  if (isLoading) return <Card loading />;
+  if (isLoading) return <Card className="mk-report-loading" aria-busy="true"><h2>{tr("Подготовка отчёта","Preparing report")}</h2><Card loading /></Card>;
+  if (isAxiosError(error) && error.response?.status===410)return <Card><section className="mk-expired">
+    <ClockCircleOutlined/><h2>{tr("Срок хранения истёк","Retention period expired")}</h2>
+    <p>{tr("Начните новое исследование, чтобы получить отчёт.","Start a new run to generate a report.")}</p>
+    <Link to="/runs">{tr("К запускам","Back to runs")}</Link>
+  </section></Card>;
   if (isError || !data) {
     return (
       <>
@@ -348,10 +399,9 @@ export function RunResults() {
     t(`newRunModal.modes.${run.mode}`, {
       defaultValue: run.mode,
     });
-  const compactMode = (compactDictLabel(fullModeLabel) || fullModeLabel).replace(
-    /\bAI-only\b/gi,
-    "AI Only",
-  );
+  const compactMode = (
+    compactDictLabel(fullModeLabel) || fullModeLabel
+  ).replace(/\bAI-only\b/gi, "AI Only");
   const modeTooltip =
     modeRef?.description ||
     (compactMode !== fullModeLabel ? fullModeLabel : undefined);
@@ -363,7 +413,10 @@ export function RunResults() {
     });
 
   const formatEdgeAction = (edge: RunEdgeSummary): string => {
-    const base = formatAction(edge.action_type, normalizeGraphActionDetail(edge));
+    const base = formatAction(
+      edge.action_type,
+      normalizeGraphActionDetail(edge),
+    );
     const d = edge.action_details_json;
     if (!d) return base;
     const code = (edge.action_type ?? "").trim().toLowerCase();
@@ -566,81 +619,43 @@ export function RunResults() {
       align: "center",
       render: (b: boolean) =>
         b ? (
-          <Tag color="success" style={{ margin: 0, whiteSpace: "nowrap", fontWeight: 600 }}>
+          <Tag
+            color="success"
+            style={{ margin: 0, whiteSpace: "nowrap", fontWeight: 600 }}
+          >
             {t("runResults.badgeOk", { defaultValue: "OK" })}
           </Tag>
         ) : (
-          <Tag color="error" style={{ margin: 0, whiteSpace: "nowrap", fontWeight: 600 }}>
+          <Tag
+            color="error"
+            style={{ margin: 0, whiteSpace: "nowrap", fontWeight: 600 }}
+          >
             {t("runResults.badgeFail", { defaultValue: "Ошибка" })}
           </Tag>
         ),
     },
   ];
 
-  const downloadMermaid = () => {
+  const safeFilename = (name: string) =>
+    name
+      .replace(/[\\/:*?"<>|]/g, "_")
+      .replace(/\.(json|mmd|mermaid)$/i, "")
+      .trim()
+      .slice(0, 120);
+  const openExport = () => {
+    setExportName((safeFilename(appDisplay.title) || "run-" + runId) + ".mmd");
+    setExportFormat("mmd");
+    setPanel("export");
+  };
+  const downloadMermaid = (name?: string) => {
     const blob = new Blob([mermaid], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `run-${runId}.mermaid`;
+    a.download = name || `run-${runId}.mmd`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-
-  const humanHeaderSubtitle = (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        flexWrap: "wrap",
-        columnGap: 10,
-        rowGap: 4,
-      }}
-    >
-      <Tooltip
-        title={
-          appDisplay.technicalId
-            ? t("runResults.appIdTooltip", {
-                id: appDisplay.technicalId,
-                defaultValue: isEn
-                  ? `Package ID: ${appDisplay.technicalId}`
-                  : `Идентификатор приложения: ${appDisplay.technicalId}`,
-              })
-            : undefined
-        }
-      >
-        <span style={{ color: token.colorText, fontWeight: 500 }}>
-          {appDisplay.title}
-        </span>
-      </Tooltip>
-      <span aria-hidden="true" style={{ opacity: 0.45 }}>
-        ·
-      </span>
-      <span>{deviceWithOs}</span>
-      <span aria-hidden="true" style={{ opacity: 0.45 }}>
-        ·
-      </span>
-      <Tooltip title={modeTooltip}>
-        <Tag
-          {...tagColorProps(modeRef?.color, {
-            margin: 0,
-            fontSize: 12,
-            lineHeight: "18px",
-          })}
-        >
-          {compactMode}
-        </Tag>
-      </Tooltip>
-      <span aria-hidden="true" style={{ opacity: 0.45 }}>
-        ·
-      </span>
-      <Tooltip title={runTiming.tooltip}>
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>
-          {runTiming.summary}
-        </span>
-      </Tooltip>
-    </div>
-  );
 
   const cancelledCustomDesc = sanitizeCancelledDescription(run.error_message);
 
@@ -664,158 +679,270 @@ export function RunResults() {
       />
     ) : null;
 
-  const makeKpiKeyHandler = (handler: () => void) => (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      handler();
-    }
+  const first = defectsQuery.data?.[0];
+  const step =
+    first?.step_idx != null
+      ? edges.find((e) => e.step_idx === first.step_idx)
+      : undefined;
+  const time = clockDuration(run.started_at, run.finished_at);
+  const compactSummary=!against&&activeTab==="summary" && mobileReport!==runId && !inspectScreenParam && !!edges.length &&
+    ["completed","cancelled"].includes(run.status);
+  const defectNumber = defectsQuery.data ? defectsCount : "—";
+  const timelineVisible = journeyTimeline === runId;
+  const inlineBug = !compactSummary && first && bugDetails === first.id && activeTab === "summary";
+  const analysisField = (key:string) => {
+    const value = (first?.llm_analysis_json as Record<string,unknown>|null)?.[key];
+    if (Array.isArray(value)) return value.filter(item => typeof item === "string").join("\n");
+    return typeof value === "string" ? value : "";
   };
-
+  const inspectGraph = (hash:string) => {
+    setReportParams(prev => {
+      const params = new URLSearchParams(prev);
+      params.set("tab", "graph");
+      params.set("screen", hash);
+      return params;
+    }, {replace:true});
+  };
+  const downloadSummary = (name: string) => {
+    // Never export raw action details, entered text, file paths or credentials.
+    const summary = {
+      run_id: runId,
+      status: run.status,
+      started_at: run.started_at,
+      finished_at: run.finished_at,
+      screen_count: screens.length,
+      action_count: edges.length,
+      success_count: successfulEdges,
+      defect_count: defectsQuery.data?.length ?? null,
+      transitions: edges.map((e) => ({
+        step: e.step_idx,
+        from: e.source_screen_hash,
+        to: e.target_screen_hash,
+        action: e.action_type,
+        success: e.success,
+      })),
+    };
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(summary, null, 2)], {
+        type: "application/json",
+      }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const summaryTabContent = (
-    <div style={{ paddingTop: 4 }}>
-      {/* Uniform 4-card KPI row — keyboard focusable and consistent border styling */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={12} sm={12} md={6}>
-          <Card
-            hoverable
-            role="button"
-            tabIndex={0}
+    <>
+      <div className="mk-wide">
+        <div className="mk-metrics">
+          <button
+            className="mk-click-metric"
             onClick={() => {
               setTablesView("screens");
               setTabParam("screens");
             }}
-            onKeyDown={makeKpiKeyHandler(() => {
-              setTablesView("screens");
+          >
+            <RunMetric name={tr("Экраны", "Screens")} icon={<MobileOutlined />}>
+              {screens.length}
+            </RunMetric>
+          </button>
+          <button
+            className="mk-click-metric"
+            onClick={() => {
+              setTablesView("edges");
               setTabParam("screens");
-            })}
-            style={{
-              height: "100%",
-              border: `1px solid ${token.colorBorderSecondary}`,
             }}
           >
-            <Statistic
-              title={t("runResults.screensDiscovered")}
-              value={screens.length}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} md={6}>
-          <Card
-            hoverable
-            role="button"
-            tabIndex={0}
-            aria-pressed={edgeFilter === "all"}
-            onClick={() => setEdgeFilter("all")}
-            onKeyDown={makeKpiKeyHandler(() => setEdgeFilter("all"))}
-            style={{
-              height: "100%",
-              border: `1px solid ${token.colorBorderSecondary}`,
-            }}
-          >
-            <Statistic
-              title={t("runResults.totalEdges")}
-              value={edges.length}
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} md={6}>
-          <Card
-            hoverable
-            role="button"
-            tabIndex={0}
+            <RunMetric
+              name={tr("Действия", "Actions")}
+              icon={<NodeIndexOutlined />}
+            >
+              {edges.length}
+            </RunMetric>
+          </button>
+          <button
+            className="mk-click-metric"
             aria-pressed={edgeFilter === "success"}
             onClick={() =>
-              setEdgeFilter((prev) => (prev === "success" ? "all" : "success"))
+              setEdgeFilter(edgeFilter === "success" ? "all" : "success")
             }
-            onKeyDown={makeKpiKeyHandler(() =>
-              setEdgeFilter((prev) => (prev === "success" ? "all" : "success")),
-            )}
-            style={{
-              height: "100%",
-              border: `1px solid ${
-                edgeFilter === "success"
-                  ? token.colorSuccess
-                  : token.colorBorderSecondary
-              }`,
-            }}
           >
-            <Statistic
-              title={t("runResults.successful")}
-              value={successfulEdges}
-              styles={
-                edgeFilter === "success"
-                  ? { content: { color: token.colorSuccess } }
-                  : undefined
-              }
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} md={6}>
-          <Card
-            hoverable
-            role="button"
-            tabIndex={0}
-            aria-pressed={edgeFilter === "failed"}
-            onClick={() =>
-              setEdgeFilter((prev) => (prev === "failed" ? "all" : "failed"))
+            <RunMetric
+              name={tr("С результатом", "Successful")}
+              icon={<CheckCircleOutlined />}
+            >
+              {successfulEdges}
+            </RunMetric>
+          </button>
+          <button
+            className="mk-click-metric"
+            onClick={() => setTabParam("defects")}
+          >
+            <RunMetric
+              name={tr("Дефекты", "Defects")}
+              icon={<WarningOutlined />}
+            >
+              {defectNumber}
+              {first && <span title={first.title}>{first.title} →</span>}
+            </RunMetric>
+          </button>
+        </div>
+      </div>
+      <div className="mk-compact">
+        <div className="mk-mobile-info">
+          <h2>
+            {inlineBug ? first.title : compactSummary ? run.status==="cancelled"?tr("Запуск остановлен","Run stopped"):tr("Исследование завершено","Exploration complete"):run.status === "completed"
+              ? tr("Завершено", "Completed")
+              : statusLabel}
+          </h2>
+          <p>
+            {[tr("Действия","Actions")+" "+edges.length,
+              compactSummary&&run.status==="cancelled"?tr("Лимит ","Limit ")+run.max_steps:tr("Экраны ","Screens ")+screens.length,
+              time].join(" · ")}
+          </p>
+          <Progress
+            className="mk-step-bar"
+            percent={
+              run.status === "completed"
+                ? 100
+                : Math.min(
+                    100,
+                    Math.round(
+                      (edges.length / Math.max(1, run.max_steps)) * 100,
+                    ),
+                  )
             }
-            onKeyDown={makeKpiKeyHandler(() =>
-              setEdgeFilter((prev) => (prev === "failed" ? "all" : "failed")),
-            )}
-            style={{
-              height: "100%",
-              border: `1px solid ${
-                edgeFilter === "failed"
-                  ? token.colorError
-                  : token.colorBorderSecondary
-              }`,
-            }}
-          >
-            <Statistic
-              title={t("runResults.failed")}
-              value={failedEdges}
-              styles={
-                failedEdges > 0 || edgeFilter === "failed"
-                  ? { content: { color: token.colorError } }
-                  : undefined
-              }
-            />
-          </Card>
-        </Col>
-      </Row>
-
-      {edgeFilterBanner}
-
-      {runId && (
-        <Card
-          title={t("runResults.stepTimelineTitle", {
-            count: filteredEdges.length,
-          })}
-          size="small"
-          style={{ marginBottom: 16 }}
-        >
-          <RunTimeline runId={runId} edges={filteredEdges} />
-        </Card>
-      )}
-
-      {runId && (
-        <Card
-          title={t("runResults.diffCardTitle")}
-          size="small"
-          style={{ marginBottom: 16 }}
-        >
-          <RunDiff
-            runId={runId}
-            workspaceId={effectiveWorkspaceId}
-            currentBundleId={run.bundle_id}
-            screenNames={screenNames}
+            showInfo={false}
+            strokeColor={
+              compactSummary&&(first||run.status==="cancelled")?"var(--mk-yellow)":run.status === "completed" ? "var(--mk-green)" : "var(--mk-red)"
+            }
+            railColor="var(--mk-soft)"
           />
-        </Card>
+          <button
+            className={first ? "mk-has-defect" : ""}
+            onClick={() => setTabParam("defects")}
+          >
+            {inlineBug ? tr("Расхождения", "Mismatches") + " · " + defectNumber : compactSummary && defectsQuery.isSuccess && !first ?
+              run.status==="cancelled"?tr("Шаги сохранены","Steps saved"):tr("Расхождений нет","No mismatches"):
+              tr("Дефекты", "Defects")+" · "+defectNumber}
+          </button>
+        </div>
+        {compactSummary && <>
+          <div className="mk-final-steps">
+            {edges.slice(-3).map(edge=>
+              <button key={edge.id} type="button" onClick={()=>setSelectedStep(edge)}>
+                <span>{tr("Шаг","Step")} {edge.step_idx}</span>
+                <strong>{edge.step_idx===first?.step_idx?first.title:formatEdgeAction(edge)}</strong>
+              </button>)}
+          </div>
+          <Button block type="primary" icon={<ArrowRightOutlined/>} onClick={()=>setMobileReport(runId)}>{tr("Открыть отчёт","Open report")}</Button>
+        </>}
+        {inlineBug && <>
+          <dl className="mk-mobile-defect">
+            <dt>{tr("Ожидается","Expected")}</dt><dd>{analysisField("expected") || "—"}</dd>
+            <dt>{tr("Получено","Actual")}</dt><dd>{analysisField("actual") || first.description || "—"}</dd>
+            <dt>{tr("Как повторить","Steps to reproduce")}</dt><dd>{analysisField("steps") || (step ? formatEdgeAction(step) : "—")}</dd>
+          </dl>
+          <Button block type="primary" icon={<ArrowRightOutlined />} onClick={() => setBugDetails(undefined)}>
+            {tr("Назад к отчёту","Back to report")}
+          </Button>
+        </>}
+        {first && !compactSummary && !inlineBug && (
+          <>
+            <dl className="mk-mobile-defect">
+              <dt>{tr("Найдено расхождение", "Mismatch detected")}</dt>
+              <dd>{first.title}</dd>
+              {(first.screen_name || first.screen_id_hash) && (
+                <>
+                  <dt>{tr("Экран", "Screen")}</dt>
+                  <dd>
+                    {first.screen_name ||
+                      screenNames.get(first.screen_id_hash!) ||
+                      first.screen_id_hash?.slice(0, 8)}
+                  </dd>
+                </>
+              )}
+              {step && (
+                <>
+                  <dt>{tr("Действие", "Action")}</dt>
+                  <dd>{formatEdgeAction(step)}</dd>
+                </>
+              )}
+            </dl>
+            <Button
+              block
+              type="primary"
+              icon={<ArrowRightOutlined />}
+              onClick={() => setBugDetails(first.id)}
+            >
+              {tr("Подробнее", "Details")}
+            </Button>
+          </>
+        )}
+      </div>
+      {defectsQuery.isError && (
+        <QueryErrorAlert
+          error={defectsQuery.error}
+          onRetry={() => defectsQuery.refetch()}
+          title={tr("Не удалось загрузить дефекты", "Could not load defects")}
+        />
       )}
-    </div>
+      {edgeFilterBanner}
+      {against?<RunDiff key={against} run={run} against={against}
+        counts={[screens.length,edges.length,defectsQuery.data?.length]}
+        screenNames={screenNames} close={()=>compareWith()}
+        timeline={<Button icon={<ClockCircleOutlined/>} onClick={()=>setPanel("timeline")}>{tr("Хронология","Timeline")}</Button>}
+      />:<div className="mk-journey">
+        <header>
+          <h2>{timelineVisible ? tr("Хронология действий", "Action timeline") : tr("Путь пользователя", "User journey")}</h2>
+          <Button
+            icon={<ClockCircleOutlined />}
+            aria-pressed={timelineVisible}
+            onClick={() => setJourneyTimeline(timelineVisible ? undefined : runId)}
+          >
+            {timelineVisible ? tr("Путь пользователя","User journey") : tr("Хронология", "Timeline")}
+          </Button>
+        </header>
+        {timelineVisible ? <>
+          <Table<RunEdgeSummary>
+            className="mk-action-history"
+            rowKey="id"
+            dataSource={filteredEdges}
+            pagination={{defaultPageSize: 10, hideOnSinglePage:true}}
+            columns={[
+              {title:tr("Время","Time"), width:"20%", render:(_,edge)=>clockDuration(run.started_at,edge.created_at)},
+              {title:tr("Событие","Event"), render:(_,edge)=>formatEdgeAction(edge)},
+              {title:tr("Шаг","Step"), dataIndex:"step_idx",width:"16%"},
+              {title:tr("Действие","Action"), width:"24%", render:(_,edge)=><Button type="link"
+                onClick={()=>inspectGraph(edge.target_screen_hash)}>{tr("Снимок","Screenshot")} →</Button>},
+            ]}
+          />
+          <Button onClick={()=>setPanel("timeline")}>{tr("Фильтры и детали шагов","Filters and step details")}</Button>
+        </> : <RunJourney key={runId}
+          runId={runId}
+          names={screenNames}
+          screens={screens}
+          edges={edges}
+          inspect={inspectGraph}
+        />}
+      </div>}
+    </>
   );
 
-  const graphTabContent = (
+  const unavailable=failedShot?.run===runId?failedShot.hash:undefined;
+  const graphTabContent = unavailable||!screens.length?(
+    <section className={"mk-inline-unavailable "+(unavailable?"mk-shot-missing":"mk-graph-empty")} role="status">
+      <InfoCircleOutlined/>
+      <h2>{unavailable?tr("Снимок недоступен","Screenshot unavailable"):tr("Граф пока пуст","No graph yet")}</h2>
+      <p>{unavailable?tr("Действия доступны в списке переходов. Повторите получение снимка.","Actions are available in the transitions list. Try loading the screenshot again."):tr("Данные можно запросить повторно.","You can request the data again.")}</p>
+      <Button type="primary" onClick={()=>{
+        if(unavailable){setFailedShot(undefined);setInspectScreenParam(unavailable)}
+        else void refetch()
+      }}>{tr("Повторить","Retry")}</Button>
+    </section>
+  ):(
     <div style={{ paddingTop: 4 }}>
       <Card
         title={t("runResults.stateGraph")}
@@ -826,7 +953,7 @@ export function RunResults() {
             <Button
               size="small"
               icon={<DownloadOutlined />}
-              onClick={downloadMermaid}
+              onClick={() => downloadMermaid()}
               disabled={!mermaid}
             >
               {t("runResults.downloadMermaid")}
@@ -883,7 +1010,11 @@ export function RunResults() {
   const screenQuery = screenSearch.trim().toLowerCase();
   const searchedScreens = screenQuery
     ? screens.filter((s) => {
-        const display = (screenNames.get(s.screen_id_hash) ?? s.name ?? "").toLowerCase();
+        const display = (
+          screenNames.get(s.screen_id_hash) ??
+          s.name ??
+          ""
+        ).toLowerCase();
         return (
           display.includes(screenQuery) ||
           s.screen_id_hash.toLowerCase().includes(screenQuery)
@@ -895,8 +1026,12 @@ export function RunResults() {
   const searchedEdges = edgeQuery
     ? filteredEdges.filter((e) => {
         const actionDesc = formatEdgeAction(e).toLowerCase();
-        const srcName = (screenNames.get(e.source_screen_hash) ?? "").toLowerCase();
-        const tgtName = (screenNames.get(e.target_screen_hash) ?? "").toLowerCase();
+        const srcName = (
+          screenNames.get(e.source_screen_hash) ?? ""
+        ).toLowerCase();
+        const tgtName = (
+          screenNames.get(e.target_screen_hash) ?? ""
+        ).toLowerCase();
         return (
           String(e.step_idx).includes(edgeQuery) ||
           actionDesc.includes(edgeQuery) ||
@@ -934,6 +1069,15 @@ export function RunResults() {
         <Typography.Title level={5} style={{ margin: 0 }}>
           {t("runResults.traversalTablesTitle")}
         </Typography.Title>
+        <Segmented
+          value={edgeFilter}
+          onChange={(value) => setEdgeFilter(value as typeof edgeFilter)}
+          options={[
+            { value: "all", label: tr("Все", "All") },
+            { value: "success", label: tr("Успешные", "Successful") },
+            { value: "failed", label: tr("Ошибки", "Failed") },
+          ]}
+        />
         <Segmented
           value={tablesView}
           onChange={(val) => setTablesView(val as TablesViewMode)}
@@ -1025,6 +1169,12 @@ export function RunResults() {
             >
               <Table<RunEdgeSummary>
                 rowKey="id"
+                className="mk-edge-table"
+                onRow={record=>({
+                  tabIndex:0,
+                  onClick:(event)=>{if(!(event.target as HTMLElement).closest("button,a"))setSelectedStep(record)},
+                  onKeyDown:(event)=>{if(event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){event.preventDefault();setSelectedStep(record)}}
+                })}
                 columns={edgeColumns}
                 dataSource={searchedEdges}
                 pagination={{
@@ -1045,39 +1195,49 @@ export function RunResults() {
   );
 
   return (
-    <div style={{ width: "100%" }}>
-      <PageHeader
-        backTo="/runs"
-        title={mainTitle}
-        subtitle={humanHeaderSubtitle}
-        badge={
-          <Space size={6} wrap>
-            <Tag
-              {...tagColorProps(
-                statusRef?.color ??
-                  STATUS_COLOR[run.status as RunStatus] ??
-                  "default",
-                { margin: 0 },
-              )}
-            >
-              {statusLabel}
-            </Tag>
-            {(run.parallel_workers ?? 1) > 1 && (
-              <Tag {...tagColorProps("geekblue", { margin: 0 })}>
-                {t("runResults.parallelBadge", {
-                  count: run.parallel_workers,
-                })}
-              </Tag>
-            )}
-          </Space>
-        }
-        actions={<AppSlots slot="run_actions" contextData={{ run_id: run.id }} />}
-      />
-
+    <div className={"run-page mk-report"+(compactSummary?" mk-summary-preview":"")+(inlineBug?" mk-bug-preview":"")}>
+      <header className="mk-heading">
+        <div>
+          <h1 className="mk-wide">{mainTitle}</h1>
+          <p
+            className="mk-wide"
+            title={[
+              appDisplay.technicalId,
+              runTiming.tooltip,
+              modeTooltip,
+              compactMode,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          >
+            {appDisplay.title}　/　{deviceWithOs}　·　{runTiming.summary}
+            {(run.parallel_workers ?? 1) > 1 &&
+              " · " +
+                t("runResults.parallelBadge", { count: run.parallel_workers })}
+          </p>
+          <h1 className="mk-compact">{inlineBug?tr("Подробности","Details"):compactSummary?tr("Исследование","Exploration"):tr("Результаты", "Results")}</h1>
+          <p className="mk-compact">
+            {mainTitle}{mainTitle!==appDisplay.title&&"　/　"+appDisplay.title}
+          </p>
+        </div>
+        <div className="mk-heading-actions">
+          <AppSlots slot="run_actions" contextData={{ run_id: run.id }} />
+          <Button
+            icon={<NodeIndexOutlined />}
+            onClick={() => setPanel("compare")}
+          >
+            {tr("Сравнить", "Compare")}
+          </Button>
+          <Button icon={<ExportOutlined />} onClick={openExport}>
+            {tr("Экспорт", "Export")}
+          </Button>
+        </div>
+      </header>
       {run.status === "cancelled" ? (
         <Alert
           type="warning"
           showIcon
+          className={cancelledCustomDesc?undefined:"mk-wide"}
           title={t("runResults.cancelledBannerTitle")}
           description={cancelledCustomDesc}
           style={{ marginBottom: 16 }}
@@ -1134,72 +1294,151 @@ export function RunResults() {
         />
       )}
 
-      <Tabs
-        activeKey={activeTab}
-        onChange={(nextKey) => setTabParam(nextKey)}
-        items={[
-          {
-            key: "summary",
-            label: t("runResults.tabs.summary"),
-            children: summaryTabContent,
-          },
-          {
-            key: "graph",
-            label: t("runResults.tabs.graph"),
-            children: graphTabContent,
-          },
-          {
-            key: "defects",
-            label: (
-              <Space size={6}>
-                <span>{t("runResults.tabs.defects")}</span>
-                <Tag
-                  {...tagColorProps(defectsCount > 0 ? "error" : "default", {
-                    margin: 0,
-                    fontSize: 11,
-                    lineHeight: "16px",
-                    paddingInline: 6,
-                    borderRadius: 10,
-                  })}
-                >
-                  {defectsCount}
-                </Tag>
-              </Space>
-            ),
-            children: defectsTabContent,
-          },
-          {
-            key: "screens",
-            label: (
-              <Space size={6}>
-                <span>{t("runResults.tabs.screens")}</span>
-                <Tag
-                  {...tagColorProps("default", {
-                    margin: 0,
-                    fontSize: 11,
-                    lineHeight: "16px",
-                    paddingInline: 6,
-                    borderRadius: 10,
-                  })}
-                >
-                  {screens.length}
-                </Tag>
-              </Space>
-            ),
-            children: screensTabContent,
-          },
-        ]}
-      />
+      <div className="mk-report-tabs">
+        <Segmented
+          block
+          value={activeTab}
+          onChange={(value) => {
+            setFailedShot(undefined);
+            setTabParam(value);
+          }}
+          options={[
+            { label: tr("Обзор", "Overview"), value: "summary" },
+            { label: tr("Граф состояний", "State graph"), value: "graph" },
+            {
+              label: tr("Дефекты", "Defects") + " · " + defectNumber,
+              value: "defects",
+            },
+            {
+              label: tr("Экраны и переходы", "Screens and transitions"),
+              value: "screens",
+            },
+          ]}
+        />
+        <div className="mk-wide">
+          <RunStatusPill status={run.status}>{statusLabel}</RunStatusPill>
+        </div>
+      </div>
 
+      {activeTab === "summary"
+        ? summaryTabContent
+        : activeTab === "graph"
+          ? graphTabContent
+          : activeTab === "defects"
+            ? defectsTabContent
+            : screensTabContent}
+      <Link to="/runs" className="mk-all-runs">
+        <ArrowLeftOutlined />
+        {tr("Все запуски", "All runs")}
+      </Link>
+      <Modal
+        centered
+        destroyOnHidden
+        open={!!panel}
+        footer={panel === "export" ? undefined : null}
+        onCancel={() => setPanel(null)}
+        okText={tr("Скачать", "Download")}
+        cancelText={t("common.cancel")}
+        okButtonProps={{ disabled: !safeFilename(exportName) }}
+        onOk={() => {
+          if (!safeFilename(exportName)) return;
+          const file = safeFilename(exportName) + "." + exportFormat;
+          if (exportFormat === "mmd") downloadMermaid(file);
+          else downloadSummary(file);
+          setPanel(null);
+        }}
+        className="mk-run-modal mk-report-modal"
+        width={panel === "timeline" ? 900 : 612}
+        styles={{ body: { maxHeight: "70dvh", overflow: "auto" } }}
+        title={
+          panel === "compare"
+            ? tr("Сравнение запусков","Compare runs")
+            : panel === "timeline"
+              ? t("runResults.stepTimelineTitle", {
+                  count: filteredEdges.length,
+                })
+              : tr("Экспорт отчёта", "Export report")
+        }
+      >
+        {panel === "compare" && (
+          <RunComparisonPicker run={run} workspaceId={effectiveWorkspaceId} against={against}
+            submit={compareWith} cancel={()=>setPanel(null)} />
+        )}
+        {panel === "timeline" && (
+          <>
+            <Segmented
+              value={edgeFilter}
+              onChange={(value) => setEdgeFilter(value as typeof edgeFilter)}
+              options={[
+                { value: "all", label: tr("Все", "All") },
+                { value: "success", label: tr("Успешные", "Successful") },
+                { value: "failed", label: tr("Ошибки", "Failed") },
+              ]}
+            />
+            <RunTimeline runId={runId} edges={filteredEdges} />
+          </>
+        )}
+        {panel === "export" && (
+          <div className="mk-export">
+            <label htmlFor="mk-export-format">
+              {tr("Граф состояний", "State graph")}
+            </label>
+            <Select
+              id="mk-export-format"
+              autoFocus
+              value={exportFormat}
+              options={[
+                { label: "Mermaid", value: "mmd" },
+                {
+                  label: tr(
+                    "Сводка и переходы · JSON",
+                    "Summary and transitions · JSON",
+                  ),
+                  value: "json",
+                },
+              ]}
+              onChange={(next) => {
+                setExportFormat(next);
+                setExportName(safeFilename(exportName) + "." + next);
+              }}
+            />
+            <label htmlFor="mk-export-name">
+              {tr("Имя файла", "File name")}
+            </label>
+            <Input
+              id="mk-export-name"
+              maxLength={125}
+              value={exportName}
+              onChange={(e) => setExportName(e.target.value)}
+            />
+          </div>
+        )}
+      </Modal>
+
+      <Modal centered destroyOnHidden className="mk-run-modal mk-step-details" title={tr("Подробности шага","Step details")}
+        width={610} open={!!selectedStep} onCancel={()=>setSelectedStep(undefined)} okText={tr("К хронологии","View timeline")}
+        onOk={()=>{setSelectedStep(undefined);setPanel("timeline")}}>
+        {selectedStep&&<dl className="mk-step-details-list">
+          <dt>{tr("Шаг","Step")}</dt><dd>{selectedStep.step_idx}</dd>
+          <dt>{tr("Действие","Action")}</dt><dd>{formatEdgeAction(selectedStep)}</dd>
+          <dt>{tr("Исходный экран","Source screen")}</dt><dd>{screenNames.get(selectedStep.source_screen_hash)||selectedStep.source_screen_hash.slice(0,8)}</dd>
+          <dt>{tr("Конечный экран","Destination screen")}</dt><dd>{screenNames.get(selectedStep.target_screen_hash)||selectedStep.target_screen_hash.slice(0,8)}</dd>
+        </dl>}
+      </Modal>
       <ScreenDetailDrawer
         open={inspectScreenHash !== null}
         runId={runId}
         screenHash={inspectScreenHash}
+        visits={screens.find(s=>s.screen_id_hash === inspectScreenHash)?.visit_count}
         edges={edges}
         screenNames={screenNames}
         onStartFromScreen={
           canCreateRun ? (hash) => setStartFromHash(hash) : undefined
         }
+        onMissing={showMissing}
+        onGraph={()=>setReportParams(prev=>{
+          const params=new URLSearchParams(prev);params.delete("screen");params.set("tab","graph");return params
+        },{replace:true})}
         onClose={() => setInspectScreenParam(null)}
       />
 
@@ -1209,9 +1448,13 @@ export function RunResults() {
           sourceRunId={runId}
           screenHash={startFromHash}
           screenName={
-            startFromHash ? screenNames.get(startFromHash) ?? null : null
+            startFromHash ? (screenNames.get(startFromHash) ?? null) : null
           }
           defaultMode={run.mode}
+          source={run}
+          workspaceId={effectiveWorkspaceId}
+          edges={edges}
+          names={screenNames}
           onClose={() => setStartFromHash(null)}
         />
       )}

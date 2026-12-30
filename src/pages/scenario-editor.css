@@ -1,0 +1,179 @@
+.mk-scenario {
+  --canvas: #f4f5f8;
+
+  min-width: 0;
+}
+body[data-theme="dark"] .mk-scenario {
+  --canvas: #13161d;
+}
+.mk-scenario .mk-graph-canvas .react-flow { background: var(--canvas); }
+.mk-scenario .ant-segmented { max-width: 100%; }
+.mk-scenario .ant-segmented-item-label { padding-inline: clamp(8px, 2vw, 30px); }
+.mk-scenario .react-flow__controls button { background: var(--canvas); color: inherit; min-width: 32px; min-height: 32px; }
+.mk-scenario .react-flow__controls button svg { fill: currentColor; }
+.mk-scenario .react-flow__node:focus-visible { outline: 2px solid var(--ta-primary); outline-offset: 4px; }
+@media (max-width: 760px) {
+  .mk-scenario .react-flow__minimap { display: none; }
+  .mk-scenario .ant-segmented-item-label { padding-inline: 8px; }
+  .mk-scenario .mk-graph-canvas { max-height: 65dvh; }
+}
+
+.mk-scenario .monaco-editor,
+.mk-scenario .monaco-editor .margin,
+.mk-scenario .monaco-editor .monaco-editor-background { background-color: #151826 !important; }
+.mk-scenario .monaco-editor { border-radius:14px; overflow:hidden; color:#f4f6ff; }
+.mk-scenario .monaco-editor .view-lines { color:#f4f6ff; }
+.mk-scenario-modes {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin: 25px 0 25px;
+}
+.mk-scenario .mk-graph-link {
+  position: absolute;
+  inset: auto 5% 8%;
+  z-index: 6;
+  border-radius: 12px;
+}
+.mk-scenario-documents .ant-drawer-body { padding: 26px; }
+@media (max-width: 600px) {
+  .mk-scenario-modes { margin: 14px 0; }
+  .mk-scenario .mk-graph-link { inset: auto 8px 8px; }
+}
+.mk-code-panel {
+  padding: 0 0 1px;
+  background: #151826;
+  border-radius: 13px;
+  overflow: hidden;
+}
+.mk-code-panel .ant-alert {
+  margin: 17px clamp(12px, 3.5vw, 49px) 24px clamp(12px, 2vw, 25px);
+  min-height: 56px;
+  padding: 12px 16px;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  color: #c41d1a;
+  background: #ffeae5;
+  border: 0;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.mk-code-panel .ant-alert :is(.ant-alert-title, .ant-alert-icon) { color: inherit; margin: 0; }
+.mk-code-panel .ant-alert-icon { font-size: 18px; }
+.mk-code-panel .mk-plain-editor { display: flex; }
+.mk-code-panel .mk-json-gutter {
+  flex: 0 0 60px;
+  padding: 26px 0 42px 24px;
+  overflow: hidden;
+  line-height: 35px;
+  font-size: 15px;
+  color: #959db4;
+}
+.mk-code-panel .mk-json-error-line { color: #ff997f; }
+.mk-code-panel .mk-json-source.ant-input {
+  resize: none;
+  border: none;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 26px 18px;
+  background: #151826;
+  color: #c3e3ff;
+  caret-color: white;
+  font: 500 17px/35px ui-monospace, monospace;
+}
+.mk-code-panel .monaco-editor .mk-json-error-text { color: #ff997f !important; }
+.mk-code-panel .monaco-editor .line-numbers { font-size: 15px; }
+.mk-scenario .mk-save-scenario[aria-disabled=true] {
+  background: var(--mk-soft);
+  color: var(--mk-muted);
+  border-color: transparent;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.mk-create-scenario-root .ant-modal-mask { background: rgb(11 16 32 / 42%); }
+.mk-record-modal.mk-create-scenario .ant-modal-title {font-size: 22px; font-weight: 700; letter-spacing: -.017em;}
+.mk-record-modal.mk-create-scenario .ant-modal-close {
+  inset-block-start: 19px;
+  inset-inline-end: 18px;
+  width: 40px;
+  height: 40px;
+  color: var(--mk-muted);
+}
+.mk-record-modal.mk-create-scenario .ant-form .ant-input {
+  padding-inline: 14px;
+  font-size: 15px;
+  line-height: 21px;
+}
+.mk-record-modal.mk-create-scenario .ant-form .ant-input-status-error {
+  border: 2px solid var(--ant-color-error, #c41d1a);
+}
+.mk-record-modal.mk-create-scenario .ant-form-item-explain-error {
+  font-size: 13px;
+  line-height: 18px;
+  padding-block-start: 5px;
+  font-weight: 500;
+}
+.mk-record-modal.mk-create-scenario .ant-form-item-label label { font-weight: 590; line-height: 20px; }
+.mk-record-modal.mk-create-scenario .ant-form textarea.ant-input { padding-top: 12px; height: 96px; }
+.mk-record-modal.mk-create-scenario .ant-modal-footer .ant-btn-primary:disabled {
+  border-color: transparent;
+  background: var(--mk-soft);
+  color: var(--mk-muted);
+}
+@media (min-width: 561px) {
+  .mk-record-modal.mk-create-scenario .ant-modal-header { padding: 25px 56px 31px 27px; }
+  .mk-record-modal.mk-create-scenario .ant-modal-body { padding-inline: 27px; padding-bottom: 20px; }
+  .mk-record-modal.mk-create-scenario .ant-form .ant-form-item:first-child { min-height: 97px; }
+  .mk-record-modal.mk-create-scenario .ant-modal-footer { padding: 16px 27px 30px; }
+  .mk-record-modal.mk-create-scenario .ant-modal-footer .ant-btn + .ant-btn { margin-inline-start: 12px; }
+  .mk-scenario .mk-save-scenario { min-width: 168px; }
+}
+.mk-create-scenario .ant-form textarea.ant-input { min-height: 96px; }
+.mk-create-scenario .ant-input:focus:not(.ant-input-status-error) {
+  border-color: var(--mk-focus);
+  box-shadow: 0 0 0 1px var(--mk-focus);
+}
+
+.mk-scenario-crumb {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  color: var(--mk-muted);
+  font-size: 14px;
+  min-height: 26px;
+  margin-top: 6px;
+}
+.mk-scenario-crumb button {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.mk-scenario-crumb button:hover { text-decoration: underline; }
+@media (min-width: 1024px) {
+  .mk-scenario .ant-segmented { width: min(100%, 476px); }
+  .mk-scenario .ant-segmented-item { flex: 1; }
+  .mk-scenario .ant-segmented-item-label { line-height: 34px; }
+  .mk-scenario .mk-open-docs { min-width: 164px; }
+}
+
+@media (min-width: 1024px) {
+  .mk-scenario .mk-json-add-step { min-width: 172px; }
+}
+@media (hover: hover) {
+  .mk-scenario-title:not(:hover):not(:focus-within) .ant-typography-edit { opacity: 0; }
+}
+.mk-record-modal.mk-create-scenario .ant-form .ant-input::placeholder {
+  color: var(--mk-muted);
+  opacity: 1;
+}
+@media (max-width: 560px) {
+  .mk-record-modal.mk-create-scenario .ant-form .ant-form-item-has-error { padding-bottom: 16px; }
+}

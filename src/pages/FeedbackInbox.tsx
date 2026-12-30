@@ -19,13 +19,11 @@ import { listFeedbackInbox, updateFeedbackTicket } from "@/api/help";
 import { DataTable, type DataTableColumn } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
+import "./admin-design.css";
+import { AdminRecord } from "./AdminRecord";
 import { PromoRequests } from "./PromoRequests";
 import { useUrlParam } from "@/hooks/useUrlState";
-import type {
-  FeedbackKind,
-  FeedbackStatus,
-  FeedbackTicketRead,
-} from "@/types";
+import type { FeedbackKind, FeedbackStatus, FeedbackTicketRead } from "@/types";
 import { notify } from "@/utils/notify";
 import { useTagColorProps } from "@/utils/tagColor";
 
@@ -53,6 +51,8 @@ export function FeedbackInbox() {
   const qc = useQueryClient();
   const tagProps = useTagColorProps();
 
+  const [section, setSection] = useUrlParam("tab", "inbox");
+  const promo = section === "requests";
   const [rawFilter, setRawFilter] = useUrlParam("status", "new");
   const filter: FeedbackStatus | "all" = VALID_FILTERS.has(rawFilter)
     ? (rawFilter as FeedbackStatus | "all")
@@ -65,6 +65,7 @@ export function FeedbackInbox() {
   );
 
   const q = useQuery({
+    enabled: !promo,
     queryKey: ["feedback-inbox", filter],
     queryFn: () => listFeedbackInbox(filter === "all" ? undefined : filter),
   });
@@ -74,6 +75,7 @@ export function FeedbackInbox() {
     queryKey: ["feedback-inbox", "all"],
     queryFn: () => listFeedbackInbox(undefined),
     enabled:
+      !promo &&
       Boolean(ticketParam) &&
       filter !== "all" &&
       !q.isLoading &&
@@ -131,16 +133,17 @@ export function FeedbackInbox() {
       dataIndex: "subject",
       render: (_, r) => (
         <div style={{ minWidth: 0 }}>
-          <Typography.Text
-            strong
-            style={{
-              display: "block",
-              whiteSpace: "normal",
-              lineHeight: 1.3,
-            }}
-          >
-            {r.subject}
-          </Typography.Text>
+          <span onClick={(event) => event.stopPropagation()}>
+            <AdminRecord
+              section={t("feedbackInbox.title")}
+              title={r.subject}
+              fields={[
+                [isEn ? "Sender" : "Отправитель", r.user_email],
+                [isEn ? "Message" : "Сообщение", r.body],
+                [t("feedbackInbox.columns.status"), t(`feedbackInbox.statuses.${r.status}`)],
+              ]}
+            />
+          </span>
           <Typography.Paragraph
             type="secondary"
             style={{ fontSize: 12, margin: 0 }}
@@ -242,17 +245,47 @@ export function FeedbackInbox() {
     );
   }, [q.data, search]);
 
+  const switcher = (
+    <Segmented
+      className="mk-feedback-tabs"
+      block
+      value={promo ? "requests" : "inbox"}
+      onChange={(value) => setSection(value === "requests" ? value : null)}
+      options={[
+        { value: "inbox", label: isEn ? "Inbox" : "Обращения" },
+        {
+          value: "requests",
+          label: isEn ? "Access requests" : "Заявки на доступ",
+        },
+      ]}
+    />
+  );
+  if (promo)
+    return (
+      <>
+        <PageHeader
+          title={isEn ? "Access requests" : "Заявки на доступ"}
+          subtitle={
+            isEn
+              ? "Only requests with source tags are counted."
+              : "Учитываются только заявки с метками источников."
+          }
+        />
+        {switcher}
+        <PromoRequests en={isEn} />
+      </>
+    );
+
   return (
     <>
       <PageHeader
         title={t("feedbackInbox.title")}
         subtitle={t("feedbackInbox.subtitle")}
-        onRefresh={() =>
-          qc.invalidateQueries({ queryKey: ["feedback-inbox"] })
-        }
+        onRefresh={() => qc.invalidateQueries({ queryKey: ["feedback-inbox"] })}
         refreshLoading={q.isFetching && !q.isLoading}
       />
 
+      {switcher}
       <DataTable<FeedbackTicketRead>
         tableKey="admin-feedback"
         rowKey="id"
@@ -265,7 +298,6 @@ export function FeedbackInbox() {
         onRetry={() => q.refetch()}
         leftToolbar={
           <Space wrap size={8}>
-            <PromoRequests en={isEn} />
             <Input.Search
               allowClear
               value={search}
@@ -298,10 +330,12 @@ export function FeedbackInbox() {
           emptyText: (
             <EmptyState
               icon={<InboxOutlined />}
-              title={t("feedbackInbox.emptyTitle")}
+              title={search.trim() ? (isEn ? "No matches" : "Нет совпадений") : t("feedbackInbox.emptyTitle")}
               description={t("feedbackInbox.emptyFilteredDesc")}
               primaryAction={
-                filter !== "all" ? (
+                search.trim() ? (
+                  <Button onClick={() => setSearch("")}>{isEn ? "Clear search" : "Сбросить поиск"}</Button>
+                ) : filter !== "all" ? (
                   <Button onClick={() => setRawFilter("all")}>
                     {t("feedbackInbox.showAllBtn")}
                   </Button>
@@ -339,16 +373,20 @@ function FeedbackDetails({
   onClose: () => void;
   onUpdated: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const en = i18n.language.startsWith("en");
+  const [processing, setProcessing] = useState(false);
   const [form] = Form.useForm<{
     status: FeedbackStatus;
     external_id: string;
     admin_notes: string;
   }>();
+  const status = Form.useWatch("status", form);
   const { token } = theme.useToken();
   const tagProps = useTagColorProps();
 
   useEffect(() => {
+    setProcessing(false);
     if (ticket) {
       form.setFieldsValue({
         status: ticket.status,
@@ -382,19 +420,23 @@ function FeedbackDetails({
 
   return (
     <Drawer
-      title={
-        ticket
-          ? t("feedbackInbox.drawerTitle", { subject: ticket.subject })
-          : ""
-      }
+      rootClassName="mk-editor admin-editor"
+      title={processing ? (en ? "Handle request" : "Обработка обращения") :
+        status && status !== ticket?.status ? (en ? "Change status" : "Изменение статуса") :
+          (en ? "Support request" : "Обращение пользователя")}
+
       open={Boolean(ticket)}
       onClose={() => {
         if (!m.isPending) onClose();
       }}
-      size="min(640px, 100vw)"
+      size="min(530px, 100vw)"
       styles={{
         wrapper: { maxWidth: "100vw" },
-        body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
+        body: {
+          overflowX: "hidden",
+          maxWidth: "100%",
+          boxSizing: "border-box",
+        },
       }}
       destroyOnHidden
       footer={
@@ -407,15 +449,18 @@ function FeedbackDetails({
               gap: 8,
             }}
           >
-            <Button onClick={onClose} disabled={m.isPending}>
-              {t("common.cancel")}
+            <Button onClick={() => processing ? setProcessing(false) : onClose()} disabled={m.isPending}>
+              {processing ? (en ? "Back" : "Назад") : t("common.cancel")}
             </Button>
             <Button
               type="primary"
               loading={m.isPending}
-              onClick={() => form.submit()}
+              onClick={() => {
+                if (!processing && status === ticket.status) setProcessing(true);
+                else form.submit();
+              }}
             >
-              {t("common.save")}
+              {!processing && status === ticket.status ? (en ? "Handle" : "Обработать") : t("common.save")}
             </Button>
           </div>
         ) : null
@@ -423,6 +468,8 @@ function FeedbackDetails({
     >
       {ticket && (
         <>
+          <div hidden={processing}>
+          <Typography.Title level={5} style={{ marginTop: 0 }}>{ticket.subject}</Typography.Title>
           <Space style={{ marginBottom: 12 }} wrap>
             <Tag {...tagProps(KIND_COLOR[ticket.kind])}>
               {t(`feedbackInbox.kinds.${ticket.kind}`)}
@@ -479,6 +526,7 @@ function FeedbackDetails({
             </details>
           )}
 
+          </div>
           <Form
             form={form}
             layout="vertical"
@@ -487,7 +535,9 @@ function FeedbackDetails({
               external_id: ticket.external_id ?? "",
               admin_notes: ticket.admin_notes ?? "",
             }}
-            onFinish={(v) => m.mutate(v)}
+            onFinish={(v) => {
+              if (!m.isPending) m.mutate(processing ? v : { status: v.status });
+            }}
           >
             <Form.Item name="status" label={t("feedbackInbox.statusLabel")}>
               <Segmented
@@ -505,6 +555,7 @@ function FeedbackDetails({
               />
             </Form.Item>
             <Form.Item
+              hidden={!processing}
               name="external_id"
               label={t("feedbackInbox.externalIdLabel")}
               extra={t("feedbackInbox.externalIdExtra")}
@@ -512,6 +563,8 @@ function FeedbackDetails({
               <Input placeholder={t("feedbackInbox.externalIdPlaceholder")} />
             </Form.Item>
             <Form.Item
+              hidden={!processing}
+              extra={en ? "Only administrators see this note. It will not be sent to the user." : "Заметка видна только администраторам. Пользователь её не получит."}
               name="admin_notes"
               label={t("feedbackInbox.adminNotesLabel")}
             >

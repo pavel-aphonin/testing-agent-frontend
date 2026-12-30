@@ -3,19 +3,28 @@ import type { AppUploadResponse } from "@/types";
 // Never use the authenticated API client for the loopback channel.
 const bridge = "http://127.0.0.1:48937";
 const prefix = "markov-local-view:";
-export type LocalSelection = AppUploadResponse & { key: string; workspace: string; byok?: boolean };
+export type LocalSelection = AppUploadResponse & { key: string; workspace: string; byok?: boolean; selection?: {connection:string;generation:string;service:string;model:string} | null };
 
 async function request(path: string, key: string, signal: AbortSignal, method = "POST") {
   const response = await fetch(bridge + path, {
     method, signal, credentials: "omit", redirect: "error", cache: "no-store",
-    referrerPolicy: "no-referrer", headers: { "X-Markov-Local": key },
+    referrerPolicy: "no-referrer",
+    headers: {
+      "X-Markov-Local": key,
+      ...(path === "/choose" ? {
+        "Accept-Language": document.documentElement.lang.startsWith("en") ? "en" : "ru",
+      } : {}),
+    },
   });
   if (!response.ok) throw new Error("Local agent unavailable");
   return response;
 }
 
 export async function chooseLocalBuild(): Promise<LocalSelection | null> {
-  const response = await request("/choose", "choose", AbortSignal.timeout(110_000));
+  // The Mac runs these steps sequentially: file picker (90 s), APK
+  // identification (15 s), optional consent (60 s), then Keychain (30 s).
+  // Allow time for the bridge's heartbeat and policy lookup as well.
+  const response = await request("/choose", "choose", AbortSignal.timeout(210_000));
   if (response.status === 204) return null;
   const data = await response.json();
   if (!data.upload_id?.startsWith("local:") || !data.key) throw new Error("Invalid selection");

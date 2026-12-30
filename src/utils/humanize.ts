@@ -76,7 +76,6 @@ const KNOWN_APPS: Record<string, { ru: string; en: string }> = {
   "com.google.android.gm": { ru: "Gmail", en: "Gmail" },
   "com.kotlinconf.iosapp": { ru: "KotlinConf", en: "KotlinConf" },
   "org.jetbrains.kotlinconf": { ru: "KotlinConf", en: "KotlinConf" },
-  "com.aweassist.app": { ru: "AWeassist", en: "AWeassist" },
 };
 
 const PACKAGE_NOISE_SEGMENTS = new Set([
@@ -287,7 +286,7 @@ export function humanizeAppDisplayName(opts: {
     };
   }
 
-  // Extract clean app stem from uploaded file path (e.g. `aweassist-17-0-latest/AWeassist.app` -> `AWeassist`)
+  // Extract clean app stem from uploaded file path (e.g. `shop-demo-1-0/ShopDemo.app` -> `ShopDemo`)
   if (opts.appFilePath) {
     const fileName = opts.appFilePath.split("/").filter(Boolean).pop() ?? "";
     const stem = fileName.replace(/\.(?:app\.zip|app|ipa|apk|zip)$/i, "").trim();

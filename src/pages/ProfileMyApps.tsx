@@ -7,6 +7,7 @@ import {
   ClockCircleOutlined,
   CloseCircleOutlined,
   CloudUploadOutlined,
+  PaperClipOutlined,
   DeleteOutlined,
   EditOutlined,
   RobotOutlined,
@@ -21,6 +22,9 @@ import {
   Avatar,
   Button,
   Popconfirm,
+  Modal,
+  Form,
+  Input,
   Space,
   Tag,
   Tooltip,
@@ -29,7 +33,9 @@ import {
   theme,
 } from "antd";
 import type React from "react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { packagePreview } from "./packagePreview";
+import "./package-preview.css";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
@@ -156,9 +162,21 @@ export function ProfileMyApps() {
     queryFn: myPackages,
   });
 
+  const [bundle, setBundle] = useState<File | null>(null);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof packagePreview>> | "invalid" | null>(null);
+  useEffect(() => {
+    if (!bundle) return;
+    let live = true;
+    packagePreview(bundle).then(
+      result => { if (live) setPreview(result); },
+      () => { if (live) setPreview("invalid"); },
+    );
+    return () => { live = false; };
+  }, [bundle]);
   const uploadM = useMutation({
     mutationFn: (file: File) => uploadBundle(file, { submit_for_review: true }),
     onSuccess: (pkg) => {
+      setBundle(null);
       notify.success(t("profileMyApps.uploadedToast", { name: pkg.name }));
       invalidateAppCaches();
     },
@@ -376,7 +394,8 @@ export function ProfileMyApps() {
       accept=".zip"
       showUploadList={false}
       beforeUpload={(file) => {
-        uploadM.mutate(file);
+        setPreview(null);
+        setBundle(file);
         return false;
       }}
     >
@@ -413,6 +432,42 @@ export function ProfileMyApps() {
         title={t("profileMyApps.zipHint")}
       />
 
+      <Modal
+        centered
+        open={!!bundle}
+        width="min(612px, calc(100vw - 32px))"
+        className="mk-package-preview"
+        styles={{ mask: { background: "rgb(11 16 32 / 42%)" } }}
+        afterOpenChange={(opened) => { if (opened) document.getElementById("extension-archive")?.focus(); }}
+        okButtonProps={{ disabled: !preview || preview === "invalid" }}
+        title={isEn ? "Upload package" : "Загрузка пакета"}
+        confirmLoading={uploadM.isPending}
+        okText={isEn ? "Submit for review" : "Отправить на проверку"}
+        cancelText={t("common.cancel")}
+        onCancel={() => !uploadM.isPending && setBundle(null)}
+        onOk={() => bundle && preview && preview !== "invalid" && !uploadM.isPending && uploadM.mutate(bundle)}
+      >
+        <Form layout="vertical" component={false}>
+          <Form.Item label={isEn ? "Extension archive" : "Архив расширения"} htmlFor="extension-archive">
+            <Input id="extension-archive" prefix={<PaperClipOutlined />} value={bundle?.name} readOnly />
+          </Form.Item>
+          {preview === "invalid" ? (
+            <Alert type="error" showIcon title={isEn ? "Choose a ZIP file up to 20 MB with a valid manifest.json." :
+              "Выберите ZIP до 20 МБ с корректным manifest.json."} />
+          ) : (
+            <>
+              <Form.Item label={isEn ? "Version" : "Версия"} htmlFor="extension-version">
+                <Input id="extension-version" readOnly value={preview?.version ?? "…"} />
+              </Form.Item>
+              <Form.Item label={isEn ? "Category" : "Категория"} htmlFor="extension-category">
+                <Input id="extension-category" readOnly value={preview
+                  ? resolveCategoryLabel(preview.category, categoriesDict.byCode.get(preview.category)?.name)
+                  : "…"} />
+              </Form.Item>
+            </>
+          )}
+        </Form>
+      </Modal>
       <DataTable<AppPackageRead>
         tableKey="apps.mine"
         rowKey="id"
@@ -435,6 +490,20 @@ export function ProfileMyApps() {
           ),
         }}
       />
+      {mineQ.data
+        ?.filter(
+          (pkg) => pkg.approval_status === "rejected" && pkg.rejection_reason,
+        )
+        .map((pkg) => (
+          <Alert
+            key={pkg.id}
+            type="error"
+            showIcon
+            style={{ marginTop: 12, overflowWrap: "anywhere" }}
+            title={pkg.name + " · " + t("profileMyApps.statuses.rejected")}
+            description={pkg.rejection_reason}
+          />
+        ))}
     </>
   );
 }

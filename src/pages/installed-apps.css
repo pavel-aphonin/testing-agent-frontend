@@ -1,0 +1,33 @@
+.mk-app-info .mk-app-section.mk-installed-runner {
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.mk-app-info .mk-app-controls .ant-btn {
+  min-width: 96px;
+}
+@media (min-width: 1100px) {
+  .mk-installed.has-columns > .ant-tabs-nav {
+    padding-inline-end: 148px;
+  }
+  .mk-installed.has-columns > .ant-tabs-nav .ant-tabs-extra-content {
+    width: min(28%, 300px);
+  }
+  .mk-installed.has-columns .mk-data-table[data-table="installed"] {
+    position: relative;
+  }
+  .mk-installed.has-columns .mk-data-table[data-table="installed"] .mk-table-tools {
+    position: absolute;
+    inset-inline-end: 0;
+    bottom: calc(100% + 16px);
+    margin: 0 !important;
+    width: max-content;
+    min-height: 44px;
+    z-index: 2;
+  }
+  .mk-installed.has-columns > .ant-tabs-content-holder,
+  .mk-installed.has-columns > .ant-tabs-content-holder > .ant-tabs-content,
+  .mk-installed.has-columns .ant-tabs-tabpane-active {
+    overflow: visible;
+  }
+}

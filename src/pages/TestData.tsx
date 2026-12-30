@@ -1,3 +1,5 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import { CompactCollection } from "@/components/CompactCollection";
 import {
   DatabaseOutlined,
   DeleteOutlined,
@@ -12,7 +14,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Tag,
@@ -85,6 +86,8 @@ export function TestData() {
   const isEn = lang.toLowerCase().startsWith("en");
   const queryClient = useQueryClient();
   const [form] = Form.useForm<TestDataCreate>();
+  const keyValue=Form.useWatch("key",form);
+  const recordValue=Form.useWatch("value",form);
   const tagColorProps = useTagColorProps();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -445,12 +448,12 @@ export function TestData() {
                   </Tooltip>
                 )}
                 {canDelete && (
-                  <Popconfirm
+                  <ConfirmRemoval
                     title={t("testData.deleteConfirm")}
                     onConfirm={() => deleteMutation.mutateAsync(record.id)}
                     okText={t("common.delete")}
                     cancelText={t("common.cancel")}
-                    okButtonProps={{ danger: true }}
+                    name={record.key}
                   >
                     <Tooltip title={t("common.delete")}>
                       <Button
@@ -462,7 +465,7 @@ export function TestData() {
                         style={{ minWidth: 28, minHeight: 28 }}
                       />
                     </Tooltip>
-                  </Popconfirm>
+                  </ConfirmRemoval>
                 )}
               </Space>
             ),
@@ -476,6 +479,7 @@ export function TestData() {
 
   return (
     <>
+      <CompactCollection title={t("testData.title")} subtitle={isEn?"Use variables in scenarios instead of real data.":"Используйте переменные в сценариях вместо реальных данных."} target="/dashboard" action={isEn?"Dashboard":"На дашборд"} filtered={hasFilters}>
       <PageHeader
         title={t("testData.title")}
         subtitle={t("testData.subtitle")}
@@ -572,12 +576,21 @@ export function TestData() {
         }}
       />
 
+      </CompactCollection>
+
       <Modal
         title={
           editingRecord ? t("testData.editTitle") : t("testData.addTitle")
         }
         open={modalOpen}
-        width="min(520px, calc(100vw - 24px))"
+        className="mk-record-modal"
+        centered
+        width="min(612px, calc(100vw - 32px))"
+        okButtonProps={{disabled:!keyValue?.trim() || !recordValue?.trim()}}
+        cancelButtonProps={{disabled:createMutation.isPending||updateMutation.isPending}}
+        closable={!createMutation.isPending&&!updateMutation.isPending}
+        keyboard={!createMutation.isPending&&!updateMutation.isPending}
+        mask={{closable:!createMutation.isPending&&!updateMutation.isPending}}
         onCancel={closeModal}
         onOk={() => form.submit()}
         confirmLoading={createMutation.isPending || updateMutation.isPending}
@@ -590,7 +603,7 @@ export function TestData() {
           layout="vertical"
           onFinish={handleFinish}
           initialValues={{ category: "general" }}
-          style={{ marginTop: 16 }}
+          style={{ marginTop: 0 }}
         >
           <button
             type="submit"
@@ -607,7 +620,7 @@ export function TestData() {
                 hint={t("testData.keyHint")}
               />
             }
-            rules={[{ required: true, message: t("testData.keyRequired") }]}
+            rules={[{ required: true, whitespace:true, message: t("testData.keyRequired") }]}
           >
             <Input autoFocus placeholder={t("testData.keyPlaceholder")} />
           </Form.Item>
@@ -620,7 +633,7 @@ export function TestData() {
                 hint={t("testData.valueHint")}
               />
             }
-            rules={[{ required: true, message: t("testData.valueRequired") }]}
+            rules={[{ required: true, whitespace:true, message: t("testData.valueRequired") }]}
           >
             <Input placeholder={t("testData.valuePlaceholder")} />
           </Form.Item>

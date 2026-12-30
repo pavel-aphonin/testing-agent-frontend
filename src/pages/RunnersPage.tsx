@@ -6,7 +6,6 @@ import {
   DownloadOutlined,
   EditOutlined,
   InfoCircleOutlined,
-  KeyOutlined,
   LaptopOutlined,
   LinkOutlined,
   MobileOutlined,
@@ -26,7 +25,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Row,
   Space,
   Switch,
@@ -51,6 +49,9 @@ import {
   type RunnerNodeCreated,
   type RunnerProfileMode,
 } from "@/api/runners";
+import "./runners.css";
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import { useAuthStore } from "@/store/auth";
 import { DataTable, type DataTableColumn } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
@@ -240,6 +241,7 @@ export function RunnersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchQ, setSearchQ] = useUrlParam("q", "");
   const [connectOpen, setConnectOpen] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [createdNode, setCreatedNode] = useState<RunnerNodeCreated | null>(null);
   const [copiedField, setCopiedField] = useState<"server" | "token" | "uri" | null>(null);
   const [renamingNode, setRenamingNode] = useState<RunnerNode | null>(null);
@@ -247,11 +249,14 @@ export function RunnersPage() {
 
   const [connectForm] = Form.useForm<ConnectMacForm>();
   const [renameForm] = Form.useForm<RenameMacForm>();
+  const pendingName = Form.useWatch("name", connectForm);
+  const editedName = Form.useWatch("name", renameForm);
 
   const runnersQuery = useQuery({
     queryKey: ["runners", workspace?.id ?? "all"],
     queryFn: () => listRunners(workspace?.id),
-    refetchInterval: 10_000,
+    refetchInterval: waiting ? 2500 : 10_000,
+    retry: 1,
   });
 
   const runners = runnersQuery.data ?? [];
@@ -276,7 +281,7 @@ export function RunnersPage() {
       setCreatedNode(null);
       setCopiedField(null);
       connectForm.setFieldsValue({
-        name: t("runners.connectModal.defaultNodeName"),
+        name: "",
       });
       setConnectOpen(true);
       const next = new URLSearchParams(searchParams);
@@ -331,11 +336,12 @@ export function RunnersPage() {
     },
   });
 
-  const [deleteConfirmOpenId, setDeleteConfirmOpenId] = useState<string | null>(null);
+  const user = useAuthStore((s) => s.user);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteRunner(id),
     onSuccess: () => {
+      setRenamingNode(null);
       notify.success(t("runners.deletedToast"));
       invalidateAllRunners();
     },
@@ -351,16 +357,25 @@ export function RunnersPage() {
     setCreatedNode(null);
     setCopiedField(null);
     connectForm.setFieldsValue({
-      name: t("runners.connectModal.defaultNodeName"),
+      name: "",
     });
     setConnectOpen(true);
   };
 
   const closeConnectModal = () => {
+    setWaiting(false);
     setConnectOpen(false);
     setCreatedNode(null);
     setCopiedField(null);
   };
+
+  useEffect(() => {
+    if (!waiting || !createdNode) return;
+    const node = runners.find((node) => node.id === createdNode.id);
+    if (!node || !isRunnerOnline(node)) return;
+    closeConnectModal();
+    notify.success(node.name + (isEn ? " connected" : " подключён"));
+  }, [waiting, createdNode, runners, isEn]);
 
   const copyToClipboard = async (
     value: string,
@@ -480,11 +495,10 @@ export function RunnersPage() {
             <Typography.Text strong style={{ fontSize: 13.5 }}>
               {record.name}
             </Typography.Text>
-            {renderStatusBadge(record)}
           </Space>
           <Space size={8} wrap style={{ fontSize: 12 }}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }} code>
-              {record.token_prefix}…
+              {record.token_prefix ? record.token_prefix + "…" : (isEn ? "Shared" : "Общий")}
             </Typography.Text>
             {record.hostname && (
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -496,7 +510,14 @@ export function RunnersPage() {
       ),
     },
     {
+      key: "memory",
+      title: isEn ? "Memory" : "Память",
+      minWidth: 120,
+      render: (_,record)=>memory(record),
+    },
+    {
       key: "specs",
+      defaultVisible: false,
       title: t("runners.columns.specs"),
       minWidth: 220,
       render: (_, record) => {
@@ -518,6 +539,7 @@ export function RunnersPage() {
     },
     {
       key: "tier",
+      defaultVisible: false,
       title: t("runners.columns.tier"),
       dataIndex: "profile_mode",
       minWidth: 190,
@@ -548,7 +570,14 @@ export function RunnersPage() {
       },
     },
     {
+      key: "status",
+      title: isEn ? "Status" : "Состояние",
+      minWidth: 160,
+      render: (_,record)=>renderStatusBadge(record),
+    },
+    {
       key: "heartbeat",
+      defaultVisible: false,
       title: t("runners.columns.lastHeartbeat"),
       dataIndex: "last_heartbeat_at",
       minWidth: 150,
@@ -585,6 +614,13 @@ export function RunnersPage() {
       align: "right",
       toggleable: false,
       render: (_, record) => {
+        const canManage = record.created_by_id != null
+          ? record.created_by_id === user?.id
+          : Boolean(user?.is_superuser);
+        if (!canManage) {
+          return <Typography.Text type="secondary">{t("runners.actions.ownerOnly")}</Typography.Text>;
+        }
+        const busy = Boolean(record.current_run_id);
         const enabled = record.is_active && record.status !== "disabled";
         const isToggling =
           updateMutation.isPending && updateMutation.variables?.id === record.id;
@@ -626,35 +662,26 @@ export function RunnersPage() {
                 onClick={() => setRenamingNode(record)}
               />
             </Tooltip>
-            <Popconfirm
-              open={deleteConfirmOpenId === record.id}
-              onOpenChange={(open) =>
-                setDeleteConfirmOpenId(open ? record.id : null)
-              }
-              title={t("runners.actions.deleteConfirmTitle", { name: record.name })}
-              description={t("runners.actions.deleteConfirmDesc")}
+            <ConfirmRemoval
+              title={t("runners.actions.deleteConfirmTitle")}
+              description={t("runners.actions.deleteConfirmDesc", { name: record.name })}
               okText={t("runners.actions.revokeBtn")}
               cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
+              disabled={busy || deleteMutation.isPending}
               onConfirm={() => deleteMutation.mutateAsync(record.id)}
             >
-              <Tooltip
-                title={t("runners.actions.revoke")}
-                open={deleteConfirmOpenId === record.id ? false : undefined}
-              >
+              <Tooltip title={t(busy ? "runners.actions.waitForRun" : "runners.actions.revoke")}>
                 <Button
                   type="text"
                   danger
                   size="small"
+                  disabled={busy || deleteMutation.isPending}
                   icon={<DeleteOutlined />}
-                  aria-label={t("runners.actions.revokeAria", { name: record.name })}
-                  loading={
-                    deleteMutation.isPending &&
-                    deleteMutation.variables === record.id
-                  }
+                  aria-label={t(busy ? "runners.actions.waitForRun" : "runners.actions.revokeAria", { name: record.name })}
+                  loading={deleteMutation.isPending && deleteMutation.variables === record.id}
                 />
               </Tooltip>
-            </Popconfirm>
+            </ConfirmRemoval>
           </Space>
         );
       },
@@ -664,8 +691,36 @@ export function RunnersPage() {
   const serverUrl = extractServerUrlFromPairingUri(createdNode?.pairing_uri);
   const macDownloadUrl = "/downloads/MarkovAgent-macos-arm64.zip";
 
+  const details = runners.find(n=>n.id === renamingNode?.id) ?? renamingNode;
+  const memory = (node:RunnerNode) => node.ram_gb ? node.ram_gb + (isEn ? " GB" : " ГБ") : "—";
+  const deviceTotal = (node:RunnerNode) => {
+    const counts = extractDiscoveredDeviceCounts(node.capabilities_json);
+    if (!counts) return "—";
+    const count = counts.ios + counts.android;
+    const plural = new Intl.PluralRules(isEn ? "en" : "ru").select(count);
+    const unit = isEn ? (plural==="one"?"device":"devices") : (plural==="one"?"устройство":plural==="few"?"устройства":"устройств");
+    return count + " " + unit;
+  };
+
   return (
-    <div>
+    <div className="mk-runners">
+      <section className="mk-mac-summary">
+        <h1>{t("runners.title")}</h1>
+        <p>{t("runners.subtitle")}</p>
+        <h2>{workspace?.name}</h2>
+        {runnersQuery.isLoading ? <p role="status">{isEn?"Loading computers…":"Загрузка компьютеров…"}</p>
+          : runnersQuery.isError ? <Alert type="error" showIcon title={isEn?"Could not load computers":"Не удалось загрузить компьютеры"}
+            action={<Button onClick={()=>void runnersQuery.refetch()}>{isEn?"Retry":"Повторить"}</Button>}/>
+          : !runners.length ? <p>{t("runners.empty.title")}</p> :
+          runners.map(node=><div className="mk-mac-line" key={node.id}><strong>{node.name}</strong>
+            <span>{[memory(node),deviceTotal(node),t("runners.status."+resolveEffectiveStatus(node))].filter(x=>x!=="—").join("　·　")}</span>
+          </div>)}
+        <div className="mk-mac-links">
+          <Link to="/runs?new=1">{t("runs.newRun")}</Link>
+          <Link to="/profile/computers">{isEn?"Manage computers":"Управление компьютерами"}</Link>
+        </div>
+      </section>
+      <div className="mk-mac-desktop">
       <PageHeader
         title={t("runners.title")}
         subtitle={t("runners.subtitle")}
@@ -820,7 +875,7 @@ export function RunnersPage() {
       <Card
         styles={{ body: { padding: runners.length === 0 && !runnersQuery.isLoading ? 12 : 16 } }}
       >
-        {!runnersQuery.isLoading && runners.length === 0 ? (
+        {!runnersQuery.isLoading && !runnersQuery.error && runners.length === 0 ? (
           <EmptyState
             icon={<LaptopOutlined />}
             title={t("runners.empty.title")}
@@ -838,6 +893,7 @@ export function RunnersPage() {
         ) : (
           <DataTable<RunnerNode>
             tableKey="runners"
+            fitContainer
             rowKey="id"
             columns={columns}
             dataSource={filteredRunners}
@@ -859,28 +915,34 @@ export function RunnersPage() {
         )}
       </Card>
 
+      </div>
       {/* «Подключить Mac» 2-Step Pairing Modal */}
       <Modal
         title={
-          createdNode
+          waiting ? (isEn ? "Waiting for the agent" : "Ожидание агента") : createdNode
             ? t("runners.connectModal.step2Title")
             : t("runners.connectModal.step1Title")
         }
         open={connectOpen}
-        onCancel={closeConnectModal}
+        className={createdNode && !waiting ? "mk-mac-token" : "mk-record-modal mk-mac-create"}
+        centered
+        onCancel={() => { if (!createMutation.isPending) closeConnectModal(); }}
         destroyOnHidden
-        width="min(560px, calc(100vw - 24px))"
+        width="min(612px, calc(100vw - 32px))"
         footer={
-          createdNode ? (
+          waiting ? <Button onClick={() => setWaiting(false)}>{isEn ? "Back to key" : "Вернуться к ключу"}</Button> : createdNode ? (
+            <Space wrap>
+            <Button onClick={() => setWaiting(true)}>{isEn ? "Check connection" : "Проверить подключение"}</Button>
             <Button type="primary" onClick={closeConnectModal}>
               {t("runners.connectModal.doneBtn")}
             </Button>
+            </Space>
           ) : (
             <Space>
-              <Button onClick={closeConnectModal}>{t("common.cancel")}</Button>
+              <Button disabled={createMutation.isPending} onClick={closeConnectModal}>{t("common.cancel")}</Button>
               <Button
                 type="primary"
-                icon={<KeyOutlined />}
+                disabled={!pendingName?.trim()}
                 loading={createMutation.isPending}
                 onClick={() => connectForm.submit()}
               >
@@ -890,22 +952,22 @@ export function RunnersPage() {
           )
         }
       >
-        {!createdNode ? (
+        {waiting ? (
+          <div role="status">
+            <p>{isEn ? "Open Markov Agent on your Mac and confirm the connection." : "Откройте «Марков Агент» на своём Mac и подтвердите привязку."}</p>
+            <progress style={{width:"100%", accentColor: token.colorPrimary}} aria-label={isEn ? "Waiting for connection" : "Ожидаем подключения"}/>
+            {runnersQuery.isError && <p role="alert">{isEn ? "Connection lost. Retrying…" : "Связь потеряна. Повторяем попытку…"}</p>}
+          </div>
+        ) : !createdNode ? (
           <Form<ConnectMacForm>
             form={connectForm}
             layout="vertical"
             initialValues={{
-              name: t("runners.connectModal.defaultNodeName"),
+              name: "",
             }}
-            onFinish={(vals) => createMutation.mutate(vals)}
+            requiredMark={false}
+            onFinish={(vals) => { if (!createMutation.isPending && vals.name.trim()) createMutation.mutate(vals); }}
           >
-            <Typography.Paragraph
-              type="secondary"
-              style={{ fontSize: 13.5, marginBottom: 16 }}
-            >
-              {t("runners.connectModal.step1Intro")}
-            </Typography.Paragraph>
-
             <Form.Item
               name="name"
               label={t("runners.connectModal.nodeNameLabel")}
@@ -916,7 +978,6 @@ export function RunnersPage() {
                   message: t("runners.connectModal.nodeNameRequired"),
                 },
               ]}
-              extra={t("runners.connectModal.nodeNameHint")}
             >
               <Input
                 placeholder={t("runners.connectModal.defaultNodeName")}
@@ -924,6 +985,7 @@ export function RunnersPage() {
                 autoFocus
               />
             </Form.Item>
+            <Alert showIcon type="info" title={t("runners.connectModal.safetyHint")}/>
           </Form>
         ) : (
           <Space orientation="vertical" size={16} style={{ width: "100%" }}>
@@ -1088,20 +1150,37 @@ export function RunnersPage() {
       {/* Rename Node Modal */}
       <Modal
         title={t("runners.renameModal.title")}
+        className="mk-record-modal mk-mac-edit"
+        centered
         open={Boolean(renamingNode)}
         onCancel={() => setRenamingNode(null)}
         onOk={() => renameForm.submit()}
         okText={t("common.save")}
         cancelText={t("common.cancel")}
         confirmLoading={updateMutation.isPending}
+        okButtonProps={{disabled: !editedName?.trim() || deleteMutation.isPending}}
+        footer={(_, {OkBtn, CancelBtn}) => (
+          <div className="mk-mac-controls">
+            {details && (
+              <ConfirmRemoval title={t("runners.actions.deleteConfirmTitle")}
+                description={t("runners.actions.deleteConfirmDesc", {name:details.name})}
+                disabled={Boolean(details.current_run_id) || updateMutation.isPending}
+                okText={t("runners.actions.revokeBtn")} cancelText={t("common.cancel")}
+                onConfirm={()=>deleteMutation.mutateAsync(details.id)}>
+                <Button danger disabled={Boolean(details.current_run_id) || updateMutation.isPending}
+                  title={details.current_run_id ? t("runners.actions.waitForRun") : undefined}>{t("runners.actions.revoke")}</Button>
+              </ConfirmRemoval>)}
+            <CancelBtn/><OkBtn/>
+          </div>)}
         destroyOnHidden
-        width="min(440px, calc(100vw - 24px))"
+        width="min(612px, calc(100vw - 32px))"
       >
         <Form<RenameMacForm>
           form={renameForm}
+          requiredMark={false}
           layout="vertical"
           onFinish={(vals) => {
-            if (!renamingNode) return;
+            if (!renamingNode || updateMutation.isPending || deleteMutation.isPending) return;
             updateMutation.mutate({
               id: renamingNode.id,
               payload: { name: vals.name.trim() },
@@ -1123,6 +1202,14 @@ export function RunnersPage() {
             <Input maxLength={120} autoFocus />
           </Form.Item>
         </Form>
+        {details && <dl className="mk-mac-details">
+          {[
+            [isEn ? "Memory" : "Память", memory(details)],
+            [isEn ? "Profile" : "Профиль", details.profile_mode==="core_only" ? (isEn?"Code only":"Только код") : details.profile_mode==="full_ai" ? (isEn?"Full AI":"Полный ИИ") : (isEn?"Compact AI":"Компактный ИИ")],
+            [t("runners.columns.devices"),deviceTotal(details)],
+            [isEn ? "Last response" : "Последний ответ", formatRelativeHeartbeat(details.last_heartbeat_at,isEn,t("runners.justNow"))||t("runners.neverConnected")],
+          ].map(([label,value])=><div key={label}><dt>{label}<small>{isEn?"Read only":"Только чтение"}</small></dt><dd>{value}</dd></div>)}
+        </dl>}
       </Modal>
     </div>
   );

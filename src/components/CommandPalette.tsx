@@ -15,6 +15,8 @@ import {
   SearchOutlined,
   TabletOutlined,
   UserOutlined,
+  KeyOutlined,
+  ApartmentOutlined,
 } from "@ant-design/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { Input, Modal, Tag, Tooltip, Typography, theme as antdTheme } from "antd";
@@ -320,9 +322,9 @@ export function CommandPalette({
       }),
       keywords:
         "mac node runner pair connect local macos apple silicon подключить мак узел агент",
-      badge: "/runners",
+      badge: "/profile/computers",
       icon: <LaptopOutlined />,
-      onSelect: () => closeAndRun(() => navigate("/runners?connect=1")),
+      onSelect: () => closeAndRun(() => navigate("/profile/computers")),
     });
 
     if (onOpenAssistant && canViewNavItem(user, "assistant.use")) {
@@ -448,6 +450,25 @@ export function CommandPalette({
         keywords: "devices simulators emulators устройства симуляторы эмуляторы",
         permission: "devices.view",
         icon: <TabletOutlined />,
+      },
+      {
+        path: "/profile/keys",
+        title: isEn ? "My API keys" : "Мои ключи API",
+        keywords: "byok private provider credentials личный ключ облако",
+        icon: <KeyOutlined />,
+      },
+      {
+        path: "/profile/roles",
+        title: isEn ? "Models by role" : "Модели по ролям",
+        keywords: "role assignment byok назначение модели",
+        icon: <ApartmentOutlined />,
+      },
+      {
+        path: "/admin/byok/catalog",
+        permission: "byok.system",
+        title: isEn ? "Cloud services" : "Облачные сервисы",
+        keywords: "byok catalog provider справочник провайдеры",
+        icon: <GlobalOutlined />,
       },
       {
         path: "/profile",
@@ -648,10 +669,12 @@ export function CommandPalette({
       open={open}
       onCancel={() => onOpenChange(false)}
       footer={null}
-      closable={false}
+      title={isEn ? "Commands and sections" : "Команды и разделы"}
+      className="mk-palette"
+      centered
       destroyOnHidden
-      width="min(580px, calc(100vw - 24px))"
-      style={{ top: 56, maxWidth: "calc(100vw - 24px)" }}
+      width="min(696px, calc(100vw - 24px))"
+      style={{ maxWidth: "calc(100vw - 24px)" }}
       styles={{
         body: { padding: 0, overflow: "hidden" },
       }}
@@ -667,14 +690,13 @@ export function CommandPalette({
       >
         <div
           style={{
-            padding: "12px 14px",
-            borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            padding: "8px 0",
           }}
         >
           <Input
             ref={inputRef}
             size="large"
-            variant="borderless"
+            variant="filled"
             allowClear
             prefix={
               <SearchOutlined
@@ -684,6 +706,7 @@ export function CommandPalette({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === "Enter") {
                 e.preventDefault();
                 if (effectiveActiveItem) effectiveActiveItem.onSelect();
@@ -712,7 +735,7 @@ export function CommandPalette({
           role="listbox"
           aria-label={t("commandPalette.title", { defaultValue: "Command Palette" })}
           style={{
-            maxHeight: "min(420px, 62vh)",
+            maxHeight: "clamp(90px, calc(100dvh - 255px), 244px)",
             overflowY: "auto",
             overflowX: "hidden",
             padding: "8px",
@@ -754,6 +777,7 @@ export function CommandPalette({
                       }}
                       type="button"
                       role="option"
+                      tabIndex={-1}
                       aria-selected={isSelected}
                       onMouseEnter={() => setActiveIndex(flatIndex)}
                       onClick={() => item.onSelect()}
@@ -822,7 +846,7 @@ export function CommandPalette({
                             <Typography.Text
                               type="secondary"
                               style={{
-                                fontSize: 11.5,
+                                fontSize: 13,
                                 lineHeight: 1.25,
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
@@ -843,7 +867,7 @@ export function CommandPalette({
                           flexShrink: 0,
                         }}
                       >
-                        {item.badge && (
+                        {item.badge && !item.badge.startsWith("/") && (
                           <Tag
                             style={{
                               margin: 0,
@@ -879,7 +903,7 @@ export function CommandPalette({
             justifyContent: "space-between",
             flexWrap: "wrap",
             gap: 8,
-            fontSize: 11.5,
+            fontSize: 13,
             color: token.colorTextTertiary,
           }}
         >

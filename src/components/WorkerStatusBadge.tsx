@@ -20,8 +20,8 @@ const COLORS = {
   unknown: "#bfbfbf",
 } as const;
 
-export function WorkerStatusBadge({ quiet = false }: { quiet?: boolean }) {
-  const { t } = useTranslation();
+export function WorkerStatusBadge({ quiet = false, compact = false, showNodeName = false, nodeNameOnly = false }: { quiet?: boolean; compact?: boolean; showNodeName?: boolean; nodeNameOnly?: boolean }) {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { token } = theme.useToken();
   const isAuthed = useAuthStore((s) => Boolean(s.token));
@@ -93,28 +93,42 @@ export function WorkerStatusBadge({ quiet = false }: { quiet?: boolean }) {
     tooltipText = t("workerStatus.connectMacHint");
   }
 
+  const en = i18n.language.startsWith("en");
+  const onlineLabel = en ? "Online" : "В сети";
+  const offlineLabel = en ? "Offline" : "Не в сети";
+  const single = onlineNodes.length === 1;
+  const namedBadge = compact && showNodeName;
+  const visibleLabel = single && (!compact || showNodeName)
+    ? (nodeNameOnly ? labelText : labelText + " · " + onlineLabel)
+    : compact ? (isProcessing ? onlineLabel : offlineLabel) : labelText;
+
   return (
     <Tooltip title={tooltipText} placement="bottom">
       <button
         type="button"
-        onClick={() => navigate("/runners")}
+        onClick={() => navigate("/profile/computers")}
         aria-label={`${labelText} — ${tooltipText}`}
         style={{
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
-          fontSize: 12,
+          fontFamily: "inherit",
+          fontSize: 14,
+          fontWeight: 500,
+          minWidth: compact ? undefined : "clamp(128px, 15vw, 216px)",
+          width: namedBadge ? (nodeNameOnly ? "min(105px, 29vw)" : 205) : undefined,
+          justifyContent: namedBadge ? "flex-start" : "center",
           lineHeight: 1.2,
           whiteSpace: "nowrap",
           flexShrink: 0,
-          maxWidth: 190,
-          padding: isAnyOnline ? "3px 8px" : "4px 10px",
-          minHeight: 28,
-          borderRadius: 999,
+          maxWidth: compact && !showNodeName ? 120 : 216,
+          padding: compact ? "4px 8px" : isAnyOnline ? "3px 8px" : "4px 10px",
+          minHeight: compact ? 44 : 40,
+          borderRadius: namedBadge ? 14 : 24,
           border: `1px solid ${
             isAnyOnline ? "transparent" : token.colorBorderSecondary
           }`,
-          background: isAnyOnline ? "transparent" : token.colorFillQuaternary,
+          background: "var(--mk-soft)",
           color: isAnyOnline ? token.colorTextSecondary : token.colorText,
           cursor: "pointer",
           transition: "border-color 0.15s, color 0.15s, background 0.15s",
@@ -132,21 +146,16 @@ export function WorkerStatusBadge({ quiet = false }: { quiet?: boolean }) {
             : token.colorText;
         }}
       >
-        <Badge
-          color={dotColor}
-          status={isProcessing ? "processing" : "default"}
-        />
-        {!isAnyOnline && workerState === "unknown" && (
-          <LaptopOutlined style={{ fontSize: 12.5 }} />
-        )}
+        {isProcessing || compact ? <LaptopOutlined style={{fontSize:16,color:isProcessing ? token.colorSuccessText : token.colorTextSecondary}}/> : <Badge color={dotColor} />}
         <span
           style={{
             overflow: "hidden",
             textOverflow: "ellipsis",
+            fontSize: "inherit",
             whiteSpace: "nowrap",
           }}
         >
-          {labelText}
+          {visibleLabel}
         </span>
       </button>
     </Tooltip>

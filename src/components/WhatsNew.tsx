@@ -1,4 +1,5 @@
 import {
+  BellOutlined,
   CloseOutlined,
   DeleteOutlined,
   DownOutlined,
@@ -114,7 +115,7 @@ export function WhatsNewPlaque({ collapsed, quiet }: PlaqueProps & { quiet?: boo
   const isActive = modalOpen || location.pathname.startsWith("/whats");
   const baseBg = isActive
     ? "var(--ta-sidebar-active, #D42416)"
-    : "rgba(255,255,255,0.04)";
+    : "#202024";
 
   const plaqueLabel = t("whatsNew.plaqueLabel", { defaultValue: "Что нового?" });
   const tooltipText = t("whatsNew.plaqueTooltip", {
@@ -130,7 +131,7 @@ export function WhatsNewPlaque({ collapsed, quiet }: PlaqueProps & { quiet?: boo
 
   return (
     <Tooltip title={collapsed ? tooltipText : ""} placement="right">
-      <div style={{ padding: "0 12px 8px" }}>
+      <div style={{ padding: collapsed ? "0 12px 8px" : "0 14px" }}>
         <button
           type="button"
           className="ta-shell-btn"
@@ -140,10 +141,10 @@ export function WhatsNewPlaque({ collapsed, quiet }: PlaqueProps & { quiet?: boo
           style={{
             position: "relative",
             width: "100%",
-            minHeight: 36,
+            minHeight: collapsed ? 36 : 40,
             minWidth: 36,
-            padding: collapsed ? "8px 0" : "8px 12px",
-            borderRadius: 8,
+            padding: collapsed ? "8px 0" : "6px 12px",
+            borderRadius: 10,
             cursor: "pointer",
             display: "flex",
             alignItems: "center",
@@ -152,10 +153,10 @@ export function WhatsNewPlaque({ collapsed, quiet }: PlaqueProps & { quiet?: boo
             background: baseBg,
             border: isActive
               ? `1px solid ${token.colorPrimary}`
-              : "1px solid rgba(255,255,255,0.1)",
+              : "1px solid transparent",
             color: isActive ? "#ffffff" : "#e4e4e7",
-            fontWeight: isActive ? 600 : 400,
-            fontSize: 13,
+            fontWeight: isActive ? 600 : 500,
+            fontSize: 14,
             textAlign: "left",
             transition: "background .15s, border-color .15s, color .15s",
           }}
@@ -169,9 +170,9 @@ export function WhatsNewPlaque({ collapsed, quiet }: PlaqueProps & { quiet?: boo
             e.currentTarget.style.background = baseBg;
           }}
         >
-          <RocketOutlined
+          <BellOutlined
             style={{
-              fontSize: 16,
+              fontSize: 17,
               color: isActive ? "#ffffff" : "#e4e4e7",
               flexShrink: 0,
             }}
@@ -213,22 +214,8 @@ export function WhatsNewPlaque({ collapsed, quiet }: PlaqueProps & { quiet?: boo
                 {unread > 99 ? "99+" : unread}
               </span>
             ) : (
-              <Tag
-                style={{
-                  margin: 0,
-                  fontSize: 11,
-                  lineHeight: "18px",
-                  padding: "0 7px",
-                  borderRadius: 10,
-                  flexShrink: 0,
-                  background: isActive ? "#ffffff" : token.colorPrimary,
-                  color: isActive ? token.colorPrimary : "#ffffff",
-                  fontWeight: 700,
-                  border: "none",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {unread}
+              <Tag className="mk-sider-unread">
+                {unread > 99 ? "99+" : unread}
               </Tag>
             ))}
         </button>

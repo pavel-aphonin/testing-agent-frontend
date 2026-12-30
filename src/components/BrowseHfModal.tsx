@@ -11,14 +11,11 @@ import {
   Progress,
   Row,
   Space,
-  Steps,
+  Select,
   Switch,
-  Table,
-  Tag,
   Typography,
 } from "antd";
-import type { ColumnsType } from "antd/es/table";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { toWsBaseUrl } from "@/api/client";
@@ -38,7 +35,6 @@ import type {
 } from "@/types";
 import { formatBytes } from "@/utils/dictFormat";
 import { notify } from "@/utils/notify";
-import { useTagColorProps } from "@/utils/tagColor";
 
 function guessDefaults(
   filename: string,
@@ -80,22 +76,22 @@ export function BrowseHfModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
-  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const { t, i18n } = useTranslation();
+  const [configure, setConfigure] = useState(false);
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   const [selectedRepo, setSelectedRepo] = useState<HfRepoSummary | null>(null);
   const [selectedFile, setSelectedFile] = useState<HfFile | null>(null);
   const [resumeDownloadId, setResumeDownloadId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setStep(0);
-      setQuery("");
-      setSelectedRepo(null);
-      setSelectedFile(null);
-      setResumeDownloadId(null);
-    }
-  }, [open]);
+  const resetPicker = () => {
+    setConfigure(false);
+    setQuery("");
+    setSearch("");
+    setSelectedRepo(null);
+    setSelectedFile(null);
+    setResumeDownloadId(null);
+  };
 
   const handleResume = (row: HfActiveDownload) => {
     setSelectedRepo({
@@ -111,105 +107,43 @@ export function BrowseHfModal({
       size_bytes: row.total ?? null,
     });
     setResumeDownloadId(row.download_id);
-    setStep(2);
+    setConfigure(true);
   };
 
-  const titleText = useMemo(() => {
-    if (step === 0) return t("browseHf.title");
-    if (step === 1) return t("browseHf.filesIn", { repo: selectedRepo?.repo_id ?? "" });
-    return t("browseHf.downloadTitle", { filename: selectedFile?.filename ?? "" });
-  }, [step, selectedRepo, selectedFile, t]);
+  const isEn = i18n.language.startsWith("en");
+  const term = query.trim();
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(term), 300);
+    return () => window.clearTimeout(timer);
+  }, [term]);
 
-  return (
-    <Modal
-      title={
-        <Typography.Text
-          strong
-          ellipsis={{ tooltip: titleText }}
-          style={{ maxWidth: "calc(100% - 36px)", display: "inline-block", verticalAlign: "bottom" }}
-        >
-          {titleText}
-        </Typography.Text>
-      }
-      open={open}
-      onCancel={onClose}
-      footer={null}
-      width="min(960px, calc(100vw - 48px))"
-      destroyOnHidden
-    >
-      <Steps
-        size="small"
-        current={step}
-        style={{ marginBottom: 16 }}
-        items={[
-          { title: t("browseHf.step1Search") },
-          { title: t("browseHf.step2Files") },
-          { title: t("browseHf.step3Download") },
-        ]}
-      />
-
-      {step === 0 && (
-        <SearchStep
-          query={query}
-          onQueryChange={setQuery}
-          onPick={(repo) => {
-            setSelectedRepo(repo);
-            setStep(1);
-          }}
-          onResume={handleResume}
-        />
-      )}
-
-      {step === 1 && selectedRepo && (
-        <FilesStep
-          repo={selectedRepo}
-          onBack={() => setStep(0)}
-          onPick={(file) => {
-            setSelectedFile(file);
-            setStep(2);
-          }}
-        />
-      )}
-
-      {step === 2 && selectedRepo && selectedFile && (
-        <DownloadStep
-          repo={selectedRepo}
-          file={selectedFile}
-          resumeDownloadId={resumeDownloadId}
-          onBack={() => setStep(resumeDownloadId ? 0 : 1)}
-          onDone={onClose}
-        />
-      )}
-    </Modal>
-  );
-}
-
-// ---------------------------------------------------------------- Step 1: search
-
-function SearchStep({
-  query,
-  onQueryChange,
-  onPick,
-  onResume,
-}: {
-  query: string;
-  onQueryChange: (q: string) => void;
-  onPick: (repo: HfRepoSummary) => void;
-  onResume: (row: HfActiveDownload) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
-
-  const { data, isFetching, isError, refetch } = useQuery({
-    queryKey: ["hf-search", query],
-    queryFn: () => searchHfModels(query, 20),
-    enabled: query.trim().length >= 3,
+  const canSearch = open && !configure && term.length >= 3 && term === search;
+  const repos = useQuery({
+    queryKey: ["hf-search", search],
+    queryFn: () => searchHfModels(search, 20),
+    enabled: canSearch,
     staleTime: 60_000,
+    retry: false,
   });
+  const repoId = selectedRepo?.repo_id;
+  const files = useQuery({
+    queryKey: ["hf-files", repoId],
+    queryFn: () => listHfRepoFiles(repoId!),
+    enabled: canSearch && !!repoId,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const searching = term.length >= 3 && (term !== search || repos.isFetching);
+  const isProjector = (name: string) => /(^|[/ _-])mmproj/i.test(name);
+  const size = (bytes: number | null | undefined) => {
+    const formatted = formatBytes(bytes, i18n.language);
+    return isEn ? formatted : formatted.replace(".", ",");
+  };
 
   const { data: activeDownloads } = useQuery({
     queryKey: ["hf-active-downloads"],
     queryFn: listActiveDownloads,
+    enabled: open && !configure,
     refetchInterval: 5_000,
     staleTime: 0,
   });
@@ -217,290 +151,181 @@ function SearchStep({
     (d) => d.status === "running",
   );
 
-  const columns: ColumnsType<HfRepoSummary> = [
-    {
-      title: t("browseHf.columns.repository"),
-      dataIndex: "repo_id",
-      key: "repo_id",
-      render: (id: string, record) => (
-        <Space orientation="vertical" size={2}>
-          <Typography.Text strong>{id}</Typography.Text>
-          <Space size={4} wrap>
-            {record.tags
-              .filter(
-                (tg) =>
-                  tg === "gguf" ||
-                  (tg.startsWith("base_model:") === false &&
-                    tg.length < 20 &&
-                    !tg.startsWith("region:") &&
-                    !tg.startsWith("license:")),
-              )
-              .slice(0, 6)
-              .map((tg) => (
-                <Tag key={tg} style={{ fontSize: 10 }}>
-                  {tg}
-                </Tag>
-              ))}
-          </Space>
-        </Space>
-      ),
-    },
-    {
-      title: t("browseHf.columns.downloads"),
-      dataIndex: "downloads",
-      key: "downloads",
-      width: 130,
-      align: "right",
-      render: (n: number | null) =>
-        n != null ? n.toLocaleString(isEn ? "en-US" : "ru-RU") : "—",
-    },
-    {
-      title: t("browseHf.columns.likes"),
-      dataIndex: "likes",
-      key: "likes",
-      width: 80,
-      align: "right",
-      render: (n: number | null) =>
-        n != null ? n.toLocaleString(isEn ? "en-US" : "ru-RU") : "—",
-    },
-    {
-      title: "",
-      key: "pick",
-      width: 120,
-      render: (_, record) => (
-        <Button
-          type="link"
-          onClick={() => onPick(record)}
-          aria-label={`${t("browseHf.browseFiles")}: ${record.repo_id}`}
-        >
-          {t("browseHf.browseFiles")}
-        </Button>
-      ),
-    },
-  ];
+  const failure = canSearch && (repos.isError ? repos : files.isError ? files : null);
+  const repositories = canSearch ? repos.data ?? [] : [];
+  const availableFiles = repoId ? files.data ?? [] : [];
+  const canSelect = selectedRepo && selectedFile && !failure && !searching &&
+    !files.isFetching && availableFiles.some((f) => f.filename === selectedFile.filename);
 
   return (
-    <>
-      <Space.Compact style={{ width: "100%", marginBottom: 16 }}>
-        <Input
-          autoFocus
-          placeholder={t("browseHf.searchPlaceholder")}
-          aria-label={t("browseHf.searchAria")}
-          prefix={<SearchOutlined />}
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          onPressEnter={() => refetch()}
-          allowClear
+    <Modal
+      rootClassName={configure ? "admin-editor" : "admin-editor mk-admin-form"}
+      centered
+      title={configure
+        ? t("browseHf.downloadTitle", { filename: selectedFile?.filename ?? "" })
+        : isEn ? "Search Hugging Face" : "Поиск на Hugging Face"}
+      open={open}
+      onCancel={onClose}
+      afterClose={resetPicker}
+      onOk={() => { if (canSelect) setConfigure(true); }}
+      okText={isEn ? "Select" : "Выбрать"}
+      okButtonProps={{ disabled: !canSelect }}
+      cancelText={t("common.cancel")}
+      footer={configure ? null : undefined}
+      width={configure ? "min(960px, calc(100vw - 32px))" : "min(612px, calc(100vw - 24px))"}
+      destroyOnHidden
+    >
+      {configure && selectedRepo && selectedFile ? (
+        <DownloadStep
+          repo={selectedRepo}
+          file={selectedFile}
+          resumeDownloadId={resumeDownloadId}
+          onBack={() => {
+            setConfigure(false);
+            setResumeDownloadId(null);
+          }}
+          onDone={onClose}
         />
-        <Button
-          type="primary"
-          onClick={() => refetch()}
-          loading={isFetching}
-          aria-label={t("common.search")}
-        >
-          {t("common.search")}
-        </Button>
-      </Space.Compact>
-
-      {runningDownloads.length > 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          title={t("browseHf.activeDownloadsTitle", {
-            count: runningDownloads.length,
-          })}
-          description={
-            <Space orientation="vertical" size={4} style={{ width: "100%" }}>
-              {runningDownloads.map((d) => {
-                const percent =
-                  d.total && d.total > 0
-                    ? Math.round((d.downloaded / d.total) * 100)
-                    : null;
-                return (
-                  <Space
-                    key={d.download_id}
-                    style={{ width: "100%", justifyContent: "space-between" }}
-                  >
-                    <Typography.Text>
-                      <Typography.Text code>{d.filename}</Typography.Text>
-                      {" — "}
-                      {d.repo_id}
-                      {percent != null && (
-                        <Typography.Text type="secondary">
-                          {" "}
-                          · {percent}%
-                        </Typography.Text>
-                      )}
-                    </Typography.Text>
-                    <Button size="small" type="primary" onClick={() => onResume(d)}>
-                      {t("browseHf.resumeDownload")}
-                    </Button>
-                  </Space>
-                );
-              })}
-            </Space>
-          }
-          style={{ marginBottom: 12 }}
-        />
-      )}
-
-      {query.length > 0 && query.length < 3 && (
-        <Alert
-          type="info"
-          showIcon
-          title={t("browseHf.searchMinChars")}
-          style={{ marginBottom: 12 }}
-        />
-      )}
-      {isError && (
-        <Alert
-          type="error"
-          showIcon
-          title={t("browseHf.searchFailed")}
-          style={{ marginBottom: 12 }}
-        />
-      )}
-
-      <Table<HfRepoSummary>
-        rowKey="repo_id"
-        columns={columns}
-        dataSource={data ?? []}
-        loading={isFetching && query.length >= 3}
-        pagination={{ pageSize: 10, size: "small" }}
-        size="small"
-        scroll={{ x: "max-content" }}
-        locale={{
-          emptyText:
-            query.trim().length >= 3 ? t("browseHf.noResults") : t("browseHf.enterQuery"),
-        }}
-      />
-    </>
-  );
-}
-
-// ---------------------------------------------------------------- Step 2: files
-
-function FilesStep({
-  repo,
-  onBack,
-  onPick,
-}: {
-  repo: HfRepoSummary;
-  onBack: () => void;
-  onPick: (file: HfFile) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const tagColorProps = useTagColorProps();
-
-  const { data, isFetching, isError } = useQuery({
-    queryKey: ["hf-files", repo.repo_id],
-    queryFn: () => listHfRepoFiles(repo.repo_id),
-    staleTime: 5 * 60_000,
-  });
-
-  const isMmproj = (filename: string): boolean =>
-    /(^|[/ _-])mmproj/i.test(filename);
-
-  const repoHasMmproj = (data ?? []).some((f) => isMmproj(f.filename));
-
-  const columns: ColumnsType<HfFile> = [
-    {
-      title: t("browseHf.columns.file"),
-      dataIndex: "filename",
-      key: "filename",
-      render: (name: string) => (
-        <Space wrap>
-          <Typography.Text code>{name}</Typography.Text>
-          {isMmproj(name) && (
-            <Tag {...tagColorProps("purple", { marginRight: 0 })}>
-              {t("browseHf.visionProjectorTag")}
-            </Tag>
-          )}
-        </Space>
-      ),
-    },
-    {
-      title: t("browseHf.columns.size"),
-      dataIndex: "size_bytes",
-      key: "size",
-      width: 140,
-      align: "right",
-      render: (val: number | null | undefined) => formatBytes(val, i18n.language),
-    },
-    {
-      title: "",
-      key: "pick",
-      width: 160,
-      render: (_, record) => {
-        if (isMmproj(record.filename)) {
-          return (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t("browseHf.mmprojNotMain")}
-            </Typography.Text>
-          );
-        }
-        return (
-          <Button
-            type="primary"
-            size="small"
-            onClick={() => onPick(record)}
-            aria-label={`${t("browseHf.useThis")}: ${record.filename}`}
+      ) : (
+        <Form layout="vertical" component="div">
+          <Form.Item
+            label={isEn ? "Search" : "Поиск"}
+            htmlFor="hf-search"
+            help={term.length > 0 && term.length < 3 ? t("browseHf.searchMinChars") : undefined}
           >
-            {t("browseHf.useThis")}
-          </Button>
-        );
-      },
-    },
-  ];
-
-  return (
-    <>
-      <Space style={{ marginBottom: 12 }} wrap>
-        <Button
-          icon={<ArrowLeftOutlined />}
-          onClick={onBack}
-          aria-label={t("common.back")}
-        >
-          {t("common.back")}
-        </Button>
-        <Typography.Text type="secondary">
-          {t("browseHf.showingGguf")} <Typography.Text code>{repo.repo_id}</Typography.Text>
-        </Typography.Text>
-      </Space>
-
-      {isError && (
-        <Alert
-          type="error"
-          showIcon
-          title={t("browseHf.loadFilesFailed")}
-          style={{ marginBottom: 12 }}
-        />
+            <Input
+              id="hf-search"
+              autoFocus
+              allowClear
+              maxLength={200}
+              placeholder={t("browseHf.searchPlaceholder")}
+              prefix={<SearchOutlined />}
+              value={query}
+              onChange={(event) => {
+                const input = event.target.value;
+                setQuery(input);
+                if (input.trim() !== term) {
+                  setSelectedRepo(null);
+                  setSelectedFile(null);
+                }
+              }}
+              onPressEnter={() => {
+                if (term.length < 3) return;
+                if (term !== search) setSearch(term);
+                else void repos.refetch();
+              }}
+            />
+          </Form.Item>
+          <Form.Item label={t("browseHf.columns.repository")} htmlFor="hf-repository">
+            <Select
+              id="hf-repository"
+              loading={searching}
+              disabled={!repositories.length}
+              placeholder={canSearch && !searching && !repositories.length && !failure
+                ? t("browseHf.noResults") : isEn ? "Select a repository" : "Выберите репозиторий"}
+              value={repoId}
+              options={repositories.map((repo) => ({
+                label: repo.repo_id,
+                value: repo.repo_id,
+                repo,
+              }))}
+              optionRender={({ data: { repo } }) => (
+                <div className="mk-hf-option">
+                  {repo.repo_id}
+                  <small>
+                    {t("browseHf.columns.downloads")} {repo.downloads?.toLocaleString(i18n.language) ?? "—"}
+                    {" · "}{t("browseHf.columns.likes")} {repo.likes?.toLocaleString(i18n.language) ?? "—"}
+                    {" · "}{repo.tags.filter((v) => v.length < 20 && !v.includes(":")).slice(0, 6).join(" ")}
+                  </small>
+                </div>
+              )}
+              onChange={(value) => {
+                setSelectedRepo(repositories.find((repo) => repo.repo_id === value) ?? null);
+                setSelectedFile(null);
+              }}
+            />
+          </Form.Item>
+          <Form.Item label={t("browseHf.columns.file")} htmlFor="hf-file">
+            <Select
+              id="hf-file"
+              loading={files.isFetching}
+              disabled={!availableFiles.length}
+              placeholder={files.isSuccess && repoId && !availableFiles.length
+                ? isEn ? "No GGUF files" : "Нет файлов GGUF"
+                : isEn ? "Select a file" : "Выберите файл"}
+              value={selectedFile?.filename}
+              options={availableFiles.map(({ filename, size_bytes }) => ({
+                label: filename,
+                value: filename,
+                disabled: isProjector(filename),
+                detail: isProjector(filename) ? t("browseHf.mmprojNotMain") : size(size_bytes),
+              }))}
+              optionRender={({ data }) => (
+                <div className="mk-hf-option">{data.label}<small>{data.detail}</small></div>
+              )}
+              onChange={(value) =>
+                setSelectedFile(availableFiles.find((file) => file.filename === value) ?? null)}
+            />
+          </Form.Item>
+          <Form.Item label={t("browseHf.columns.size")} htmlFor="hf-size">
+            <Input id="hf-size" readOnly value={size(selectedFile?.size_bytes)} />
+          </Form.Item>
+          {failure && (
+            <Alert type="error" showIcon
+              title={t(repos.isError ? "browseHf.searchFailed" : "browseHf.loadFilesFailed")}
+              action={<Button onClick={() => void failure.refetch()}>{isEn ? "Retry" : "Повторить"}</Button>}
+            />
+          )}
+          {availableFiles.some((f) => isProjector(f.filename)) && (
+            <Alert type="info" showIcon title={t("browseHf.mmprojBannerTitle")}
+              description={t("browseHf.mmprojBannerDescr")} />
+          )}
+          {runningDownloads.length > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              title={t("browseHf.activeDownloadsTitle", {
+                count: runningDownloads.length,
+              })}
+              description={
+                <Space orientation="vertical" size={4} style={{ width: "100%" }}>
+                  {runningDownloads.map((d) => {
+                    const percent =
+                      d.total && d.total > 0
+                        ? Math.round((d.downloaded / d.total) * 100)
+                        : null;
+                    return (
+                      <Space
+                        key={d.download_id}
+                        style={{ width: "100%", justifyContent: "space-between" }}
+                      >
+                        <Typography.Text>
+                          <Typography.Text code>{d.filename}</Typography.Text>
+                          {" — "}
+                          {d.repo_id}
+                          {percent != null && (
+                            <Typography.Text type="secondary">
+                              {" "}
+                              · {percent}%
+                            </Typography.Text>
+                          )}
+                        </Typography.Text>
+                        <Button size="small" type="primary" onClick={() => handleResume(d)}>
+                          {t("browseHf.resumeDownload")}
+                        </Button>
+                      </Space>
+                    );
+                  })}
+                </Space>
+              }
+              style={{ marginBottom: 12 }}
+            />
+          )}
+        </Form>
       )}
-
-      {repoHasMmproj && (
-        <Alert
-          type="info"
-          showIcon
-          title={t("browseHf.mmprojBannerTitle")}
-          description={t("browseHf.mmprojBannerDescr")}
-          style={{ marginBottom: 12 }}
-        />
-      )}
-
-      <Table<HfFile>
-        rowKey="filename"
-        columns={columns}
-        dataSource={data ?? []}
-        loading={isFetching}
-        pagination={{ pageSize: 20, size: "small" }}
-        size="small"
-        scroll={{ x: "max-content" }}
-      />
-    </>
+    </Modal>
   );
 }
-
-// ---------------------------------------------------------- Step 3: download + WS
 
 function DownloadStep({
   repo,
@@ -533,7 +358,6 @@ function DownloadStep({
     | { kind: "error"; error: string }
     | null
   >(null);
-  const wsRef = useRef<WebSocket | null>(null);
 
   const { data: allFiles } = useQuery({
     queryKey: ["hf-files", repo.repo_id],
@@ -581,40 +405,50 @@ function DownloadStep({
   useEffect(() => {
     if (!downloadId || !token) return;
     const url = `${toWsBaseUrl()}/ws/admin/downloads/${downloadId}?token=${encodeURIComponent(token)}`;
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
+    // An immediate unmount (including StrictMode's remount) must not subscribe twice.
+    let ws: WebSocket | undefined;
+    let finished = false;
+    const connect = window.setTimeout(() => {
+      ws = new WebSocket(url);
 
-    ws.onmessage = (msg) => {
-      try {
-        const ev = JSON.parse(msg.data) as HfDownloadEvent;
-        if (ev.type === "progress") {
-          setProgress({
-            downloaded: ev.downloaded,
-            total: ev.total,
-            file: ev.file,
-          });
-        } else if (ev.type === "download_complete") {
-          setTerminal({ kind: "done", model_name: ev.model_name });
-          queryClient.invalidateQueries({ queryKey: ["admin-models"] });
-          queryClient.invalidateQueries({ queryKey: ["public-models"] });
-          queryClient.invalidateQueries({ queryKey: ["active-llm-models"] });
-          queryClient.invalidateQueries({ queryKey: ["all-llm-models"] });
-        } else if (ev.type === "download_failed") {
-          setTerminal({ kind: "error", error: ev.error });
+      ws.onmessage = (msg) => {
+        try {
+          const ev = JSON.parse(msg.data) as HfDownloadEvent;
+          if (ev.type === "progress") {
+            setProgress({
+              downloaded: ev.downloaded,
+              total: ev.total,
+              file: ev.file,
+            });
+          } else if (ev.type === "download_complete") {
+            finished = true;
+            setTerminal({ kind: "done", model_name: ev.model_name });
+            queryClient.invalidateQueries({ queryKey: ["admin-models"] });
+            queryClient.invalidateQueries({ queryKey: ["public-models"] });
+            queryClient.invalidateQueries({ queryKey: ["active-llm-models"] });
+            queryClient.invalidateQueries({ queryKey: ["all-llm-models"] });
+          } else if (ev.type === "download_failed") {
+            finished = true;
+            setTerminal({ kind: "error", error: ev.error });
+          }
+        } catch {
+          // ignore malformed frames
         }
-      } catch {
-        // ignore malformed frames
-      }
-    };
-    ws.onerror = () => {
-      setTerminal({
-        kind: "error",
-        error: t("browseHf.wsInterrupted"),
-      });
-    };
+      };
+      ws.onclose = () => {
+        if (finished) return;
+        setTerminal({
+          kind: "error",
+          error: t("browseHf.wsInterrupted"),
+        });
+      };
+    }, 0);
 
     return () => {
-      wsRef.current = null;
+      window.clearTimeout(connect);
+      if (!ws) return;
+      ws.onmessage = null;
+      ws.onclose = null;
       ws.close();
     };
   }, [downloadId, token, queryClient, t]);

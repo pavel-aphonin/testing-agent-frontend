@@ -8,7 +8,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
-  Drawer,
   Form,
   Input,
   InputNumber,
@@ -25,6 +24,7 @@ import {
 } from "antd";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { ReferenceEditor, filterReference } from "./ReferenceEditor";
 import { useTranslation } from "react-i18next";
 
 import { createRef, deleteRef, listRef, updateRef, type RefRow } from "@/api/reference";
@@ -177,6 +177,7 @@ export function RefDictTab({
   const canEdit = hasPerm("dictionaries.edit");
   const canDelete = hasPerm("dictionaries.delete");
   const tagColorProps = useTagColorProps();
+  const [search, setSearch] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<RefRow | null>(null);
   const [form] = Form.useForm();
@@ -193,6 +194,7 @@ export function RefDictTab({
   const createM = useMutation({
     mutationFn: (payload: Record<string, unknown>) => createRef(kind, payload),
     onSuccess: () => {
+      setSearch("");
       notify.success(t("dictionaries.common.createdToast"));
       qc.invalidateQueries({ queryKey: ["ref", kind] });
       close();
@@ -434,7 +436,7 @@ export function RefDictTab({
         scroll={{ x: "max-content" }}
         size="small"
         columns={columns}
-        dataSource={displayRows}
+        dataSource={filterReference(displayRows, search)}
         loading={dataQ.isLoading}
         error={dataQ.error}
         onRetry={() => dataQ.refetch()}
@@ -454,6 +456,13 @@ export function RefDictTab({
             />
           ),
         }}
+        leftToolbar={<Input.Search
+              allowClear
+              aria-label={isEn ? "Name or code" : "Название или код"}
+              placeholder={isEn ? "Name or code" : "Название или код"}
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+            />}
         toolbar={
           <Space wrap>
             <Button
@@ -478,53 +487,16 @@ export function RefDictTab({
         }
       />
 
-      <Drawer
-        title={
-          editing
-            ? t("dictionaries.common.editTitle", { name: editing.name })
-            : resolvedCreateLabel
-        }
+      <ReferenceEditor
+        key={String(drawerOpen)}
         open={drawerOpen}
+        editing={!!editing}
+        en={isEn}
+        form={form}
+        onSave={submit}
         onClose={close}
-        size={480}
-        destroyOnHidden
-        styles={{ footer: { textAlign: "right" } }}
-        footer={
-          <Space>
-            <Button onClick={close}>{t("common.cancel")}</Button>
-            <Button
-              type="primary"
-              onClick={() => form.submit()}
-              loading={createM.isPending || updateM.isPending}
-            >
-              {t("common.save")}
-            </Button>
-          </Space>
-        }
+        pending={createM.isPending || updateM.isPending}
       >
-        <Form form={form} layout="vertical" onFinish={submit}>
-          {!editing && (
-            <Form.Item
-              name="code"
-              label={t("dictionaries.common.code")}
-              rules={[
-                { required: true, message: t("dictionaries.common.requiredMsg") },
-                {
-                  pattern: /^[a-z0-9._-]+$/,
-                  message: t("dictionaries.common.codeExtPatternMsg"),
-                },
-              ]}
-            >
-              <Input autoFocus />
-            </Form.Item>
-          )}
-          <Form.Item
-            name="name"
-            label={t("dictionaries.common.name")}
-            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
-          >
-            <Input autoFocus={Boolean(editing)} />
-          </Form.Item>
           {fields.map((f) => (
             <Form.Item
               key={f.name}
@@ -550,15 +522,7 @@ export function RefDictTab({
               )}
             </Form.Item>
           ))}
-          <Form.Item
-            name="is_active"
-            label={t("dictionaries.common.activeFem")}
-            valuePropName="checked"
-          >
-            <Switch />
-          </Form.Item>
-        </Form>
-      </Drawer>
+      </ReferenceEditor>
     </>
   );
 }

@@ -1,3 +1,8 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import "./dashboard-controls.css";
+import { useRunCopy } from "@/components/runs/RunDesign";
+import { EditorDrawer } from "@/components/EditorDrawer";
+import {WorkspaceOverview} from "./WorkspaceOverview";
 import {
   AlignLeftOutlined,
   AppstoreOutlined,
@@ -36,9 +41,8 @@ import {
   Dropdown,
   Form,
   Input,
-  Modal,
-  Popconfirm,
-  Popover,
+  Drawer,
+  Alert,
   Row,
   Space,
   theme as antdTheme,
@@ -79,7 +83,6 @@ import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 
 import {
-  addWidget,
   addWidgetFromTemplate,
   createDashboard,
   deleteDashboard,
@@ -136,6 +139,8 @@ export function DashboardPage() {
   }, [dash?.widgets]);
 
   const [editing, setEditing] = useState<DashboardWidgetRead | null>(null);
+  const [customize, setCustomize] = useState(false);
+  useEffect(()=>setCustomize(false),[ws?.id]);
   const [createOpen, setCreateOpen] = useState(false);
   const [dashSettingsOpen, setDashSettingsOpen] = useState(false);
 
@@ -165,32 +170,20 @@ export function DashboardPage() {
     };
   }, [id]);
 
-  const addWidgetM = useMutation({
-    mutationFn: (wt: WidgetType) => {
-      let grid_w = 6;
-      let grid_h = 4;
-      if (wt === "table") {
-        grid_w = 12;
-        grid_h = 5;
-      } else if (wt === "stat" || wt === "progress" || wt === "sparkline") {
-        grid_w = 3;
-        grid_h = 2;
-      }
-      return addWidget(id!, {
-        widget_type: wt,
-        title: t("dashboard.newWidgetDefaultTitle"),
-        grid_x: 0,
-        grid_y: 1000,
-        grid_w,
-        grid_h,
-      });
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["dashboard", id] });
-    },
-    onError: (e: any) =>
-      notify.error(e?.response?.data?.detail ?? t("dashboard.widgetAddFailed")),
-  });
+  const tr=useRunCopy();
+  const [move,setMove]=useState(false);
+  useEffect(()=>{setEditing(null);setMove(false);setDashSettingsOpen(false)},[id]);
+  const draftWidget=(widget_type:WidgetType)=>{
+    if(!id || !dash?.can_edit)return;
+    const small=["stat","progress","sparkline"].includes(widget_type);
+    setEditing({
+      id:"", dashboard_id:id,widget_type,
+      title:t("dashboard.widgetTypes."+widget_type),
+      datasource_code:null,datasource_params:null,chart_options:null,
+      grid_x:0,grid_y:Math.max(0,...widgets.map(w=>w.grid_y+w.grid_h)),
+      grid_w:small?3:widget_type==="table"?12:6,grid_h:small?3:widget_type==="table"?5:4
+    })
+  };
 
   const addFromTemplateM = useMutation({
     mutationFn: (tid: string) => addWidgetFromTemplate(id!, tid),
@@ -300,10 +293,18 @@ export function DashboardPage() {
     );
   }
 
-  const isAddingWidget = addWidgetM.isPending || addFromTemplateM.isPending;
+  const isAddingWidget = addFromTemplateM.isPending;
+
+  if (!listQ.isError && !dashQ.isError && !customize && (!list.length || (dash?.is_system && !dash.widgets.length))) {
+    return <>
+      <WorkspaceOverview key={ws.id} workspace={ws.id} name={ws.name} onCreate={()=>setCreateOpen(true)} onCustomize={()=>dash?.can_edit?setCustomize(true):setCreateOpen(true)}/>
+      <CreateDashboardModal open={createOpen} onClose={()=>setCreateOpen(false)} onCreated={next=>{setCreateOpen(false);qc.invalidateQueries({queryKey:["dashboards"]});nav("/dashboard/"+next)}} />
+    </>
+  }
 
   return (
     <>
+      {customize && <Button onClick={()=>setCustomize(false)}>{t("common.back")}</Button>}
       <QueryErrorAlert
         error={listQ.error || dashQ.error}
         onRetry={() => {
@@ -374,11 +375,12 @@ export function DashboardPage() {
 
         {dash && (
           <Space wrap>
+            {dash.can_edit && widgets.length>0 && <Button className="mk-move-widget" aria-pressed={move} onClick={()=>setMove(v=>!v)}>{move?tr("Готово","Done"):tr("Переместить виджет","Move widget")}</Button>}
             {dash.can_edit && (
               <AddWidgetButton
                 buttonType={widgets.length === 0 ? "default" : "primary"}
                 loading={isAddingWidget}
-                onAdd={(wt) => addWidgetM.mutate(wt)}
+                onAdd={draftWidget}
                 onAddFromTemplate={(tid) => addFromTemplateM.mutate(tid)}
               />
             )}
@@ -411,18 +413,18 @@ export function DashboardPage() {
             </Dropdown>
             {dash.can_edit && (
               <Tooltip title={t("dashboard.dashboardSettingsTooltip")}>
-                <Button
+                <Button className="mk-dashboard-settings"
                   icon={<SettingOutlined />}
                   aria-label={t("dashboard.dashboardSettingsAria")}
                   onClick={() => setDashSettingsOpen(true)}
                 />
               </Tooltip>
             )}
-            {dash && !dash.is_system && dash.owner_user_id === me?.id && (
-              <Popconfirm
+            {dash && dash.can_edit && !dash.is_system && dash.owner_user_id === me?.id && (
+              <ConfirmRemoval
                 title={t("dashboard.deleteDashboardConfirm")}
-                onConfirm={() => delDashM.mutate()}
-                okButtonProps={{ danger: true }}
+                onConfirm={() => delDashM.mutateAsync()}
+                description={t("dashboard.deleteConsequences")}
                 okText={t("common.delete")}
                 cancelText={t("common.cancel")}
               >
@@ -433,12 +435,13 @@ export function DashboardPage() {
                 >
                   {t("common.delete")}
                 </Button>
-              </Popconfirm>
+              </ConfirmRemoval>
             )}
           </Space>
         )}
       </Space>
 
+      {dash && !dash.can_edit && <Alert className="mk-readonly" showIcon type="info" title={dash.owner_user_id && dash.owner_user_id!==me?.id ?tr("Владелец предоставил доступ для просмотра.","The owner granted view-only access."):tr("Для редактирования обратитесь к владельцу дашборда.","Contact the dashboard owner for edit access.")}/>}
       {dash && dash.description && (
         <Typography.Paragraph
           type="secondary"
@@ -463,7 +466,7 @@ export function DashboardPage() {
                 <AddWidgetButton
                   plusLabel
                   loading={isAddingWidget}
-                  onAdd={(wt) => addWidgetM.mutate(wt)}
+                  onAdd={draftWidget}
                   onAddFromTemplate={(tid) => addFromTemplateM.mutate(tid)}
                 />
               ) : undefined
@@ -474,6 +477,7 @@ export function DashboardPage() {
         <GridHost
           layout={layout}
           widgets={widgets}
+          moving={move}
           canEdit={dash?.can_edit ?? false}
           deletingWidgetId={delWidgetM.isPending ? (delWidgetM.variables ?? null) : null}
           token={token}
@@ -484,7 +488,7 @@ export function DashboardPage() {
       )}
 
       {id && (
-        <WidgetSettingsDrawer
+        <WidgetSettingsDrawer key={editing?.widget_type ?? "closed"}
           dashId={id}
           widget={editing}
           onClose={() => setEditing(null)}
@@ -513,6 +517,7 @@ function GridHost({
   layout,
   widgets,
   canEdit,
+  moving,
   deletingWidgetId,
   token,
   onLayoutChange,
@@ -522,6 +527,7 @@ function GridHost({
   layout: RGLLayoutItem[];
   widgets: DashboardWidgetRead[];
   canEdit: boolean;
+  moving:boolean;
   deletingWidgetId: string | null;
   token: ReturnType<typeof antdTheme.useToken>["token"];
   onLayoutChange: (next: readonly any[]) => void;
@@ -546,14 +552,14 @@ function GridHost({
       `}</style>
       {width > 0 && (
         <Responsive
-          className="layout"
+          className={moving?"layout mk-moving":"layout"}
           width={width}
           layouts={{ lg: layout, md: layout, sm: layout, xs: layout, xxs: layout }}
           breakpoints={{ lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 }}
           cols={{ lg: 12, md: 12, sm: 6, xs: 4, xxs: 2 }}
           rowHeight={60}
-          isDraggable={canEdit}
-          isResizable={canEdit}
+          isDraggable={canEdit && moving}
+          isResizable={canEdit && moving}
           draggableCancel="[data-no-drag]"
           onLayoutChange={onLayoutChange}
           margin={[12, 12]}
@@ -689,7 +695,7 @@ function AddWidgetButton({
   const hasAnyMatch = matchingTemplates.length > 0 || groupedStandard.length > 0;
 
   const pickerContent = (
-    <div style={{ width: "min(360px, calc(100vw - 48px))" }}>
+    <div className="mk-widget-picker">
       <style>{`
         .ta-widget-pick-btn:hover {
           background: ${token.colorFillTertiary} !important;
@@ -714,7 +720,7 @@ function AddWidgetButton({
         role="region"
         aria-label={t("dashboard.addWidgetBtn")}
         style={{
-          maxHeight: 340,
+          maxHeight: "calc(100dvh - 212px)",
           overflowY: "auto",
           overscrollBehavior: "contain",
           scrollbarGutter: "stable",
@@ -829,6 +835,7 @@ function AddWidgetButton({
                     return (
                       <button
                         key={entry.key}
+                        data-widget={entry.key}
                         type="button"
                         className="ta-widget-pick-btn"
                         title={label}
@@ -909,17 +916,11 @@ function AddWidgetButton({
     : t("dashboard.addWidgetBtn");
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen);
-        if (!nextOpen) setSearch("");
-      }}
-      trigger="click"
-      placement="bottomRight"
-      content={pickerContent}
-    >
-      <Button
+    <>
+      <Drawer rootClassName="mk-widget-catalog" title={t("dashboard.catalogBtn")} open={open} size="min(580px, 100vw)" onClose={()=>{setOpen(false);setSearch("")}}>
+        {pickerContent}
+      </Drawer>
+      <Button className="mk-open-catalog" onClick={()=>setOpen(true)}
         type={buttonType}
         icon={plusLabel ? undefined : <PlusOutlined />}
         loading={loading}
@@ -927,7 +928,7 @@ function AddWidgetButton({
       >
         {btnText}
       </Button>
-    </Popover>
+    </>
   );
 }
 
@@ -945,6 +946,7 @@ function CreateDashboardModal({
   const { t } = useTranslation();
   const ws = useWorkspaceStore((s) => s.current);
   const [form] = Form.useForm<{ name: string; description?: string; icon?: string }>();
+  const name = Form.useWatch("name",form);
   const m = useMutation({
     mutationFn: (v: { name: string; description?: string; icon?: string }) =>
       createDashboard(ws!.id, v),
@@ -957,21 +959,21 @@ function CreateDashboardModal({
   });
 
   return (
-    <Modal
+    <EditorDrawer
       open={open}
       onCancel={onClose}
       onOk={() => form.submit()}
       title={t("dashboard.createModal.title")}
       okText={t("common.create")}
       cancelText={t("common.cancel")}
+      disabled={!name?.trim()}
       confirmLoading={m.isPending}
-      destroyOnHidden
     >
-      <Form form={form} layout="vertical" onFinish={(v) => m.mutate(v)}>
+      <Form form={form} layout="vertical" onFinish={(v) => m.mutate({...v,name:v.name.trim()})}>
         <Form.Item
           name="name"
           label={t("dashboard.createModal.nameLabel")}
-          rules={[{ required: true, min: 1, max: 200 }]}
+          rules={[{ required: true, whitespace:true, min: 1, max: 200 }]}
         >
           <Input
             autoFocus
@@ -991,6 +993,6 @@ function CreateDashboardModal({
           />
         </Form.Item>
       </Form>
-    </Modal>
+    </EditorDrawer>
   );
 }

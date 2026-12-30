@@ -31,6 +31,7 @@ import {
   theme,
 } from "antd";
 import type React from "react";
+import "./settings-feedback.css";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
@@ -334,8 +335,41 @@ function HelpLanding() {
   );
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedSectionKey = searchParams.get("section");
+  const guide = !selectedSectionKey && !searchParams.has("q") && !searchParams.has("all");
+  const steps = isEn ? [
+    ["Install the agent", "Open the macOS app on the Mac where you will run your tests."],
+    ["Connect your Mac", "Go to Profile → Computers. Create a pairing key and enter it in the agent."],
+    ["Start exploring", "Choose a build and a device, then start a run."],
+  ] : [
+    ["Установите агент", "Откройте приложение для macOS на том Mac, где будут выполняться тесты."],
+    ["Подключите Mac", "В профиле откройте «Компьютеры». Создайте ключ и введите его в агенте."],
+    ["Начните исследование", "Выберите сборку и устройство, затем запустите исследование."],
+  ];
+  const guides=[
+    {key:"first",label:isEn?"First run on a Mac":"Первый запуск на Mac",heading:isEn?"First run on a Mac":"Первый запуск на Mac",steps},
+    {key:"install",label:isEn?"Install the agent":"Установка агента",heading:isEn?"Connect the Mac agent":"Подключение агента Mac",steps:isEn?[
+      ["Install Markov Agent","Open Profile → Computers and download the agent on your Mac."],
+      ["Pair your Mac","Create a pairing key and enter it in Markov Agent. Keep the key private."],
+      ["Check the connection","In Computers, check that your Mac is online before starting a run."]
+    ]:[
+      ["Установите агент","Откройте «Профиль» → «Компьютеры» и скачайте агент на свой Mac."],
+      ["Подключите Mac","Создайте ключ подключения и введите его в «Марков Агент». Никому не передавайте ключ."],
+      ["Проверьте подключение","Перед запуском убедитесь, что у вашего Mac в разделе «Компьютеры» указан статус «В сети»."]
+    ]},
+    {key:"access",label:isEn?"Access management":"Управление доступом",heading:isEn?"Roles and invitations":"Роли и приглашения",steps:isEn?[
+      ["Member","Can work on runs within the workspace. Members cannot manage the team."],
+      ["Moderator","Can add and remove workspace members. Owners can also manage membership."],
+      ["Invitations","Check the workspace and the assigned role before accepting an invitation."]
+    ]:[
+      ["Участник","Работает с запусками в рабочем пространстве. Не может менять состав команды."],
+      ["Модератор","Может добавлять и удалять участников. Эти права есть и у владельца рабочего пространства."],
+      ["Приглашения","Перед принятием приглашения проверьте название рабочего пространства и назначенную роль."]
+    ]}
+  ];
+  const selectedGuide=guides.find(g=>g.key===searchParams.get("guide"))??guides[0];
   const q = searchParams.get("q") ?? "";
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackFailed, setFeedbackFailed] = useState(false);
   const { token } = theme.useToken();
 
   const setQ = (next: string) => {
@@ -353,6 +387,7 @@ function HelpLanding() {
   const setSection = (secKey: string | null) => {
     setSearchParams((prev) => {
       const copy = new URLSearchParams(prev);
+      copy.delete("guide");
       if (!secKey) copy.delete("section");
       else copy.set("section", secKey);
       return copy;
@@ -360,17 +395,17 @@ function HelpLanding() {
   };
 
   const sectionsQ = useQuery({
-    queryKey: ["help-sections"],
+    queryKey: ["help-sections", i18n.language],
     queryFn: listHelpSections,
     staleTime: 10 * 60 * 1000,
   });
   const articlesQ = useQuery({
-    queryKey: ["help-articles", "all"],
+    queryKey: ["help-articles", "all", i18n.language],
     queryFn: () => listHelpArticles(),
     staleTime: 5 * 60 * 1000,
   });
   const popularQ = useQuery({
-    queryKey: ["help-popular"],
+    queryKey: ["help-popular", i18n.language],
     queryFn: () => popularHelpArticles(6),
     staleTime: 5 * 60 * 1000,
   });
@@ -428,9 +463,12 @@ function HelpLanding() {
       <HelpThemeStyles />
 
       <div className="help-page">
-        <div className="help-hero">
-          <h1>{t("help.heroTitle")}</h1>
-          <p>{t("help.heroSubtitle")}</p>
+        <header className="mk-help-heading">
+          <h1>{isEn ? "Help" : "Справка"}</h1>
+          <p>{isEn ? "Guides to the agent, scenarios and reports." : "Руководства по работе с агентом, сценариями и отчётами."}</p>
+        </header>
+        <div className="mk-help-layout">
+        <aside>
           <div className="help-search">
             <Input
               size="large"
@@ -450,8 +488,29 @@ function HelpLanding() {
               allowClear
             />
           </div>
-        </div>
-
+          <nav aria-label={t("help.sectionsTitle")}>
+            {guides.map(g=><button type="button" key={g.key} data-guide={g.key} aria-current={guide&&selectedGuide===g} onClick={()=>setSearchParams(g.key==="first"?{}:{guide:g.key})}>{g.label}</button>)}
+            {(sectionsQ.data??[]).map((section)=><button type="button" key={section.key} aria-current={selectedSectionKey===section.key}
+              onClick={()=>setSection(section.key)}>{resolveSectionLabel(section.key,section.label)}</button>)}
+            <button type="button" aria-current={searchParams.has("all") && !selectedSectionKey} onClick={()=>setSearchParams({all:"1"})}>{isEn?"All articles":"Все статьи"}</button>
+          </nav>
+        </aside>
+        {guide ? <section className="mk-help-guide">
+          <h2>{selectedGuide.heading}</h2>
+          {selectedGuide.steps.map(([title,description])=><article key={title}><h3>{title}</h3><p>{description}</p></article>)}
+          <Button type="primary" icon={<SendOutlined/>} onClick={() => { setFeedbackFailed(false); setFeedbackOpen(true); }}>
+            {isEn ? "Contact support" : "Написать в поддержку"}
+          </Button>
+          {feedbackFailed && (
+            <Alert
+              role="alert"
+              className="mk-help-failure"
+              type="error"
+              showIcon
+              title={isEn ? "Message not sent. Please try again." : "Обращение не отправлено. Повторите попытку."}
+            />
+          )}
+        </section> : <div style={{minWidth:0}}>
         {selectedSectionKey && (
           <div style={{ marginBottom: 16 }}>
             <Button
@@ -491,6 +550,7 @@ function HelpLanding() {
           ) : q.trim() ? (
             <SearchResults
               articles={filtered}
+              guides={selectedSectionKey?[]:guides.filter(g=>[g.label,g.heading,...g.steps.flat()].join(" ").toLowerCase().includes(q.trim().toLowerCase()))}
               query={q}
               onClearSearch={() => setQ("")}
               onOpenFeedback={() => setFeedbackOpen(true)}
@@ -615,10 +675,13 @@ function HelpLanding() {
             </Button>
           </Space>
         </div>
+        </div>}
+        </div>
       </div>
 
       <FeedbackModal
         open={feedbackOpen}
+        onSendFailure={guide ? () => setFeedbackFailed(true) : undefined}
         onClose={() => setFeedbackOpen(false)}
       />
     </>
@@ -627,11 +690,13 @@ function HelpLanding() {
 
 function SearchResults({
   articles,
+  guides,
   query,
   onClearSearch,
   onOpenFeedback,
 }: {
   articles: HelpArticleSummary[];
+  guides: {key:string;heading:string;steps:string[][]}[];
   query: string;
   onClearSearch: () => void;
   onOpenFeedback: () => void;
@@ -640,11 +705,12 @@ function SearchResults({
   const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
     .toLowerCase()
     .startsWith("en");
+  const count = articles.length + guides.length;
   const foundCountLabel = isEn
-    ? `(${articles.length} ${articles.length === 1 ? "article" : "articles"})`
-    : `(${articles.length} ${pluralRu(articles.length, ["статья", "статьи", "статей"])})`;
+    ? `(${count} ${count === 1 ? "article" : "articles"})`
+    : `(${count} ${pluralRu(count, ["статья", "статьи", "статей"])})`;
 
-  if (articles.length === 0) {
+  if (count === 0) {
     return (
       <EmptyState
         icon={<SearchOutlined />}
@@ -678,6 +744,10 @@ function SearchResults({
         </Typography.Text>
       </h2>
       <div className="row-grid-3">
+        {guides.map(g=><Link key={g.key} to={"/help?guide="+g.key} className="help-card">
+          <h4 className="article-title">{g.heading}</h4>
+          <p>{g.steps[0][1]}</p>
+        </Link>)}
         {articles.map((a) => (
           <ArticleCard key={a.id} article={a} />
         ))}
@@ -730,11 +800,11 @@ function ArticleView({ slug }: { slug: string }) {
   const { token } = theme.useToken();
 
   const articleQ = useQuery({
-    queryKey: ["help-article", slug],
+    queryKey: ["help-article", slug, i18n.language],
     queryFn: () => getHelpArticle(slug),
   });
   const sectionsQ = useQuery({
-    queryKey: ["help-sections"],
+    queryKey: ["help-sections", i18n.language],
     queryFn: listHelpSections,
     staleTime: 10 * 60 * 1000,
   });
@@ -746,21 +816,15 @@ function ArticleView({ slug }: { slug: string }) {
       </div>
     );
   }
-  if (articleQ.isError || !articleQ.data) {
-    return (
-      <Alert
-        type="error"
-        showIcon
-        title={t("help.articleNotFoundTitle")}
-        description={t("help.articleNotFoundDesc")}
-        action={
-          <Button icon={<ArrowLeftOutlined />} onClick={() => nav("/help")}>
-            {t("help.backToHelp")}
-          </Button>
-        }
-      />
-    );
-  }
+  if(articleQ.isError||!articleQ.data)return (
+    <section className="mk-help-error" role="alert">
+      <BookOutlined/>
+      <h2>{isEn?"Could not open the article":"Не удалось открыть статью"}</h2>
+      <p>{isEn?"Try again or return to Help.":"Повторите попытку или вернитесь в справку."}</p>
+      <Button type="primary" loading={articleQ.isFetching} onClick={()=>void articleQ.refetch()}>{t("common.refresh")}</Button>
+      <Link to="/help">{t("help.backToHelp")}</Link>
+    </section>
+  );
 
   const a = articleQ.data;
   const sectionInfo = (sectionsQ.data ?? []).find((s) => s.key === a.section);
@@ -860,12 +924,14 @@ function ArticleView({ slug }: { slug: string }) {
 
 function FeedbackModal({
   open,
+  onSendFailure,
   onClose,
   context,
 }: {
   open: boolean;
   onClose: () => void;
   context?: Record<string, unknown>;
+  onSendFailure?: () => void;
 }) {
   const { t } = useTranslation();
   const [form] = Form.useForm<{
@@ -881,7 +947,7 @@ function FeedbackModal({
       kind: FeedbackKind;
       subject: string;
       body: string;
-    }) => submitFeedback({ ...values, context }),
+    }) => submitFeedback({ ...values, subject:values.subject.trim(), body:values.body.trim(), context }),
     onSuccess: () => {
       notify.success(t("help.feedbackSentToast"));
       form.resetFields();
@@ -889,6 +955,11 @@ function FeedbackModal({
       qc.invalidateQueries({ queryKey: ["feedback-inbox"] });
     },
     onError: (e: unknown) => {
+      if (onSendFailure) {
+        onClose();
+        onSendFailure();
+        return;
+      }
       const detail =
         (e as { response?: { data?: { detail?: string } } })?.response?.data
           ?.detail ?? t("help.feedbackSendFailed");
@@ -905,20 +976,26 @@ function FeedbackModal({
         </>
       }
       open={open}
-      onCancel={onClose}
-      onOk={() => form.submit()}
+      onCancel={()=>{if(!m.isPending){m.reset();onClose()}}}
+      cancelButtonProps={{disabled:m.isPending}}
+      onOk={() => {if(!m.isPending)form.submit()}}
       okText={t("common.submit")}
       cancelText={t("common.cancel")}
       confirmLoading={m.isPending}
-      width={560}
+      centered
+      className="mk-feedback"
+      width="min(612px, calc(100vw - 32px))"
       destroyOnHidden
     >
       <Form
         form={form}
         layout="vertical"
         initialValues={{ kind: "question" }}
+        disabled={m.isPending}
+        onValuesChange={()=>{if(m.isError)m.reset()}}
         onFinish={(v) => m.mutate(v)}
       >
+        {m.isError && !onSendFailure && <Alert style={{marginBottom:16}} type="error" showIcon title={t("help.feedbackSendFailed")} />}
         <Form.Item name="kind" label={t("help.feedbackKindLabel")}>
           <Radio.Group>
             <Radio.Button value="bug">
@@ -940,7 +1017,7 @@ function FeedbackModal({
           label={t("help.feedbackSubjectLabel")}
           rules={[
             { required: true, message: t("help.feedbackSubjectRequired") },
-            { min: 3, max: 300, message: t("help.feedbackSubjectRequired") },
+            { transform:(v:string)=>v?.trim(), min: 3, max: 300, message: t("help.feedbackSubjectRequired") },
           ]}
         >
           <Input
@@ -953,7 +1030,7 @@ function FeedbackModal({
           label={t("help.feedbackBodyLabel")}
           rules={[
             { required: true, message: t("help.feedbackBodyRequired") },
-            { min: 5, message: t("help.feedbackBodyRequired") },
+            { transform:(v:string)=>v?.trim(), min: 5, message: t("help.feedbackBodyRequired") },
           ]}
         >
           <Input.TextArea

@@ -1,0 +1,16 @@
+.mk-removal-trigger {display:inline-flex}
+.ant-modal-root:has(.mk-record-modal) .ant-modal-mask {background:rgb(16 23 42 / 42%)}
+.mk-record-modal .ant-modal-container {padding:0;overflow:hidden;background:var(--mk-surface);border:1px solid var(--mk-border);border-radius:20px;box-shadow:0 16px 46px #10172b2e}
+.mk-record-modal .ant-modal-header {background:transparent;margin:0;padding:24px 56px 18px 28px}
+.mk-record-modal .ant-modal-title {font-size:21px;line-height:30px;font-weight:650}
+.mk-record-modal .ant-modal-body {padding:0 28px 12px;overflow-wrap:anywhere}
+.mk-record-modal .ant-form .ant-form-item {margin-bottom:16px}
+.mk-record-modal .ant-form .ant-form-item-label {padding-bottom:6px}
+.mk-record-modal .ant-form :is(.ant-input,.ant-select) {background:var(--mk-soft);min-height:44px;border-radius:10px}
+.mk-record-modal .ant-modal-footer {border-top:1px solid var(--mk-border);padding:16px 28px;margin:0}
+.mk-record-modal .ant-modal-footer .ant-btn {min-height:40px;border-radius:10px;min-width:min(104px,28vw)}
+.mk-record-modal .ant-modal-footer .ant-btn-primary {min-width:min(174px,42vw)}
+.mk-removal .ant-modal-body {min-height:158px;color:var(--mk-muted);font-size:16px}
+.mk-removal [role=alert] {color:var(--mk-error)}
+@media(max-width:560px){.mk-record-modal .ant-modal-footer{padding:14px}.mk-record-modal .ant-modal-body{padding-inline:18px}.mk-record-modal .ant-modal-header{padding-inline-start:18px}}
+.mk-role-info{background:var(--mk-blue);color:var(--mk-link);padding:16px;border-radius:12px;line-height:1.5}

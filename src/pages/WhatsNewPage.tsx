@@ -1,16 +1,15 @@
-import { CheckOutlined, HistoryOutlined, RocketOutlined } from "@ant-design/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  Row,
-  Space,
-  Tag,
-  theme as antdTheme,
-  Typography,
-} from "antd";
+  BookOutlined,
+  CalendarOutlined,
+  CheckOutlined,
+  SearchOutlined,
+  InfoCircleOutlined,
+  CheckCircleOutlined,
+  CloseOutlined,
+} from "@ant-design/icons";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Input, Modal } from "antd";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -22,354 +21,372 @@ import {
   getReleaseNote,
   listReleaseNotes,
 } from "@/api/releaseNotes";
-import { EmptyState } from "@/components/EmptyState";
-import { PageHeader } from "@/components/PageHeader";
-import { QueryErrorAlert } from "@/components/QueryErrorAlert";
-import { useTagColorProps } from "@/utils/tagColor";
+import type { ReleaseNoteFull, ReleaseNoteSummary } from "@/types";
+import { notify } from "@/utils/notify";
+import "./whats-new.css";
 
-/**
- * Full version history page (`/whats-new` and `/whatsnew/:version`) with a
- * chronological version sidebar on the left and the selected release's full
- * Markdown changelog on the right.
- */
-function formatReleasesBadge(count: number, isEn: boolean): string {
-  if (isEn) {
-    return `${count} ${count === 1 ? "release" : "releases"}`;
+type Highlight = { title: string; text: string };
+function plain(text: string) {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .trim();
+}
+
+// Published notes use bold list labels. Preview a few, keeping the entire
+// source available below, including tables, nested lists and code samples.
+function highlights(note: ReleaseNoteFull): Highlight[] {
+  const items: Highlight[] = [];
+  for (const line of note.body_md.split(/\r?\n/)) {
+    const item = /^[-*+]\s+\*\*(.+?)\*\*\s*[-—–:]?\s*(.+)$/.exec(line);
+    if (!item) continue;
+    const title = plain(item[1]),
+      text = plain(item[2]);
+    if (title && text) items.push({ title, text });
+    if (items.length === 3) break;
   }
-  const m10 = count % 10;
-  const m100 = count % 100;
-  if (m100 >= 11 && m100 <= 14) return `${count} релизов`;
-  if (m10 === 1) return `${count} релиз`;
-  if (m10 >= 2 && m10 <= 4) return `${count} релиза`;
-  return `${count} релизов`;
+  return items.length
+    ? items
+    : [{ title: note.title, text: note.excerpt || plain(note.body_md) }];
+}
+
+function dateLabel(iso: string, english: boolean, month = false) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const label = date
+    .toLocaleDateString(english ? "en-US" : "ru-RU", {
+      month: "long",
+      year: "numeric",
+      day: month ? undefined : "numeric",
+    })
+    .replace(/\s*г\.$/, "");
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export function WhatsNewPage() {
-  const { t, i18n } = useTranslation();
+  const { i18n } = useTranslation();
+  const en = (i18n.resolvedLanguage || i18n.language || "ru")
+    .toLowerCase()
+    .startsWith("en");
+  const tr = (ru: string, eng: string) => (en ? eng : ru);
   const { version } = useParams<{ version?: string }>();
   const nav = useNavigate();
   const qc = useQueryClient();
-  const { token } = antdTheme.useToken();
-  const tagProps = useTagColorProps();
-
-  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
-    .toLowerCase()
-    .startsWith("en");
-  const dateLocale = isEn ? "en-US" : "ru-RU";
-
-  const listQ = useQuery({
+  const [search, setSearch] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [summary, setSummary] = useState<Highlight>();
+  const [notice, setNotice] = useState<"one" | "all">();
+  const listRef = useRef<HTMLDivElement>(null);
+  const releases = useQuery({
     queryKey: ["whats-new-list", "all"],
     queryFn: () => listReleaseNotes(),
+    staleTime: 30000,
     refetchOnMount: "always",
-    staleTime: 30_000,
+    retry: 1,
   });
-
-  const notes = Array.isArray(listQ.data) ? listQ.data : [];
-  const latestVersion = notes.length > 0 ? notes[0].version : null;
-  const effectiveVersion = version ?? latestVersion ?? undefined;
-
-  const q = useQuery({
-    queryKey: ["release-note", effectiveVersion],
-    queryFn: () => getReleaseNote(effectiveVersion!),
-    enabled: Boolean(effectiveVersion),
+  const notes = Array.isArray(releases.data) ? releases.data : [];
+  const selected = version ?? notes[0]?.version;
+  const details = useQuery({
+    queryKey: ["release-note", selected],
+    queryFn: () => getReleaseNote(selected!),
+    enabled: Boolean(selected),
+    retry: 1,
   });
-
-  const dismissM = useMutation({
-    mutationFn: () => dismissReleaseNote(q.data!.id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["whats-new-unread"] });
-      qc.invalidateQueries({ queryKey: ["whats-new-list"] });
-      qc.invalidateQueries({ queryKey: ["release-note", effectiveVersion] });
-    },
-  });
-
-  const dismissAllM = useMutation({
-    mutationFn: dismissAllReleaseNotes,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["whats-new-unread"] });
-      qc.invalidateQueries({ queryKey: ["whats-new-list"] });
-      qc.invalidateQueries({ queryKey: ["release-note"] });
-    },
-  });
-
-  const headerTitle = (
-    <span>
-      <HistoryOutlined style={{ marginRight: 8, color: token.colorPrimary }} />
-      {t("whatsNew.pageTitle", { defaultValue: "История версий платформы" })}
-    </span>
+  const note = details.data;
+  const link = (v: string) => "/whats-new/" + encodeURIComponent(v);
+  const query = search.trim().toLocaleLowerCase();
+  const matches = notes.filter(
+    (n) =>
+      !query ||
+      [
+        "v" + n.version,
+        n.title,
+        n.excerpt,
+        n.body_md,
+        dateLabel(n.released_at, en, true),
+        dateLabel(n.released_at, en),
+      ]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(query),
   );
-
-  const headerSubtitle = t("whatsNew.pageSubtitle", {
-    defaultValue: "Хронология выпусков, новых возможностей и улучшений",
+  useEffect(() => {
+    setSummary(undefined);
+    setNotice(undefined);
+  }, [selected]);
+  useEffect(() => {
+    const box = listRef.current;
+    const active = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box) return;
+    if (!active || query) {
+      box.scrollTop = 0;
+      return;
+    }
+    if (
+      active.offsetTop < box.scrollTop ||
+      active.offsetTop + active.offsetHeight > box.scrollTop + box.clientHeight
+    )
+      box.scrollTop = active.offsetTop;
+  }, [selected, query, notes.length]);
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(undefined), 4200);
+    return () => window.clearTimeout(id);
+  }, [notice]);
+  const read = useMutation({
+    mutationFn: (id: string | null) =>
+      id ? dismissReleaseNote(id) : dismissAllReleaseNotes(),
+    onSuccess: (_, id) => {
+      const mark = <T extends ReleaseNoteSummary>(n: T) =>
+        !id || n.id === id ? { ...n, dismissed: true } : n;
+      qc.setQueryData<ReleaseNoteSummary[]>(["whats-new-list", "all"], (old) =>
+        old?.map(mark),
+      );
+      qc.setQueriesData<ReleaseNoteFull>(
+        { queryKey: ["release-note"] },
+        (old) => old && mark(old),
+      );
+      for (const key of ["release-note", "whats-new-list", "whats-new-unread"])
+        void qc.invalidateQueries({ queryKey: [key] });
+      setSummary(undefined);
+      setNotice(id ? "one" : "all");
+    },
+    onError: () =>
+      notify.error(
+        tr(
+          "Не удалось отметить прочитанным. Попробуйте ещё раз.",
+          "Could not mark as read. Please try again.",
+        ),
+      ),
   });
-
-  if (listQ.isLoading || (Boolean(effectiveVersion) && q.isLoading)) {
-    return (
-      <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-        <PageHeader backTo="/dashboard" title={headerTitle} subtitle={headerSubtitle} />
-        <Row gutter={[20, 20]}>
-          <Col xs={24} md={8} lg={7}>
-            <Card
-              size="small"
-              loading
-              title={t("whatsNew.pageSidebarTitle", { defaultValue: "Выпуски" })}
-            />
-          </Col>
-          <Col xs={24} md={16} lg={17}>
-            <Card loading />
-          </Col>
-        </Row>
-      </div>
-    );
-  }
-
-  if (listQ.isError) {
-    return (
-      <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-        <PageHeader backTo="/dashboard" title={headerTitle} subtitle={headerSubtitle} />
-        <QueryErrorAlert
-          error={listQ.error}
-          onRetry={() => listQ.refetch()}
-          title={t("whatsNew.loadErrorTitle", {
-            defaultValue: "Не удалось загрузить историю версий",
-          })}
-        />
-      </div>
-    );
-  }
-
-  if (!effectiveVersion || notes.length === 0) {
-    return (
-      <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-        <PageHeader backTo="/dashboard" title={headerTitle} subtitle={headerSubtitle} />
-        <Card>
-          <EmptyState
-            icon={<RocketOutlined />}
-            title={t("whatsNew.pageEmpty", {
-              defaultValue: "Заметки о выпусках пока не опубликованы",
-            })}
-          />
-        </Card>
-      </div>
-    );
-  }
-
-  if (q.isError || !q.data) {
-    return (
-      <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-        <PageHeader backTo="/dashboard" title={headerTitle} subtitle={headerSubtitle} />
-        <Alert
-          type="error"
-          showIcon
-          title={t("whatsNew.pageNotFoundTitle", { defaultValue: "Версия не найдена" })}
-          description={t("whatsNew.pageNotFoundDesc", {
-            defaultValue: "Запрошенная версия отсутствует в истории выпусков.",
-          })}
-          action={
-            <Button onClick={() => nav("/whats-new")}>
-              {t("whatsNew.pageGoLatest", { defaultValue: "К актуальной версии" })}
-            </Button>
-          }
-        />
-      </div>
-    );
-  }
-
-  const note = q.data;
-  const isLatest = latestVersion === null || latestVersion === note.version;
-
+  const pending = releases.isLoading || Boolean(selected && details.isLoading);
+  const failed = releases.isError || details.isError;
+  const retry = () => {
+    if (releases.isError || !notes.length) void releases.refetch();
+    else void details.refetch();
+  };
+  const versionLabel = tr("Версия", "Version");
+  const searchHelp = tr(
+    "Поиск по версии, месяцу или тексту",
+    "Search by version, month or text",
+  );
+  const markAll = tr("Отметить все прочитанными", "Mark all as read");
   return (
-    <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-      <PageHeader
-        backTo="/dashboard"
-        title={headerTitle}
-        subtitle={headerSubtitle}
-        badge={
-          <Tag color="default" style={{ margin: 0, whiteSpace: "nowrap" }}>
-            {formatReleasesBadge(notes.length, isEn)}
-          </Tag>
-        }
-        actions={
+    <section className="mk-news">
+      <header>
+        <h1>{tr("Что нового", "What’s new")}</h1>
+        <p>
+          {tr(
+            "Изменения в веб-приложении и агенте для Mac.",
+            "Updates to the web app and Mac agent.",
+          )}
+        </p>
+      </header>
+      {notice && (
+        <div role="status" className="mk-news-notice">
+          <CheckCircleOutlined />
+          {notice === "one"
+            ? tr("Уведомление прочитано", "Notification marked as read")
+            : tr(
+                "Все уведомления прочитаны",
+                "All notifications marked as read",
+              )}
           <Button
-            icon={<CheckOutlined />}
-            loading={dismissAllM.isPending}
-            disabled={notes.every((n) => n.dismissed)}
-            onClick={() => dismissAllM.mutate()}
-          >
-            {t("whatsNew.pageMarkAllRead", {
-              defaultValue: "Отметить все прочитанными",
-            })}
-          </Button>
-        }
-      />
-
-      <Row gutter={[20, 20]}>
-        <Col xs={24} md={8} lg={7}>
-          <Card
-            size="small"
-            title={t("whatsNew.pageSidebarTitle", { defaultValue: "Выпуски" })}
-            styles={{
-              body: { padding: 8, maxHeight: "calc(100vh - 210px)", overflowY: "auto" },
-            }}
-          >
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {notes.map((item) => {
-                const selected = item.version === note.version;
-                const itemLatest = item.version === latestVersion;
-                return (
-                  <Link
-                    key={item.id}
-                    to={`/whatsnew/${encodeURIComponent(item.version)}`}
-                    aria-current={selected ? "page" : undefined}
-                    style={{
-                      display: "block",
-                      textDecoration: "none",
-                      padding: "10px 12px",
-                      borderRadius: 8,
-                      border: `1px solid ${
-                        selected ? token.colorPrimary : token.colorBorderSecondary
-                      }`,
-                      background: selected ? token.colorPrimaryBg : token.colorBgContainer,
-                      transition: "border-color .15s, background .15s",
-                    }}
-                  >
-                    <Space size={6} wrap style={{ marginBottom: 4 }}>
-                      <Tag {...tagProps(itemLatest ? "green" : "blue", { margin: 0 })}>
-                        v{item.version}
-                      </Tag>
-                      {itemLatest && (
-                        <Tag {...tagProps("green", { fontSize: 10, margin: 0 })}>
-                          {t("whatsNew.tagLatest", { defaultValue: "актуальная" })}
-                        </Tag>
-                      )}
-                      {!item.dismissed && (
-                        <Tag {...tagProps("processing", { fontSize: 10, margin: 0 })}>
-                          {t("whatsNew.tagNew", { defaultValue: "новое" })}
-                        </Tag>
-                      )}
-                    </Space>
-                    <div
-                      style={{
-                        fontWeight: selected ? 600 : 500,
-                        fontSize: 13,
-                        color: token.colorText,
-                        lineHeight: 1.35,
-                      }}
-                    >
-                      {item.title}
-                    </div>
-                    <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
-                      {new Date(item.released_at).toLocaleDateString(dateLocale, {
-                        day: "2-digit",
-                        month: "long",
-                        year: "numeric",
-                      })}
-                    </Typography.Text>
-                  </Link>
-                );
-              })}
-            </div>
-          </Card>
-        </Col>
-
-        <Col xs={24} md={16} lg={17}>
-          <Card>
-            <Space align="center" style={{ marginBottom: 8 }} wrap>
-              <RocketOutlined style={{ color: token.colorPrimary, fontSize: 18 }} />
-              <Tag {...tagProps(isLatest ? "green" : "blue")}>v{note.version}</Tag>
-              {isLatest ? (
-                <Tag {...tagProps("green", { fontSize: 11 })}>
-                  {t("whatsNew.pageTagLatest", { defaultValue: "актуальная версия" })}
-                </Tag>
-              ) : (
-                <Tag {...tagProps("default", { fontSize: 11 })}>
-                  {t("whatsNew.pageTagArchive", { defaultValue: "архивный выпуск" })}
-                </Tag>
-              )}
-              <Typography.Text type="secondary">
-                {new Date(note.released_at).toLocaleDateString(dateLocale, {
-                  day: "2-digit",
-                  month: "long",
-                  year: "numeric",
-                })}
-              </Typography.Text>
-              {!note.dismissed && (
-                <Button
-                  size="small"
-                  loading={dismissM.isPending}
-                  onClick={() => dismissM.mutate()}
-                >
-                  {t("whatsNew.dismissTooltip", {
-                    defaultValue: "Отметить прочитанным",
-                  })}
-                </Button>
-              )}
-            </Space>
-
-            <Typography.Title
-              level={2}
-              style={{ marginTop: 4, marginBottom: 12, letterSpacing: "-0.4px" }}
-            >
-              {note.title}
-            </Typography.Title>
-
-            {note.excerpt && (
-              <Typography.Paragraph
-                style={{
-                  fontSize: 15,
-                  color: token.colorTextSecondary,
-                  marginBottom: 18,
-                  paddingBottom: 14,
-                  borderBottom: `1px solid ${token.colorBorderSecondary}`,
-                }}
-              >
-                {note.excerpt}
-              </Typography.Paragraph>
+            type="text"
+            aria-label={tr("Закрыть", "Close")}
+            icon={<CloseOutlined />}
+            onClick={() => setNotice(undefined)}
+          />
+        </div>
+      )}
+      {pending && !releases.data ? (
+        <div
+          className="mk-news-loading"
+          role="status"
+          aria-label={tr("Загрузка выпусков", "Loading releases")}
+        >
+          {Array.from({ length: 36 }, (_, i) => (
+            <span key={i} />
+          ))}
+        </div>
+      ) : failed || !selected || !notes.length ? (
+        <div className="mk-news-empty" role={failed ? "alert" : "status"}>
+          <BookOutlined />
+          <h2>
+            {failed
+              ? tr("Версия недоступна", "Version unavailable")
+              : tr("Нет опубликованных версий", "No published versions")}
+          </h2>
+          <p>
+            {tr(
+              "Данные можно запросить ещё раз.",
+              "You can request the data again.",
             )}
-
-            <style>{`
-              .rn-page-body { line-height: 1.7; font-size: 14.5px; color: ${token.colorText}; }
-              .rn-page-body h1, .rn-page-body h2, .rn-page-body h3 {
-                font-weight: 600; letter-spacing: -0.2px; margin: 22px 0 8px;
-                color: ${token.colorText};
+          </p>
+          <Button
+            type="primary"
+            loading={releases.isFetching || details.isFetching}
+            onClick={retry}
+          >
+            {tr("Обновить", "Refresh")}
+          </Button>
+          {version && (
+            <Link to="/whats-new">
+              {tr("К последней версии", "Latest version")}
+            </Link>
+          )}
+        </div>
+      ) : (
+        <div className="mk-news-grid">
+          <nav aria-label={tr("Версии", "Releases")}>
+            <Input
+              allowClear
+              type="search"
+              value={search}
+              aria-label={searchHelp}
+              title={searchHelp}
+              prefix={
+                searching || query ? <SearchOutlined /> : <CalendarOutlined />
               }
-              .rn-page-body h1 { font-size: 22px; }
-              .rn-page-body h2 { font-size: 18px; }
-              .rn-page-body h3 { font-size: 15px; }
-              .rn-page-body p { margin: 10px 0; color: ${token.colorText}; }
-              .rn-page-body ul, .rn-page-body ol { padding-left: 24px; }
-              .rn-page-body li { margin: 5px 0; color: ${token.colorText}; }
-              .rn-page-body code {
-                background: ${token.colorFillAlter};
-                border: 1px solid ${token.colorBorderSecondary};
-                color: ${token.colorText};
-                padding: 1px 5px; border-radius: 4px; font-size: 12.5px;
+              placeholder={
+                !searching && note
+                  ? dateLabel(note.released_at, en, true)
+                  : searchHelp
               }
-              .rn-page-body pre {
-                background: ${token.colorFillAlter};
-                border: 1px solid ${token.colorBorderSecondary};
-                color: ${token.colorText};
-                padding: 12px 14px; border-radius: 6px; overflow-x: auto;
-              }
-              .rn-page-body pre code {
-                background: transparent;
-                border: 0;
-                padding: 0;
-              }
-              .rn-page-body a { color: ${token.colorLink}; }
-              .rn-page-body blockquote {
-                border-left: 3px solid ${token.colorPrimary};
-                color: ${token.colorTextSecondary};
-                margin: 12px 0; padding: 2px 14px;
-              }
-              .rn-page-body strong { color: ${token.colorText}; }
-            `}</style>
-            <div className="rn-page-body">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{note.body_md}</ReactMarkdown>
+              onChange={(e) => setSearch(e.target.value)}
+              onFocus={() => setSearching(true)}
+              onBlur={() => setSearching(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setSearch("");
+                if (
+                  e.key === "Enter" &&
+                  matches[0] &&
+                  !e.nativeEvent.isComposing
+                )
+                  nav(link(matches[0].version));
+              }}
+            />
+            <div className="mk-news-versions" ref={listRef}>
+              {matches.map((n) => (
+                <Link
+                  to={link(n.version)}
+                  key={n.id}
+                  aria-current={n.version === selected ? "page" : undefined}
+                  title={dateLabel(n.released_at, en) + " · " + n.title}
+                >
+                  {versionLabel} {n.version}
+                  {n.dismissed && (
+                    <CheckOutlined aria-label={tr("Прочитано", "Read")} />
+                  )}
+                </Link>
+              ))}
+              {!matches.length && (
+                <p role="status">
+                  {tr("Ничего не найдено", "No matching releases")}
+                </p>
+              )}
             </div>
-          </Card>
-        </Col>
-      </Row>
-    </div>
+            <Button
+              type="text"
+              icon={<CheckOutlined />}
+              disabled={read.isPending || notes.every((n) => n.dismissed)}
+              onClick={() => read.mutate(null)}
+            >
+              {markAll}
+            </Button>
+          </nav>
+          {note ? (
+            <article key={note.version}>
+              <h2>
+                {versionLabel} {note.version}
+              </h2>
+              <div className="mk-news-highlights">
+                {highlights(note).map((item, i) => (
+                  <button
+                    key={i}
+                    aria-haspopup="dialog"
+                    onClick={() => setSummary(item)}
+                  >
+                    <strong>{item.title}</strong>
+                    <span>{item.text}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="mk-news-actions">
+                {note.dismissed ? (
+                  <span>
+                    <CheckOutlined />
+                    {tr("Прочитано", "Read")}
+                  </span>
+                ) : (
+                  <Button
+                    type="primary"
+                    icon={<CheckOutlined />}
+                    loading={read.isPending}
+                    onClick={() => read.mutate(note.id)}
+                  >
+                    {tr("Отметить прочитанным", "Mark as read")}
+                  </Button>
+                )}
+              </div>
+              <details className="mk-news-full">
+                <summary>
+                  {tr("Полное описание", "Full release notes")} ·{" "}
+                  {dateLabel(note.released_at, en)}
+                </summary>
+                <p>
+                  {note.version === notes[0].version
+                    ? tr("Актуальная версия", "Latest release")
+                    : tr("Архивный выпуск", "Archived release")}
+                </p>
+                <h3>{note.title}</h3>
+                {note.excerpt && <p>{note.excerpt}</p>}
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {note.body_md}
+                </ReactMarkdown>
+              </details>
+              <Modal
+                className="mk-news-modal"
+                open={!!summary}
+                centered
+                width={612}
+                title={tr("Краткая сводка", "Quick summary")}
+                onCancel={() => setSummary(undefined)}
+                onOk={() =>
+                  note.dismissed ? setSummary(undefined) : read.mutate(note.id)
+                }
+                okText={
+                  note.dismissed
+                    ? tr("Закрыть", "Close")
+                    : tr("Прочитано", "Mark as read")
+                }
+                cancelText={tr("Отмена", "Cancel")}
+                confirmLoading={read.isPending}
+              >
+                <label htmlFor="news-version">{versionLabel}</label>
+                <Input readOnly id="news-version" value={note.version} />
+                <label htmlFor="news-topic">{tr("Обновление", "Update")}</label>
+                <div id="news-topic">{summary?.title}</div>
+                <p>
+                  <InfoCircleOutlined />
+                  {summary?.text}
+                </p>
+              </Modal>
+            </article>
+          ) : (
+            <div
+              className="mk-news-loading"
+              role="status"
+              aria-label={tr("Загрузка версии", "Loading release")}
+            >
+              {Array.from({ length: 24 }, (_, i) => (
+                <span key={i} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

@@ -4,6 +4,8 @@ export type RunnerProfileMode = "core_only" | "compact_ai" | "full_ai";
 export type RunnerStatus = "online" | "busy" | "offline" | "disabled";
 
 export interface RunnerNode {
+  is_shared?: boolean;
+  created_by_id?: string | null;
   id: string;
   workspace_id: string | null;
   name: string;
@@ -25,6 +27,7 @@ export interface RunnerNode {
 export interface RunnerNodeCreated extends RunnerNode {
   token: string;
   pairing_uri: string;
+  server_url: string;
 }
 
 export interface RunnerCreatePayload {
@@ -36,6 +39,7 @@ export interface RunnerCreatePayload {
 export interface RunnerUpdatePayload {
   name?: string;
   profile_mode?: RunnerProfileMode | string;
+  is_shared?: boolean;
   is_active?: boolean;
 }
 

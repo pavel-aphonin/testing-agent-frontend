@@ -83,7 +83,7 @@ function fallback(
   notification[level]({
     title,
     description,
-    placement: "topRight",
+    placement: level === "success" ? "top" : "topRight",
     duration,
   });
 }
@@ -96,7 +96,7 @@ export const notify = {
         ? normalizeNotifyText(description, "") || undefined
         : undefined;
     if (instance) {
-      instance.success({ title: t, description: d, placement: "topRight" });
+      instance.success({ title: t, description: d, placement: "top", duration: 3, className: "mk-success-notice" });
     } else {
       fallback("success", t, d);
     }

@@ -6,6 +6,7 @@ import {
   Card,
   Collapse,
   Descriptions,
+  Drawer,
   Image,
   Input,
   Radio,
@@ -28,6 +29,7 @@ import {
   updateRunDefect,
   type DefectRead,
 } from "@/api/defects";
+import { useRunCopy } from "./runs/RunDesign";
 import { EmptyState } from "@/components/EmptyState";
 import { useActionLabel, useSystemDict } from "@/hooks/useSystemDictionaries";
 import { useUrlParam } from "@/hooks/useUrlState";
@@ -477,7 +479,7 @@ export function DefectsPanel({ quiet, runId, screenNames, onInspectScreen }: Pro
                   String(updateStatusM.variables?.defectId) === String(d.id)
                 }
                 onStatusChange={(nextStatus) =>
-                  updateStatusM.mutate({ defectId: d.id, status: nextStatus })
+                  updateStatusM.mutateAsync({ defectId: d.id, status: nextStatus })
                 }
                 priorityName={pDict?.name ?? d.priority_ref?.name ?? pCode}
                 priorityColor={
@@ -535,7 +537,7 @@ function DefectCard({
   statusColor?: string | null;
   statusOptions: { value: string; label: string; color: string }[];
   statusUpdating: boolean;
-  onStatusChange: (nextStatus: string) => void;
+  onStatusChange: (nextStatus: string) => Promise<unknown>;
   priorityName: string;
   priorityColor?: string | null;
   priorityDescription?: string | null;
@@ -552,7 +554,15 @@ function DefectCard({
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const tagColorProps = useTagColorProps();
+  const tr = useRunCopy();
+  const [open,setOpen]=useState(false);
+  const [draft,setDraft]=useState(statusCode);
   const llm = defect.llm_analysis_json;
+  const field=(key:string)=>{
+    const value=(llm as Record<string,unknown>|null)?.[key];
+    if(typeof value==="string")return value;
+    if(Array.isArray(value))return value.filter(v=>typeof v==="string").join("\n");
+  };
   const hasLlm = Boolean(
     llm && typeof llm === "object" && Object.keys(llm).length > 0,
   );
@@ -668,7 +678,7 @@ function DefectCard({
             loading={statusUpdating}
             disabled={statusUpdating}
             aria-label={`${t("defectsPanel.statusLabel", { defaultValue: "Статус" })}: ${defect.title}`}
-            onChange={onStatusChange}
+            onChange={(value) => void onStatusChange(value).catch(() => {})}
             options={statusOptions.map(({ value, label }) => ({
               value,
               label,
@@ -703,8 +713,25 @@ function DefectCard({
         )}
         <div style={{ flex: 1, minWidth: 220 }}>
           <Typography.Title level={5} style={{ marginTop: 0 }}>
-            {defect.title}
+            <button type="button" className="mk-defect-open" onClick={()=>{setDraft(statusCode);setOpen(true)}}>{defect.title}</button>
           </Typography.Title>
+          <Drawer rootClassName="mk-defect-detail" title={tr("Карточка дефекта","Defect details")} open={open} size="min(568px,100vw)" onClose={()=>setOpen(false)} footer={
+           <Space wrap>
+             <Button onClick={()=>setOpen(false)}>{tr("Отмена","Cancel")}</Button>
+             <Button type="primary" disabled={draft===statusCode} loading={statusUpdating} onClick={()=>{void onStatusChange(draft).then(()=>setOpen(false)).catch(()=>{})}}>{tr("Сохранить","Save")}</Button>
+           </Space>
+          }>
+           <h3>{defect.title}</h3>
+           <p>{defect.description}</p>
+           <dl className="mk-step-details-list">
+             {resolvedScreenName&&<><dt>{tr("Экран","Screen")}</dt><dd>{resolvedScreenName}</dd></>}
+             {field("steps")&&<><dt>{tr("Шаги воспроизведения","Steps to reproduce")}</dt><dd>{field("steps")}</dd></>}
+             {field("expected")&&<><dt>{tr("Ожидалось","Expected")}</dt><dd>{field("expected")}</dd></>}
+             {field("actual")&&<><dt>{tr("Фактически","Actual")}</dt><dd>{field("actual")}</dd></>}
+           </dl>
+           <label htmlFor={"mk-status-"+defect.id}>{tr("Статус","Status")}</label>
+           <Select id={"mk-status-"+defect.id} options={statusOptions} value={draft} disabled={statusUpdating} onChange={setDraft}/>
+          </Drawer>
           <Typography.Paragraph
             style={{ whiteSpace: "pre-wrap", marginBottom: 0 }}
           >

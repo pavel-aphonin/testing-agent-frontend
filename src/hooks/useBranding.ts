@@ -29,8 +29,8 @@ export type DefaultModeTokens = {
 export const DEFAULTS: Record<"light" | "dark", DefaultModeTokens> = {
   light: {
     colorPrimary: "#D42416",
-    colorLink: "#C41D1A",
-    colorLinkHover: "#A81714",
+    colorLink: "#174EBF",
+    colorLinkHover: "#123993",
     colorBgContainer: "#ffffff",
     colorBgLayout: "#f5f5f5",
     colorBgElevated: "#ffffff",
@@ -38,10 +38,10 @@ export const DEFAULTS: Record<"light" | "dark", DefaultModeTokens> = {
   },
   dark: {
     colorPrimary: "#E03021",
-    colorLink: "#FF6B5C",
-    colorLinkHover: "#FF8A7E",
-    colorBgContainer: "#18181B",
-    colorBgLayout: "#111113",
+    colorLink: "#A4C4FF",
+    colorLinkHover: "#C3D7FF",
+    colorBgContainer: "#19191c",
+    colorBgLayout: "#0d0d0f",
     colorBgElevated: "#222226",
     colorBgSpotlight: "#2A2A30",
   },
@@ -55,8 +55,8 @@ export const DEFAULTS: Record<"light" | "dark", DefaultModeTokens> = {
  *  - Tooltips (`colorBgSpotlight`): `#2A2A30`
  */
 export const DARK_ELEVATION_DEFAULTS = {
-  colorBgLayout: "#111113",
-  colorBgContainer: "#18181B",
+  colorBgLayout: "#0d0d0f",
+  colorBgContainer: "#19191c",
   colorBgElevated: "#222226",
   colorBgSpotlight: "#2A2A30",
 } as const;
@@ -227,7 +227,7 @@ export function composeTokens(
       : typeof system?.borderRadius === "number"
       ? system.borderRadius
       : 6;
-  const fontFamily = user?.fontFamily || system?.fontFamily || undefined;
+  const fontFamily = user?.fontFamily || system?.fontFamily || '"SF Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
   const fontSize =
     typeof user?.fontSize === "number" && user.fontSize >= 12 && user.fontSize <= 18
       ? user.fontSize

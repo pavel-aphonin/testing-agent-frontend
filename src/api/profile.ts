@@ -6,6 +6,11 @@ export async function getMyProfile(): Promise<CurrentUser> {
   return response.data;
 }
 
+export async function updateMyName(name: string): Promise<CurrentUser> {
+  const response = await apiClient.patch<CurrentUser>("/users/me", { full_name: name.trim() || null });
+  return response.data;
+}
+
 export async function changeMyPassword(
   payload: ChangePasswordRequest,
 ): Promise<void> {

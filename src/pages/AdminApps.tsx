@@ -1,3 +1,5 @@
+import "./admin-design.css";
+import { AdminRecord } from "./AdminRecord";
 import {
   ApiOutlined,
   AppstoreAddOutlined,
@@ -38,6 +40,7 @@ import {
   approveOrReject,
   bundleAssetUrl,
   deletePackage,
+  listVersions,
 } from "@/api/apps";
 import { DataTable, type DataTableColumn } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
@@ -138,6 +141,14 @@ export function AdminApps() {
 
   const qc = useQueryClient();
   const nav = useNavigate();
+  const [search, setSearch] = useUrlParam("q", "", { replace: true });
+  const [reviewing, setReviewing] = useState<AppPackageRead | null>(null);
+  const [approval, setApproval] = useState<AppPackageRead | null>(null);
+  const versions = useQuery({
+    queryKey: ["app-versions", reviewing?.id],
+    queryFn: () => listVersions(reviewing!.id),
+    enabled: !!reviewing,
+  });
   const [rejectFor, setRejectFor] = useState<AppPackageRead | null>(null);
   const [rejectForm] = Form.useForm<{ rejection_reason: string }>();
   const [deleteFor, setDeleteFor] = useState<AppPackageRead | null>(null);
@@ -180,6 +191,8 @@ export function AdminApps() {
       qc.invalidateQueries({ queryKey: ["apps-store"] });
       qc.invalidateQueries({ queryKey: ["apps-store-all"] });
       closeRejectModal();
+      setApproval(null);
+      setReviewing(null);
     },
     onError: (e: unknown) => {
       const detail =
@@ -227,6 +240,7 @@ export function AdminApps() {
         title: t("adminApps.columns.name"),
         dataIndex: "name",
         key: "name",
+        toggleable: false,
         sorter: (a, b) => a.name.localeCompare(b.name),
         render: (v: unknown, rec) => (
           <div
@@ -239,16 +253,15 @@ export function AdminApps() {
           >
             <AdminPkgAvatar pkg={rec} />
             <div style={{ minWidth: 0 }}>
-              <Typography.Text
-                strong
-                style={{
-                  display: "block",
-                  whiteSpace: "normal",
-                  lineHeight: 1.3,
-                }}
-              >
-                {v as string}
-              </Typography.Text>
+              <AdminRecord
+                title={v as string}
+                section={t("adminApps.title")}
+                fields={[
+                  [isEn ? "Version" : "Версия", rec.latest_version],
+                  [t("adminApps.columns.author"), rec.author],
+                  [isEn ? "Description" : "Описание", rec.description],
+                ]}
+              />
               <Typography.Text
                 code
                 style={{
@@ -383,7 +396,7 @@ export function AdminApps() {
                 icon={<EyeOutlined />}
                 aria-label={`${t("adminApps.viewAction")}: ${rec.name}`}
                 style={{ minWidth: 28, minHeight: 28 }}
-                onClick={() => nav(`/apps/${rec.id}`)}
+                onClick={() => showApproveActions ? setReviewing(rec) : nav(`/apps/${rec.id}`)}
               />
             </Tooltip>
             {showApproveActions && rec.approval_status === "pending" && (
@@ -395,12 +408,7 @@ export function AdminApps() {
                     icon={<CheckOutlined />}
                     aria-label={`${t("adminApps.approveAction")}: ${rec.name}`}
                     style={{ minWidth: 28, minHeight: 28 }}
-                    onClick={() =>
-                      decideM.mutate({
-                        id: rec.id,
-                        payload: { approved: true },
-                      })
-                    }
+                    onClick={() => setApproval(rec)}
                     loading={
                       decideM.isPending &&
                       decideM.variables?.id === rec.id &&
@@ -441,8 +449,26 @@ export function AdminApps() {
     ];
   }
 
+  const needle = search.trim().toLocaleLowerCase();
+  const filtered = (rows: AppPackageRead[] = []) =>
+    rows.filter((row) => !needle || [row.name, row.author, row.code, row.latest_version]
+      .some((value) => value?.toLocaleLowerCase().includes(needle)));
+  const searchBox = (
+    <Input
+      allowClear
+      aria-label={isEn ? "Search apps" : "Поиск приложений"}
+      placeholder={isEn ? "Name, author or version" : "Название, автор или версия"}
+      value={search}
+      onChange={(event) => setSearch(event.target.value)}
+    />
+  );
+  const version = versions.data?.find((item) => item.version === reviewing?.latest_version);
+  const resetSearch = needle ? (
+    <Button onClick={() => setSearch("")}>{isEn ? "Clear search" : "Сбросить поиск"}</Button>
+  ) : undefined;
+
   return (
-    <>
+    <section className="admin-sheet">
       <PageHeader
         title={t("adminApps.title")}
         subtitle={t("adminApps.subtitle")}
@@ -485,17 +511,19 @@ export function AdminApps() {
                 size="small"
                 scroll={{ x: 760 }}
                 columns={makeColumns(true)}
-                dataSource={pendingQ.data}
+                leftToolbar={searchBox}
+                dataSource={filtered(pendingQ.data)}
                 loading={pendingQ.isLoading}
                 error={pendingQ.error}
                 onRetry={() => pendingQ.refetch()}
-                pagination={false}
+                pagination={{ defaultPageSize: 20 }}
                 locale={{
                   emptyText: (
                     <EmptyState
                       icon={<SafetyCertificateOutlined />}
-                      title={t("adminApps.emptyPendingTitle")}
-                      description={t("adminApps.emptyPendingDesc")}
+                      title={needle ? (isEn ? "No matches" : "Нет совпадений") : t("adminApps.emptyPendingTitle")}
+                      primaryAction={resetSearch}
+                      description={needle ? undefined : t("adminApps.emptyPendingDesc")}
                     />
                   ),
                 }}
@@ -513,7 +541,8 @@ export function AdminApps() {
                 size="small"
                 scroll={{ x: 760 }}
                 columns={makeColumns(false)}
-                dataSource={allQ.data}
+                leftToolbar={searchBox}
+                dataSource={filtered(allQ.data)}
                 loading={allQ.isLoading}
                 error={allQ.error}
                 onRetry={() => allQ.refetch()}
@@ -522,8 +551,9 @@ export function AdminApps() {
                   emptyText: (
                     <EmptyState
                       icon={<AppstoreOutlined />}
-                      title={t("adminApps.emptyAllTitle")}
-                      description={t("adminApps.emptyAllDesc")}
+                      title={needle ? (isEn ? "No matches" : "Нет совпадений") : t("adminApps.emptyAllTitle")}
+                      primaryAction={resetSearch}
+                      description={needle ? undefined : t("adminApps.emptyAllDesc")}
                     />
                   ),
                 }}
@@ -534,26 +564,85 @@ export function AdminApps() {
       />
 
       <Modal
-        title={
-          rejectFor
-            ? t("adminApps.rejectModalTitle", { name: rejectFor.name })
-            : ""
+        centered
+        rootClassName="admin-editor"
+        open={!!reviewing}
+        title={isEn ? "Review version" : "Проверка версии"}
+        width={610}
+        onCancel={() => setReviewing(null)}
+        footer={
+          <Space wrap>
+            <Button danger onClick={() => { rejectForm.resetFields(); setRejectFor(reviewing); setReviewing(null); }}>
+              {t("adminApps.rejectAction")}
+            </Button>
+            <Button onClick={() => setReviewing(null)}>{t("common.cancel")}</Button>
+            <Button type="primary" onClick={() => { setApproval(reviewing); setReviewing(null); }}>
+              {t("adminApps.approveAction")}
+            </Button>
+          </Space>
         }
+      >
+        {reviewing && (
+          <Form layout="vertical">
+            <Form.Item label={isEn ? "App" : "Приложение"}>
+              <Input readOnly value={reviewing.name} />
+            </Form.Item>
+            <Form.Item label={isEn ? "Permissions" : "Права"}>
+              <Input.TextArea readOnly autoSize value={versions.isLoading ? "…" : version ?
+                version.manifest.permissions_required?.join(", ") || (isEn ? "None requested" : "Не запрошены")
+                : isEn ? "Version unavailable" : "Версия недоступна"} />
+            </Form.Item>
+            <Form.Item label={t("adminApps.columns.author")}><Input readOnly value={reviewing.author ?? "—"} /></Form.Item>
+            <Form.Item label={isEn ? "Version" : "Версия"}><Input readOnly value={reviewing.latest_version ?? "—"} /></Form.Item>
+            <Form.Item label={isEn ? "Release notes" : "Изменения"}>
+              <Input.TextArea readOnly autoSize={{ minRows: 2, maxRows: 5 }} value={version?.changelog || reviewing.description || "—"} />
+            </Form.Item>
+            <Button type="link" onClick={() => nav(`/apps/${reviewing.id}`)}>{t("adminApps.viewAction")}</Button>
+          </Form>
+        )}
+      </Modal>
+
+      <Modal
+        centered
+        rootClassName="admin-editor"
+        open={!!approval}
+        title={isEn ? "Publish this version?" : "Опубликовать версию?"}
+        onCancel={() => { if (!decideM.isPending) setApproval(null); }}
+        okText={t("adminApps.approveAction")}
+        cancelText={t("common.cancel")}
+        cancelButtonProps={{ disabled: decideM.isPending }}
+        confirmLoading={decideM.isPending}
+        onOk={() => {
+          if (approval && !decideM.isPending) decideM.mutate({ id: approval.id, payload: { approved: true } });
+        }}
+      >
+        {approval && `${approval.name} · ${approval.latest_version ?? "—"}`}
+      </Modal>
+
+      <Modal
+        rootClassName="admin-editor mk-admin-form"
+        title={isEn ? "Reason for rejection" : "Причина отказа"}
+        closable={!decideM.isPending}
         open={Boolean(rejectFor)}
-        width="min(480px, calc(100vw - 24px))"
-        onCancel={closeRejectModal}
+        centered
+        width="min(612px, calc(100vw - 24px))"
+        onCancel={() => { if (!decideM.isPending) closeRejectModal(); }}
+        cancelButtonProps={{ disabled: decideM.isPending }}
         onOk={() => rejectForm.submit()}
         okText={t("adminApps.rejectConfirmBtn")}
         cancelText={t("common.cancel")}
-        okButtonProps={{ danger: true }}
+        okButtonProps={{ danger: true, "aria-label": t("adminApps.rejectModalTitle", { name: rejectFor?.name }) }}
         confirmLoading={decideM.isPending}
         destroyOnHidden
       >
         <Form
           form={rejectForm}
+          requiredMark={false}
+          disabled={decideM.isPending}
+          scrollToFirstError={{ focus: true }}
           layout="vertical"
           onFinish={(values) => {
-            if (!rejectFor) return;
+            if (!rejectFor || decideM.isPending) return;
             decideM.mutate({
               id: rejectFor.id,
               payload: {
@@ -565,7 +654,7 @@ export function AdminApps() {
         >
           <Form.Item
             name="rejection_reason"
-            label={t("adminApps.rejectReasonLabel")}
+            label={isEn ? "Reason for rejection (required)" : "Причина отказа (обязательно)"}
             rules={[
               {
                 required: true,
@@ -576,14 +665,18 @@ export function AdminApps() {
           >
             <Input.TextArea
               autoFocus
-              rows={4}
+              autoSize={{ minRows: 1, maxRows: 6 }}
               placeholder={t("adminApps.rejectReasonPlaceholder")}
             />
+          </Form.Item>
+          <Form.Item label={isEn ? "Version" : "Версия"} htmlFor="rejected-version">
+            <Input id="rejected-version" readOnly value={rejectFor?.latest_version ?? "—"} />
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
+        rootClassName="admin-editor"
         title={
           deleteFor
             ? t("adminApps.deleteModalTitle", { name: deleteFor.name })
@@ -605,6 +698,6 @@ export function AdminApps() {
       >
         <Typography.Text>{t("adminApps.deleteModalDesc")}</Typography.Text>
       </Modal>
-    </>
+    </section>
   );
 }

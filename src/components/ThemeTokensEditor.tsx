@@ -3,6 +3,7 @@ import {
   ColorPicker,
   ConfigProvider,
   InputNumber,
+  Modal,
   Select,
   Space,
   theme as antdTheme,
@@ -66,7 +67,9 @@ export function ThemeTokensEditor({
   labels,
   allowFontSize = false,
 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [resetOpen, setResetOpen] = useState(false);
+  const en = i18n.language.startsWith("en");
   const { token } = antdTheme.useToken();
   const [draft, setDraft] = useState<ThemeTokens>(() =>
     cloneWithDefaults(value, baseTokens),
@@ -163,9 +166,7 @@ export function ThemeTokensEditor({
           {keys.map((rowKey) => {
             const modeTokens = draft[mode] ?? {};
             const v: string = ((modeTokens[rowKey] as
-              | string
-              | null
-              | undefined) ||
+              string | null | undefined) ||
               effectiveBase[rowKey] ||
               "#000000") as string;
             const rowTitle = t(`themeTokens.rows.${rowKey}.title`);
@@ -276,7 +277,12 @@ export function ThemeTokensEditor({
               t("themeTokens.groupSurfaces"),
               SURFACE_KEYS,
             )}
-            {group(mode, modeLabel, t("themeTokens.groupSidebar"), SIDEBAR_KEYS)}
+            {group(
+              mode,
+              modeLabel,
+              t("themeTokens.groupSidebar"),
+              SIDEBAR_KEYS,
+            )}
           </div>
         );
       })}
@@ -387,8 +393,7 @@ export function ThemeTokensEditor({
                       onChange={(v) =>
                         setDraft((d) => ({
                           ...d,
-                          fontFamily:
-                            !v || v === DEFAULT_FONT_VALUE ? null : v,
+                          fontFamily: !v || v === DEFAULT_FONT_VALUE ? null : v,
                         }))
                       }
                       style={{ width: "100%", minWidth: 240 }}
@@ -409,9 +414,7 @@ export function ThemeTokensEditor({
               }}
             >
               <div>
-                <div
-                  style={{ fontSize: 12, fontWeight: 500, marginBottom: 2 }}
-                >
+                <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 2 }}>
                   {t("themeTokens.fontSizeTitle")}
                 </div>
                 <div
@@ -457,9 +460,31 @@ export function ThemeTokensEditor({
           {saveBtnLabel}
         </Button>
         {resetBtnLabel !== null && (
-          <Button onClick={resetAll} disabled={saving}>
-            {resetBtnLabel}
-          </Button>
+          <>
+            <Button onClick={() => setResetOpen(true)} disabled={saving}>
+              {resetBtnLabel}
+            </Button>
+            <Modal
+              centered
+              open={resetOpen}
+              title={
+                en
+                  ? "Restore default appearance?"
+                  : "Вернуть системное оформление?"
+              }
+              okText={en ? "Reset" : "Сбросить"}
+              cancelText={t("common.cancel")}
+              onCancel={() => setResetOpen(false)}
+              onOk={() => {
+                resetAll();
+                setResetOpen(false);
+              }}
+            >
+              {en
+                ? "Your custom palette will be cleared when you save."
+                : "Индивидуальная палитра будет удалена после сохранения."}
+            </Modal>
+          </>
         )}
       </Space>
 
@@ -558,8 +583,7 @@ function cloneWithDefaults(
     dark: mode("dark"),
     borderRadius:
       typeof v?.borderRadius === "number" ? v.borderRadius : fallbackRadius,
-    fontFamily:
-      v?.fontFamily !== undefined ? v.fontFamily : fallbackFont,
+    fontFamily: v?.fontFamily !== undefined ? v.fontFamily : fallbackFont,
     fontSize: typeof v?.fontSize === "number" ? v.fontSize : fallbackSize,
   };
 }
@@ -608,7 +632,8 @@ function cleanForWire(
 
   const radius = t.borderRadius === baseRadius ? undefined : t.borderRadius;
   const currentFont = (t.fontFamily ?? "").trim() || null;
-  const font = currentFont === baseFont ? undefined : (currentFont ?? undefined);
+  const font =
+    currentFont === baseFont ? undefined : (currentFont ?? undefined);
   const size = t.fontSize === baseSize ? undefined : t.fontSize;
 
   if (

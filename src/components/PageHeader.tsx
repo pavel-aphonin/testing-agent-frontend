@@ -50,7 +50,7 @@ export function PageHeader({
   };
 
   return (
-    <div
+    <div className="mk-page-header"
       style={{
         display: "flex",
         alignItems: "flex-start",
@@ -106,7 +106,7 @@ export function PageHeader({
       </div>
 
       {(onRefresh || actions) && (
-        <Space wrap size={8} style={{ alignItems: "center", flexShrink: 0 }}>
+        <Space wrap size={8} style={{ alignItems: "center", minWidth: 0 }}>
           {onRefresh && (
             <Button
               icon={<ReloadOutlined />}

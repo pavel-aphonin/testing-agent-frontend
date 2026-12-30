@@ -1,18 +1,25 @@
-import { BarChartOutlined, StopOutlined } from "@ant-design/icons";
+import {
+  ReloadOutlined,
+  BarChartOutlined,
+  StopOutlined,
+  ArrowRightOutlined,
+  AimOutlined,
+  MobileOutlined,
+  NodeIndexOutlined,
+  ClockCircleOutlined,
+  FullscreenOutlined,
+  CloseOutlined,
+  ArrowLeftOutlined,
+} from "@ant-design/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
   Card,
-  Col,
+  Modal,
   Image,
-  Popconfirm,
   Progress,
-  Row,
   Skeleton,
-  Space,
-  Statistic,
-  Tag,
   Tooltip,
   Typography,
   theme,
@@ -24,10 +31,18 @@ import { useNavigate, useParams } from "react-router-dom";
 import { apiClient, toWsBaseUrl } from "@/api/client";
 import { cancelRun, getRunResults } from "@/api/runs";
 import { BootProgress } from "@/components/BootProgress";
-import { EventsTimeline, type TimelineEvent } from "@/components/EventsTimeline";
+import {
+  EventsTimeline,
+  type TimelineEvent,
+} from "@/components/EventsTimeline";
 import { forgetView, viewKey } from "@/api/localDemo";
 import { LiveMirror } from "@/components/LiveMirror";
-import { PageHeader } from "@/components/PageHeader";
+import {
+  RunMetric,
+  RunClock,
+  RunStatusPill,
+  useRunCopy,
+} from "@/components/runs/RunDesign";
 import { buildDisambiguatedScreenNames } from "@/components/graph/graphTextUtils";
 import { useSystemDict } from "@/hooks/useSystemDictionaries";
 import { useAuthStore } from "@/store/auth";
@@ -38,8 +53,8 @@ import {
   formatHumanRunTiming,
   humanizeAppDisplayName,
 } from "@/utils/humanize";
+import "@/components/runs/report-details.css";
 import { notify } from "@/utils/notify";
-import { useTagColorProps } from "@/utils/tagColor";
 
 interface SnapshotEvent {
   type: "snapshot";
@@ -171,18 +186,6 @@ function sanitizeCancelledDescription(
   return s;
 }
 
-const STATUS_COLOR: Record<string, string> = {
-  pending: "default",
-  queued: "default",
-  starting: "processing",
-  booting: "processing",
-  installing: "processing",
-  running: "processing",
-  completed: "success",
-  failed: "error",
-  cancelled: "warning",
-};
-
 const CANCELLABLE_STATUSES = new Set<string>([
   "pending",
   "queued",
@@ -208,7 +211,11 @@ export function RunProgress() {
   const modesDict = useSystemDict("exploration-modes");
   const statusesDict = useSystemDict("run-statuses");
   const platformsDict = useSystemDict("platforms");
-  const tagColorProps = useTagColorProps();
+  const tr = useRunCopy();
+  const [stopping, setStopping] = useState<string>();
+  const [expanded, setExpanded] = useState(false);
+  const [screensOpen, setScreensOpen] = useState(false);
+  const [waitingFor, setWaitingFor] = useState<string>();
 
   const { token: themeToken } = theme.useToken();
   const [snapshot, setSnapshot] = useState<SnapshotEvent | null>(null);
@@ -217,9 +224,15 @@ export function RunProgress() {
     "connecting" | "open" | "closed" | "error"
   >("connecting");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const retryConnection = useRef<(()=>void)|null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const localDemo = Boolean(runId && viewKey(runId)) ||
-    Boolean(snapshot && snapshot.run.id === runId && snapshot.run.app_file_path?.startsWith("local:"));
+  const localDemo =
+    Boolean(runId && viewKey(runId)) ||
+    Boolean(
+      snapshot &&
+      snapshot.run.id === runId &&
+      snapshot.run.app_file_path?.startsWith("local:"),
+    );
   const terminalRef = useRef(false);
 
   useEffect(() => {
@@ -252,9 +265,12 @@ export function RunProgress() {
       };
 
       ws.onmessage = (msgEvent) => {
+        if(unmounted || wsRef.current!==ws)return;
         try {
           const parsed = JSON.parse(msgEvent.data);
           if (parsed.type === "snapshot") {
+            if(parsed.run?.id!==runId)return;
+            setEvents([]);
             setSnapshot(parsed as SnapshotEvent);
             if (TERMINAL_STATUSES.has(parsed.run?.status)) {
               terminalRef.current = true;
@@ -283,8 +299,9 @@ export function RunProgress() {
       ws.onclose = (e) => {
         if (unmounted) return;
         setConnState("closed");
-        if (e.code === 1008 && e.reason) {
-          setErrorMsg(e.reason);
+        if (e.code === 1008) {
+          retryConnection.current=null;
+          setErrorMsg(e.reason||tr("Доступ к трансляции закрыт.","You cannot access this stream."));
           return;
         }
         if (!terminalRef.current) {
@@ -293,9 +310,15 @@ export function RunProgress() {
       };
     };
 
+    retryConnection.current=()=>{
+      if(wsRef.current && wsRef.current.readyState<WebSocket.CLOSING)return;
+      if(reconnectTimer)clearTimeout(reconnectTimer);
+      connectWs();
+    };
     connectWs();
 
     return () => {
+      retryConnection.current=null;
       unmounted = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       const cur = wsRef.current;
@@ -314,7 +337,8 @@ export function RunProgress() {
           (e.type === "status_change" && e.new_status) || e.type === "error",
       );
     if (lastTerminalOrStatus?.type === "error") return "failed";
-    return (lastTerminalOrStatus?.new_status ?? snapshot.run.status) as RunStatus;
+    return (lastTerminalOrStatus?.new_status ??
+      snapshot.run.status) as RunStatus;
   }, [snapshot, events]);
 
   // Periodic 5s lightweight status sync while active (3s when WS is reconnecting)
@@ -338,6 +362,8 @@ export function RunProgress() {
           terminalRef.current = true;
         }
         if (TERMINAL_STATUSES.has(res.run.status) || connState !== "open") {
+          // A refreshed snapshot already contains earlier status and step events.
+          setEvents([]);
           setSnapshot({
             type: "snapshot",
             run: {
@@ -566,12 +592,15 @@ export function RunProgress() {
   });
 
   const isTerminal = Boolean(snapshot) && TERMINAL_STATUSES.has(currentStatus);
+  const queued =
+    currentStatus === "pending" || String(currentStatus) === "queued";
   const showLiveMirror =
     Boolean(snapshot) &&
     !isTerminal &&
     !terminalRef.current &&
-    ACTIVE_MIRROR_STATUSES.has(String(currentStatus));
+    (queued || ACTIVE_MIRROR_STATUSES.has(String(currentStatus)));
 
+  useEffect(()=>{if(isTerminal)setExpanded(false)},[isTerminal]);
   const finalCapturedScreen = useMemo(() => {
     if (!isTerminal || !snapshot) return null;
     const screensWithShot = snapshot.screens.filter((s) =>
@@ -647,10 +676,9 @@ export function RunProgress() {
     t(`newRunModal.modes.${modeCode}`, {
       defaultValue: modeCode,
     });
-  const compactMode = (compactDictLabel(fullModeLabel) || fullModeLabel).replace(
-    /\bAI-only\b/gi,
-    "AI Only",
-  );
+  const compactMode = (
+    compactDictLabel(fullModeLabel) || fullModeLabel
+  ).replace(/\bAI-only\b/gi, "AI Only");
   const modeTooltip =
     modeRef?.description ||
     (compactMode !== fullModeLabel ? fullModeLabel : undefined);
@@ -684,65 +712,6 @@ export function RunProgress() {
     isEn,
   });
 
-  const humanProgressSubtitle = snapshot ? (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        flexWrap: "wrap",
-        columnGap: 10,
-        rowGap: 4,
-      }}
-    >
-      <Tooltip
-        title={
-          appDisplay.technicalId
-            ? isEn
-              ? `Package ID: ${appDisplay.technicalId}`
-              : `Идентификатор приложения: ${appDisplay.technicalId}`
-            : undefined
-        }
-      >
-        <span style={{ color: themeToken.colorText, fontWeight: 500 }}>
-          {appDisplay.title}
-        </span>
-      </Tooltip>
-      <span aria-hidden="true" style={{ opacity: 0.45 }}>
-        ·
-      </span>
-      <span>{deviceAndOs}</span>
-      <span aria-hidden="true" style={{ opacity: 0.45 }}>
-        ·
-      </span>
-      <Tooltip title={modeTooltip}>
-        <Tag
-          {...tagColorProps(modeRef?.color, {
-            margin: 0,
-            fontSize: 12,
-            lineHeight: "18px",
-          })}
-        >
-          {compactMode}
-        </Tag>
-      </Tooltip>
-      {(snapshot.run.parallel_workers ?? 1) > 1 && (
-        <Tag {...tagColorProps("geekblue", { margin: 0, fontSize: 12 })}>
-          {t("runProgress.parallelBadge", {
-            count: snapshot.run.parallel_workers,
-          })}
-        </Tag>
-      )}
-      <span aria-hidden="true" style={{ opacity: 0.45 }}>
-        ·
-      </span>
-      <Tooltip title={runTiming.tooltip}>
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>
-          {runTiming.summary}
-        </span>
-      </Tooltip>
-    </div>
-  ) : undefined;
-
   const pageTitle = snapshot?.run.title
     ? snapshot.run.title
     : snapshot?.run.created_at
@@ -755,77 +724,163 @@ export function RunProgress() {
     snapshot?.run.error_message,
   );
 
+  const step = latestStats?.step ?? latestStats?.steps_completed ?? edgesCount;
+  const stepVal = typeof step === "number" ? step : edgesCount;
+  const budget =
+    typeof latestStats?.max_steps === "number"
+      ? latestStats.max_steps
+      : snapshot?.run.max_steps;
+  const exceedsBudget = Boolean(budget && stepVal > budget);
+  const percent =
+    currentStatus === "completed"
+      ? 100
+      : Math.max(
+          0,
+          Math.min(
+            isTerminal ? 100 : 99,
+            Math.round(budget ? (stepVal / budget) * 100 : 0),
+          ),
+        );
+  const clock = (
+    <RunClock
+      start={snapshot?.run.started_at}
+      end={snapshot?.run.finished_at}
+      active={!isTerminal}
+    />
+  );
+  const running = LIVE_RUNNING_STATUSES.has(currentStatus);
+  const connection = !isTerminal && (
+    <RunStatusPill
+      status={
+        localDemo
+          ? "local"
+          : connState === "open"
+            ? "connected"
+            : connState === "connecting"
+              ? "connecting"
+              : "failed"
+      }
+    >
+      {localDemo
+        ? t("newRunModal.localProgress")
+        : connState === "open"
+          ? tr("Подключено", "Connected")
+          : connState === "connecting"
+            ? t("runProgress.wsReconnecting")
+            : t("runProgress.wsLost")}
+    </RunStatusPill>
+  );
+  useEffect(() => {
+    if (currentStatus === "completed" && waitingFor && waitingFor === runId)
+      navigate("/runs/" + runId + "/results", { replace: true });
+  }, [waitingFor, runId, currentStatus, navigate]);
+  useEffect(() => {
+    if (!expanded) return;
+    const container=document.querySelector<HTMLElement>(".mk-live-view.expanded");
+    const original=document.body.style.overflow;
+    document.body.style.overflow="hidden";
+    const controls=()=>Array.from(container?.querySelectorAll<HTMLElement>("button:not([disabled]),a[href]")??[]);
+    controls()[0]?.focus();
+    const leave = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpanded(false);
+      if(e.key==="Tab"){
+        const items=controls();
+        const start=items[0],end=items[items.length-1];
+        if(e.shiftKey&&document.activeElement===start){e.preventDefault();end?.focus()}
+        if(!e.shiftKey&&document.activeElement===end){e.preventDefault();start?.focus()}
+      }
+    };
+    window.addEventListener("keydown", leave);
+    return () => {document.body.style.overflow=original;window.removeEventListener("keydown", leave)};
+  }, [expanded]);
+  const actions = (
+    <>
+      {canCancel && (
+        <Button
+          className="mk-stop"
+          icon={<StopOutlined />}
+          onClick={() => setStopping(runId)}
+          loading={cancelMutation.isPending}
+        >
+          {tr("Остановить", "Stop")}
+        </Button>
+      )}
+      {currentStatus === "failed" &&
+        (user?.is_superuser || perms.includes("runs.create")) && (
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={() => navigate("/runs?new=1")}
+          >
+            {tr("Повторить", "Retry")}
+          </Button>
+        )}
+      {isTerminal && (
+        <Button
+          type="primary"
+          icon={<BarChartOutlined />}
+          onClick={() => navigate(`/runs/${runId}/results`)}
+        >
+          {t("runProgress.goToResults")}
+        </Button>
+      )}
+    </>
+  );
+  const bar = (
+    <Progress
+      className="mk-step-bar"
+      aria-label={tr("Прогресс исследования", "Exploration progress")}
+      percent={percent}
+      showInfo={false}
+      strokeColor={
+        currentStatus === "completed"
+          ? "var(--mk-green)"
+          : currentStatus === "cancelled"
+            ? "var(--mk-muted)"
+            : "var(--mk-red)"
+      }
+      railColor="var(--mk-soft)"
+    />
+  );
   return (
-    <div style={{ width: "100%" }}>
-      <PageHeader
-        backTo="/runs"
-        title={pageTitle}
-        subtitle={humanProgressSubtitle}
-        badge={
-          <Space size={8} wrap>
-            <Tag
-              {...tagColorProps(
-                statusRef?.color ?? STATUS_COLOR[currentStatus] ?? "default",
-                { margin: 0 },
-              )}
+    <section className="run-page mk-progress">
+      <header className="mk-heading">
+        <div className="mk-wide">
+          <h1>{pageTitle}</h1>
+          {snapshot && (
+            <p
+              title={[
+                runTiming.summary,
+                runTiming.tooltip,
+                appDisplay.technicalId,
+                modeTooltip,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             >
-              {!isTerminal && LIVE_RUNNING_STATUSES.has(currentStatus) && (
-                <span className="ta-live-dot" />
-              )}
-              {statusLabel}
-            </Tag>
-            {!isTerminal && (
-              <Tag
-                {...tagColorProps(connState === "open" ? "green" : "default", {
-                  margin: 0,
-                })}
-              >
-                {localDemo ? t("newRunModal.localProgress") : connState === "open" ? (
-                  <>
-                    <span className="ta-live-dot" />
-                    {t("runProgress.wsConnected")}
-                  </>
-                ) : connState === "connecting" ? (
-                  t("runProgress.wsReconnecting")
-                ) : (
-                  t("runProgress.wsLost")
-                )}
-              </Tag>
-            )}
-          </Space>
-        }
-        actions={
-          <>
-            {canCancel && (
-              <Popconfirm
-                title={t("runProgress.cancelConfirmTitle")}
-                description={t("runProgress.cancelConfirmDesc")}
-                onConfirm={() => cancelMutation.mutateAsync()}
-                okText={t("runProgress.cancelButton")}
-                cancelText={t("runProgress.continueButton")}
-                okButtonProps={{ danger: true }}
-              >
-                <Button
-                  danger
-                  icon={<StopOutlined />}
-                  loading={cancelMutation.isPending}
-                >
-                  {t("runProgress.cancelButton")}
-                </Button>
-              </Popconfirm>
-            )}
-            {isTerminal && (
-              <Button
-                type="primary"
-                icon={<BarChartOutlined />}
-                onClick={() => navigate(`/runs/${runId}/results`)}
-              >
-                {t("runProgress.goToResults")}
-              </Button>
-            )}
-          </>
-        }
-      />
+              {deviceAndOs}　 ·　 {appDisplay.title} · {compactMode}
+              {(snapshot.run.parallel_workers ?? 1) > 1 &&
+                " · " +
+                  t("runProgress.parallelBadge", {
+                    count: snapshot.run.parallel_workers,
+                  })}
+            </p>
+          )}
+        </div>
+        <div className="mk-compact">
+          <h1>{tr("Исследование", "Exploration")}</h1>
+          <p>
+            {pageTitle}　/　{appDisplay.title}
+          </p>
+        </div>
+        <div className="mk-wide">
+          <div className="mk-heading-actions">
+            <RunStatusPill status={running ? "connected" : currentStatus}>
+              {running ? tr("Идёт исследование", "In progress") : statusLabel}
+            </RunStatusPill>
+            {actions}
+          </div>
+        </div>
+      </header>
 
       {errorMsg && (
         <Alert
@@ -865,248 +920,127 @@ export function RunProgress() {
         <>
           <BootProgress events={timelineEvents} status={currentStatus} />
 
-      <Row gutter={[16, 16]}>
-        {/* Left column: stats + screens + live events */}
-        <Col
-          xs={24}
-          xl={showLiveMirror || (isTerminal && finalShotUrl) ? 14 : 24}
-        >
-          <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-            <Col xs={24} sm={8}>
-              <Card style={{ height: "100%" }}>
-                <Statistic
-                  title={t("runProgress.screensDiscovered")}
-                  value={allScreens.length}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={8}>
-              <Card style={{ height: "100%" }}>
-                <Statistic
-                  title={t("runProgress.edges")}
-                  value={edgesCount}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={8}>
-              <Card style={{ height: "100%" }}>
-                {(() => {
-                  const st = latestStats;
-                  const stepVal =
-                    typeof st?.step === "number"
-                      ? st.step
-                      : typeof st?.steps_completed === "number"
-                        ? st.steps_completed
-                        : edgesCount > 0
-                          ? edgesCount
-                          : null;
-                  const maxSteps =
-                    typeof st?.max_steps === "number"
-                      ? st.max_steps
-                      : typeof snapshot?.run.max_steps === "number"
-                        ? snapshot.run.max_steps
-                        : null;
-                  const exceedsBudget =
-                    stepVal !== null &&
-                    maxSteps !== null &&
-                    maxSteps > 0 &&
-                    stepVal > maxSteps;
-                  const displayValue =
-                    stepVal === null
-                      ? "—"
-                      : exceedsBudget
-                        ? `${stepVal}`
-                        : maxSteps !== null && maxSteps > 0
-                          ? `${stepVal} / ${maxSteps}`
-                          : `${stepVal}`;
-
-                  const showBar =
-                    !exceedsBudget &&
-                    stepVal !== null &&
-                    maxSteps !== null &&
-                    maxSteps > 0;
-
-                  const rawPct =
-                    showBar && maxSteps
-                      ? Math.round((stepVal / maxSteps) * 100)
-                      : 0;
-                  const progressPct =
-                    currentStatus === "completed"
-                      ? 100
-                      : Math.max(0, Math.min(isTerminal ? 100 : 99, rawPct));
-
-                  const progressStatus:
-                    | "exception"
-                    | "success"
-                    | "active"
-                    | "normal" =
-                    currentStatus === "failed"
-                      ? "exception"
-                      : currentStatus === "completed"
-                        ? "success"
-                        : !isTerminal && LIVE_RUNNING_STATUSES.has(currentStatus)
-                          ? "active"
-                          : "normal";
-
-                  const stepTitle =
-                    currentStatus === "completed"
-                      ? t("runProgress.totalSteps", { defaultValue: "Всего шагов" })
-                      : currentStatus === "cancelled" || currentStatus === "failed"
-                        ? t("runProgress.stoppedAtStep", {
-                            defaultValue: "Остановлен на шаге",
-                          })
-                        : t("runProgress.currentStep");
-
-                  return (
-                    <>
-                      <Statistic
-                        title={stepTitle}
-                        value={displayValue}
-                        suffix={
-                          exceedsBudget ? (
-                            <Typography.Text
-                              type="secondary"
-                              style={{ fontSize: 12, fontWeight: 400 }}
-                            >
-                              {t("runProgress.scenarioAndExplore")}
-                            </Typography.Text>
-                          ) : undefined
-                        }
-                        styles={
-                          exceedsBudget
-                            ? {
-                                content: {
-                                  whiteSpace: "normal",
-                                  display: "flex",
-                                  flexWrap: "wrap",
-                                  alignItems: "baseline",
-                                  columnGap: 6,
-                                  rowGap: 2,
-                                },
-                              }
-                            : undefined
-                        }
-                      />
-                      {showBar && (
-                        <Progress
-                          percent={progressPct}
-                          size="small"
-                          showInfo={false}
-                          status={progressStatus}
-                          strokeColor={
-                            currentStatus === "cancelled"
-                              ? themeToken.colorTextTertiary
-                              : undefined
-                          }
-                          style={{ marginTop: 6, marginBottom: -4 }}
-                        />
-                      )}
-                    </>
-                  );
-                })()}
-              </Card>
-            </Col>
-          </Row>
-
-          <Row gutter={[16, 16]}>
-            <Col xs={24} xl={11}>
-              <Card
-                title={`${t("runResults.screens")} (${allScreens.length})`}
-                size="small"
-                style={{ height: 480, display: "flex", flexDirection: "column" }}
-                styles={{
-                  body: {
-                    flex: 1,
-                    minHeight: 0,
-                    overflowY: "auto",
-                    padding: "6px 12px",
-                  },
-                }}
+          <div className="mk-wide">
+            <div className="mk-metrics">
+              <RunMetric name={tr("Шаг", "Step")} icon={<AimOutlined />}>
+                {stepVal}
+                {budget && !exceedsBudget ? " / " + budget : ""}
+              </RunMetric>
+              <button
+                className="mk-click-metric"
+                onClick={() => setScreensOpen(true)}
               >
-                {allScreens.length === 0 ? (
-                  <Typography.Paragraph
-                    type="secondary"
-                    style={{ padding: 24, textAlign: "center", margin: 0 }}
-                  >
-                    {t("runProgress.noScreensYet")}
-                  </Typography.Paragraph>
-                ) : (
-                  <div role="list" aria-label={t("runResults.screens")}>
-                    {allScreens.map((item, idx) => {
-                      const disambiguated =
-                        screenNamesMap.get(item.screen_id_hash) ?? item.name;
-                      return (
-                        <div
-                          key={item.screen_id_hash}
-                          role="listitem"
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 12,
-                            padding: "7px 2px",
-                            borderBottom:
-                              idx < allScreens.length - 1
-                                ? `1px solid ${themeToken.colorSplit}`
-                                : undefined,
-                          }}
-                        >
-                          <Tooltip title={`${idx + 1}. ${disambiguated}`}>
-                            <Typography.Text
-                              strong
-                              ellipsis
-                              style={{
-                                flex: 1,
-                                minWidth: 0,
-                                marginRight: 4,
-                                fontSize: 13,
-                                lineHeight: 1.35,
-                              }}
-                            >
-                              <Typography.Text
-                                type="secondary"
-                                style={{
-                                  fontWeight: 400,
-                                  marginRight: 5,
-                                  fontVariantNumeric: "tabular-nums",
-                                }}
-                              >
-                                {idx + 1}.
-                              </Typography.Text>{" "}
-                              {disambiguated}
-                            </Typography.Text>
-                          </Tooltip>{" "}
-                          <Tooltip title={item.screen_id_hash}>
-                            <span
-                              style={{
-                                fontSize: 10.5,
-                                lineHeight: "18px",
-                                paddingInline: 6,
-                                borderRadius: 4,
-                                fontFamily: "monospace",
-                                color: themeToken.colorTextSecondary,
-                                background: themeToken.colorFillQuaternary,
-                                flexShrink: 0,
-                                marginLeft: 4,
-                              }}
-                            >
-                              {item.screen_id_hash.slice(0, 8)}
-                            </span>
-                          </Tooltip>
-                        </div>
-                      );
-                    })}
+                <RunMetric
+                  name={tr("Экраны", "Screens")}
+                  icon={<MobileOutlined />}
+                >
+                  {allScreens.length}
+                </RunMetric>
+              </button>
+              <RunMetric
+                name={tr("Переходы", "Transitions")}
+                icon={<NodeIndexOutlined />}
+              >
+                {edgesCount}
+              </RunMetric>
+              <RunMetric
+                name={tr("Время", "Duration")}
+                icon={<ClockCircleOutlined />}
+              >
+                {clock}
+              </RunMetric>
+            </div>
+            {exceedsBudget ? <p>{t("runProgress.scenarioAndExplore")}</p> : bar}
+          </div>
+          <div className="mk-compact mk-mobile-info">
+            <h2>
+              {running ? tr("Исследование идёт", "In progress") : statusLabel}
+            </h2>
+            <p>
+              {tr("Шаг", "Step")} {stepVal}{" "}
+              {budget ? tr(" · лимит ", " · budget ") + budget : ""} · {clock}
+            </p>
+            {bar}
+            {connection}
+          </div>
+          <div
+            className={
+              "mk-workarea" +
+              (showLiveMirror || (isTerminal && finalShotUrl)
+                ? ""
+                : " mk-no-preview")
+            }
+          >
+            {(showLiveMirror || (isTerminal && finalShotUrl)) && (
+              <div className={"mk-live-view" + (expanded ? " expanded" : "")} role={expanded?"dialog":undefined} aria-modal={expanded||undefined} aria-labelledby={expanded?"mk-live-title":undefined}>
+                <header>
+                  <h2 id="mk-live-title">
+                    {expanded?tr("Экран устройства","Device screen")+"　/　"+pageTitle:showLiveMirror
+                      ? tr("Экран приложения", "App screen")
+                      : t("runProgress.finalScreen")}
+                  </h2>
+                  {expanded&&connection}
+                  <Button
+                    type="text"
+                    icon={expanded?<CloseOutlined/>:<FullscreenOutlined />}
+                    aria-pressed={expanded}
+                    onClick={() => setExpanded(!expanded)}
+                    aria-label={
+                      expanded
+                        ? tr("Свернуть", "Collapse")
+                        : tr("Развернуть", "Expand")
+                    }
+                  />
+                </header>
+                {showLiveMirror && queued ? (
+                  <div className="mk-queue">
+                    <ClockCircleOutlined />
+                    {tr(
+                      "Подбираем свободное устройство.",
+                      "Finding an available device.",
+                    )}
                   </div>
+                ) : showLiveMirror && localDemo && !viewKey(runId) ? (
+                  <div className="mk-queue mk-stream-remote" role="status">
+                    <MobileOutlined/>
+                    <strong>{tr("Просмотр недоступен","Preview unavailable")}</strong>
+                    {tr("Откройте вкладку, в которой запустили исследование на Mac.","Open the tab where you started this run on your Mac.")}
+                    <Button onClick={()=>navigate("/runs")}>{tr("Все запуски","All runs")}</Button>
+                  </div>
+                ) : showLiveMirror && !localDemo && (connState==="closed" || connState==="error") ? (
+                  <div className="mk-queue mk-stream-lost" role="status">
+                    <MobileOutlined/>
+                    {errorMsg||tr("Связь с Mac прервана. Восстанавливаем соединение…","Connection to the Mac lost. Reconnecting…")}
+                    {retryConnection.current && <Button onClick={()=>retryConnection.current?.()}>{tr("Повторить","Retry")}</Button>}
+                  </div>
+                ) : showLiveMirror && ["starting","booting","installing"].includes(currentStatus) ? (
+                  <div className="mk-queue mk-stream-boot" role="status"><ClockCircleOutlined/>{tr("Подготовка устройства","Preparing device")}</div>
+                ) : showLiveMirror ? (
+                  <LiveMirror runId={runId} local={localDemo} />
+                ) : (
+                  <Image
+                    src={finalShotUrl ?? undefined}
+                    alt={
+                      finalCapturedScreen?.name ?? t("runProgress.finalScreen")
+                    }
+                    style={{
+                      maxHeight: 460,
+                      maxWidth: "100%",
+                      objectFit: "contain",
+                      borderRadius: 8,
+                      background: themeToken.colorFillQuaternary,
+                    }}
+                    preview
+                  />
                 )}
-              </Card>
-            </Col>
-            <Col xs={24} xl={13}>
-              <Card
-                title={t("runProgress.events")}
-                size="small"
-                style={{ height: 480, display: "flex", flexDirection: "column" }}
-                styles={{ body: { padding: 0, flex: 1, minHeight: 0 } }}
-              >
+              </div>
+            )}
+            <div className="mk-events">
+              <header className="mk-wide">
+                <h2>{tr("События", "Events")}</h2>
+                {connection}
+              </header>
+              <div className="mk-events-list">
                 <EventsTimeline
                   events={timelineEvents}
                   language={lang}
@@ -1114,60 +1048,149 @@ export function RunProgress() {
                   emptyText={t("runProgress.noEvents")}
                   screenNames={screenNamesMap}
                 />
-              </Card>
-            </Col>
-          </Row>
-        </Col>
-
-        {/* Right column: live simulator mirror ONLY while actively running; final captured screenshot once terminal */}
-        {showLiveMirror ? (
-          <Col xs={24} xl={10}>
-            <Card
-              title={t("liveMirror.title")}
-              size="small"
-              styles={{ body: { padding: 8 } }}
-              style={{ position: "sticky", top: 80 }}
-            >
-              <LiveMirror runId={runId} local={localDemo} />
-            </Card>
-          </Col>
-        ) : isTerminal && finalShotUrl ? (
-          <Col xs={24} xl={10}>
-            <Card
-              title={
-                finalCapturedScreen
-                  ? t("runProgress.finalScreenNamed", {
-                      name:
-                        screenNamesMap.get(finalCapturedScreen.screen_id_hash) ??
-                        finalCapturedScreen.name ??
-                        finalCapturedScreen.screen_id_hash.slice(0, 8),
-                    })
-                  : t("runProgress.finalScreen")
-              }
-              size="small"
-              styles={{ body: { padding: 12, textAlign: "center" } }}
-              style={{ position: "sticky", top: 80 }}
-            >
-              <Image
-                src={finalShotUrl}
-                alt={
-                  finalCapturedScreen?.name ?? t("runProgress.finalScreen")
-                }
-                style={{
-                  maxHeight: 460,
-                  maxWidth: "100%",
-                  objectFit: "contain",
-                  borderRadius: 8,
-                  background: themeToken.colorFillQuaternary,
-                }}
-                preview
-              />
-            </Card>
-          </Col>
-        ) : null}
-      </Row>
+              </div>
+            </div>
+            <div className="mk-compact mk-progress-actions">
+              {!isTerminal && !errorMsg && (
+                <Button
+                  block
+                  type="primary"
+                  icon={<ArrowRightOutlined />}
+                  aria-pressed={!!waitingFor}
+                  onClick={() => setWaitingFor(waitingFor ? undefined : runId)}
+                >
+                  {waitingFor
+                    ? tr("Не переходить к отчёту", "Stay on this screen")
+                    : tr("Дождаться завершения", "Wait for completion")}
+                </Button>
+              )}
+              {actions}
+              <Button type="link" onClick={() => setScreensOpen(true)}>
+                {tr("Экраны", "Screens")} · {allScreens.length}
+              </Button>
+            </div>
+          </div>
+          <Modal
+            title={tr("Остановить запуск?", "Stop this run?")}
+            centered
+            className="mk-run-modal mk-stop-modal"
+            width={536}
+            open={canCancel && Boolean(stopping) && stopping === runId}
+            okText={tr("Остановить", "Stop")}
+            cancelText={t("common.cancel")}
+            confirmLoading={cancelMutation.isPending}
+            onCancel={() => setStopping(undefined)}
+            onOk={() => {
+              if (canCancel && !cancelMutation.isPending)
+                cancelMutation.mutate(undefined, {
+                  onSettled: () => setStopping(undefined),
+                });
+            }}
+          >
+            {tr(
+              "Агент остановит исследование. Собранные шаги и снимки сохранятся.",
+              "The agent will stop the exploration. Recorded steps and screenshots will be kept.",
+            )}
+            {localDemo &&
+              tr(
+                " Попытка демо уже учтена.",
+                " This run already counts towards your demo limit.",
+              )}
+          </Modal>
+          <Modal
+            title={tr("Экраны", "Screens") + " · " + allScreens.length}
+            className="mk-run-modal"
+            centered
+            open={screensOpen}
+            onCancel={() => setScreensOpen(false)}
+            footer={null}
+            styles={{ body: { maxHeight: "65dvh", overflowY: "auto" } }}
+          >
+            {allScreens.length === 0 ? (
+              <Typography.Paragraph
+                type="secondary"
+                style={{ padding: 24, textAlign: "center", margin: 0 }}
+              >
+                {t("runProgress.noScreensYet")}
+              </Typography.Paragraph>
+            ) : (
+              <div role="list" aria-label={t("runResults.screens")}>
+                {allScreens.map((item, idx) => {
+                  const disambiguated =
+                    screenNamesMap.get(item.screen_id_hash) ?? item.name;
+                  return (
+                    <div
+                      key={item.screen_id_hash}
+                      role="listitem"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        padding: "7px 2px",
+                        borderBottom:
+                          idx < allScreens.length - 1
+                            ? `1px solid ${themeToken.colorSplit}`
+                            : undefined,
+                      }}
+                    >
+                      <Tooltip title={`${idx + 1}. ${disambiguated}`}>
+                        <Typography.Text
+                          strong
+                          ellipsis
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            marginRight: 4,
+                            fontSize: 13,
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          <Typography.Text
+                            type="secondary"
+                            style={{
+                              fontWeight: 400,
+                              marginRight: 5,
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            {idx + 1}.
+                          </Typography.Text>{" "}
+                          {disambiguated}
+                        </Typography.Text>
+                      </Tooltip>{" "}
+                      <Tooltip title={item.screen_id_hash}>
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            lineHeight: "18px",
+                            paddingInline: 6,
+                            borderRadius: 4,
+                            fontFamily: "monospace",
+                            color: themeToken.colorTextSecondary,
+                            background: themeToken.colorFillQuaternary,
+                            flexShrink: 0,
+                            marginLeft: 4,
+                          }}
+                        >
+                          {item.screen_id_hash.slice(0, 8)}
+                        </span>
+                      </Tooltip>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Modal>
         </>
       )}
-    </div>
+      <Button
+        type="link"
+        icon={<ArrowLeftOutlined />}
+        onClick={() => navigate("/runs")}
+      >
+        {tr("Все запуски", "All runs")}
+      </Button>
+    </section>
   );
 }

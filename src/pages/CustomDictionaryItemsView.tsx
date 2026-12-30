@@ -189,10 +189,12 @@ export function CustomDictionaryItemsView({
     setParentItemId(null);
     itemForm.resetFields();
   }
+  const itemPending = createItemM.isPending || updateItemM.isPending;
   function submitItem(values: any) {
+    if (itemPending) return;
     const payload: any = {
       code: values.code?.trim() ? values.code.trim() : null,
-      name: values.name,
+      name: values.name.trim(),
       description: values.description?.trim() ? values.description.trim() : null,
       sort_order: values.sort_order ?? 0,
     };
@@ -217,9 +219,10 @@ export function CustomDictionaryItemsView({
     setEditDrawerOpen(true);
   }
   function submitEditDict(values: any) {
+    if (updateDictM.isPending) return;
     updateDictM.mutate({
       id: dict.id,
-      name: values.name,
+      name: values.name.trim(),
       description: values.description?.trim() ? values.description.trim() : null,
       is_restricted: values.is_restricted,
     });
@@ -341,16 +344,18 @@ export function CustomDictionaryItemsView({
               : t("dictionaries.workspaceDicts.newElementTitle")
         }
         open={itemDrawerOpen}
-        onClose={closeItemDrawer}
-        size={480}
+        onClose={() => { if (!itemPending) closeItemDrawer(); }}
+        closable={!itemPending}
+        rootClassName="mk-editor"
+        size={520}
         destroyOnHidden
         styles={{ footer: { textAlign: "right" } }}
         footer={
           <Space>
-            <Button onClick={closeItemDrawer}>{t("common.cancel")}</Button>
+            <Button disabled={itemPending} onClick={closeItemDrawer}>{t("common.cancel")}</Button>
             <Button
               type="primary"
-              loading={createItemM.isPending || updateItemM.isPending}
+              loading={itemPending}
               onClick={() => itemForm.submit()}
             >
               {t("common.save")}
@@ -371,7 +376,7 @@ export function CustomDictionaryItemsView({
           <Form.Item
             name="name"
             label={t("dictionaries.common.name")}
-            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+            rules={[{ required: true, whitespace: true, message: t("dictionaries.common.requiredMsg") }]}
           >
             <Input
               placeholder={t("dictionaries.workspaceDicts.itemNamePlaceholder")}
@@ -410,13 +415,15 @@ export function CustomDictionaryItemsView({
       <Drawer
         title={t("dictionaries.common.editTitle", { name: dict.name })}
         open={editDrawerOpen}
-        onClose={() => setEditDrawerOpen(false)}
-        size={480}
+        onClose={() => { if (!updateDictM.isPending) setEditDrawerOpen(false); }}
+        closable={!updateDictM.isPending}
+        rootClassName="mk-editor"
+        size={520}
         destroyOnHidden
         styles={{ footer: { textAlign: "right" } }}
         footer={
           <Space>
-            <Button onClick={() => setEditDrawerOpen(false)}>
+            <Button disabled={updateDictM.isPending} onClick={() => setEditDrawerOpen(false)}>
               {t("common.cancel")}
             </Button>
             <Button
@@ -433,7 +440,7 @@ export function CustomDictionaryItemsView({
           <Form.Item
             name="name"
             label={t("dictionaries.common.name")}
-            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+            rules={[{ required: true, whitespace: true, message: t("dictionaries.common.requiredMsg") }]}
           >
             <Input autoFocus />
           </Form.Item>

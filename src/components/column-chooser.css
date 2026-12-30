@@ -1,0 +1,73 @@
+.mk-columns {
+  width: min(320px, calc(100vw - 60px));
+  outline: none;
+  color: var(--mk-ink);
+}
+.mk-columns header,
+.mk-columns footer,
+.mk-column-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mk-columns header {
+  justify-content: space-between;
+  font-size: 17px;
+  padding: 0 4px 12px;
+}
+.mk-columns-list {
+  display: grid;
+  gap: 5px;
+  max-height: min(56dvh, 470px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mk-column-option {
+  background: var(--mk-soft);
+  padding: 6px 8px;
+  border-radius: 10px;
+  min-height: 42px;
+}
+.mk-column-option.moving {
+  opacity: 0.55;
+}
+.mk-column-handle {
+  width: 16px;
+  color: var(--mk-muted);
+}
+.mk-column-handle[draggable="true"] {
+  cursor: grab;
+}
+.mk-column-option .ant-checkbox-wrapper {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mk-column-arrows {
+  display: flex;
+}
+.mk-columns footer {
+  margin-top: 18px;
+}
+.mk-columns footer button {
+  flex: 1;
+  min-height: 40px;
+}
+.ant-popover:has(.mk-columns) .ant-popover-container {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--mk-surface);
+  box-shadow: 0 16px 46px #10172b2e;
+  border: 1px solid var(--mk-border);
+}
+@media (hover: hover) {
+  .mk-column-option:not(:hover, :focus-within) .mk-column-arrows {
+    opacity: 0;
+  }
+}
+@media (pointer: coarse) {
+  .mk-column-arrows .ant-btn {
+    min-height: 40px;
+    min-width: 36px;
+  }
+}

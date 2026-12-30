@@ -9,7 +9,7 @@ import {
   Descriptions,
   Form,
   Input,
-  Popconfirm,
+  Modal,
   Select,
   Space,
   Tabs,
@@ -18,11 +18,13 @@ import {
   Upload,
   theme,
 } from "antd";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
   avatarAssetUrl,
   changeMyEmail,
+  updateMyName,
   changeMyPassword,
   deleteMyAvatar,
   getMyProfile,
@@ -82,6 +84,7 @@ export function Profile() {
   return (
     <div style={{ minWidth: 0 }}>
       <PageHeader
+        backTo="/profile"
         title={t("profile.title")}
         subtitle={t("profile.subtitle")}
       />
@@ -144,6 +147,21 @@ function GeneralTab() {
   const isEn = resolvedLang === "en";
   const user = useAuthStore((s) => s.user)!;
   const tagProps = useTagColorProps();
+  const [name, setName] = useState<string | null>(null);
+  const displayName = user.full_name ?? "";
+  const saveName = useMutation({
+    mutationFn: updateMyName,
+    onSuccess: updated => {
+      const current = useAuthStore.getState().user;
+      if (current?.id !== updated.id) return;
+      useAuthStore.getState().setUser({ ...current, full_name: updated.full_name });
+      setName(null);
+      void qc.invalidateQueries({ queryKey: ["my-profile"] });
+      void qc.invalidateQueries({ queryKey: ["me"] });
+      notify.success(isEn ? "Display name saved" : "Имя сохранено");
+    },
+    onError: () => notify.error(isEn ? "Couldn’t save display name" : "Не удалось сохранить имя"),
+  });
   const roleCode = user.role_code || user.role;
   const canViewRolesDict = Boolean(
     user.is_superuser || user.permissions?.includes("dictionaries.view"),
@@ -190,6 +208,32 @@ function GeneralTab() {
         size="small"
         items={[
           {
+            key: "displayName",
+            label: isEn ? "Display name" : "Отображаемое имя",
+            children: (
+              <Space wrap>
+                <Input
+                  aria-label={isEn ? "Display name" : "Отображаемое имя"}
+                  autoComplete="name"
+                  placeholder={user.email}
+                  maxLength={120}
+                  value={name ?? displayName}
+                  disabled={saveName.isPending}
+                  allowClear
+                  onChange={event => setName(event.target.value)}
+                  onPressEnter={() => {
+                    if (name !== null && name.trim() !== displayName && !saveName.isPending) saveName.mutate(name);
+                  }}
+                />
+                <Button loading={saveName.isPending}
+                  disabled={name === null || name.trim() === displayName}
+                  onClick={() => saveName.mutate(name ?? displayName)}>
+                  {isEn ? "Save" : "Сохранить"}
+                </Button>
+              </Space>
+            ),
+          },
+          {
             key: "email",
             label: t("profile.email"),
             children: (
@@ -220,8 +264,18 @@ function GeneralTab() {
                 onChange={(val) => handleLanguageChange(val as Language)}
                 style={{ minWidth: 180 }}
                 options={[
-                  { value: "ru", label: t("profile.languages.ru", { defaultValue: "Русский" }) },
-                  { value: "en", label: t("profile.languages.en", { defaultValue: "English" }) },
+                  {
+                    value: "ru",
+                    label: t("profile.languages.ru", {
+                      defaultValue: "Русский",
+                    }),
+                  },
+                  {
+                    value: "en",
+                    label: t("profile.languages.en", {
+                      defaultValue: "English",
+                    }),
+                  },
                 ]}
               />
             ),
@@ -245,7 +299,10 @@ function EmailTab() {
   const user = useAuthStore((s) => s.user)!;
   const setUser = useAuthStore((s) => s.setUser);
   const qc = useQueryClient();
-  const [form] = Form.useForm<{ current_password: string; new_email: string }>();
+  const [form] = Form.useForm<{
+    current_password: string;
+    new_email: string;
+  }>();
 
   const mutation = useMutation({
     mutationFn: changeMyEmail,
@@ -442,7 +499,8 @@ function MyThemeTab() {
 }
 
 function AvatarTab() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [deleting, setDeleting] = useState(false);
   const qc = useQueryClient();
   const setUser = useAuthStore((s) => s.setUser);
   const user = useAuthStore((s) => s.user);
@@ -476,6 +534,7 @@ function AvatarTab() {
   const removeM = useMutation({
     mutationFn: deleteMyAvatar,
     onSuccess: (u) => {
+      setDeleting(false);
       notify.success(t("profile.avatarDeleted"));
       syncMe(u);
     },
@@ -550,14 +609,13 @@ function AvatarTab() {
             {p.email}
           </Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {avatarUrl
-              ? t("profile.customAvatar")
-              : t("profile.defaultAvatar")}
+            {avatarUrl ? t("profile.customAvatar") : t("profile.defaultAvatar")}
           </Typography.Text>
           <Space wrap style={{ marginTop: 6 }}>
             <Upload
               accept=".png,.jpg,.jpeg,.webp,.gif"
               showUploadList={false}
+              disabled={uploadM.isPending || removeM.isPending}
               beforeUpload={(f) => {
                 uploadM.mutate(f);
                 return false;
@@ -574,19 +632,38 @@ function AvatarTab() {
               </Button>
             </Upload>
             {avatarUrl && (
-              <Popconfirm
-                title={t("profile.deleteAvatarConfirm")}
-                onConfirm={() => removeM.mutateAsync()}
-                okText={t("common.delete")}
-                cancelText={t("common.cancel")}
-                okButtonProps={{ danger: true }}
-              >
-                <Button danger loading={removeM.isPending}>
+              <>
+                <Button
+                  danger
+                  disabled={uploadM.isPending}
+                  onClick={() => setDeleting(true)}
+                >
                   {t("profile.deleteAvatar")}
                 </Button>
-              </Popconfirm>
+                <Modal
+                  centered
+                  open={deleting}
+                  title={t("profile.deleteAvatarConfirm")}
+                  confirmLoading={removeM.isPending}
+                  onOk={() => removeM.mutate()}
+                  onCancel={() => !removeM.isPending && setDeleting(false)}
+                  okText={t("common.delete")}
+                  cancelText={t("common.cancel")}
+                  okButtonProps={{ danger: true }}
+                >
+                  {i18n.language.startsWith("en")
+                    ? "Your initials will appear in place of the photo."
+                    : "Вместо фотографии в профиле появятся инициалы."}
+                </Modal>
+              </>
             )}
           </Space>
+          {uploadM.isPending && (
+            <progress
+              aria-label={t("profile.uploadAvatar")}
+              style={{ width: "100%", accentColor: token.colorPrimary }}
+            />
+          )}
         </Space>
       </div>
     </Card>

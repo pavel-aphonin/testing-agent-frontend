@@ -1,9 +1,14 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import { AdminRecord } from "./AdminRecord";
+import "./admin-design.css";
 /**
  * Admin page for managing the scenario-shapes dictionary (PER-90).
  */
 
 import {
   DeleteOutlined,
+  FilterOutlined,
+  SearchOutlined,
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -18,6 +23,7 @@ import {
   Col,
   ColorPicker,
   Drawer,
+  Dropdown,
   Form,
   Input,
   InputNumber,
@@ -175,10 +181,19 @@ export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean }
     });
   }, [isEn, shapesQ.data]);
 
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const needle = search.trim().toLowerCase();
+  const matches = displayShapes.filter(shape =>
+    (!category || shape.category === category) && (!needle ||
+      [shape.name, shape.code, shape.description].some(value => value?.toLowerCase().includes(needle))));
+  const resetFilters = () => { setSearch(""); setCategory(""); };
+
   const createM = useMutation({
     mutationFn: createScenarioShape,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["scenario-shapes"] });
+      resetFilters();
       notify.success(t("scenarioShapes.createdToast"));
       setDrawerOpen(false);
     },
@@ -282,12 +297,14 @@ export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean }
                 flexShrink: 0,
               }}
             />
-            <Typography.Text
-              strong
-              style={{ whiteSpace: "nowrap", lineHeight: 1.3 }}
-            >
-              {r.name}
-            </Typography.Text>
+            <AdminRecord title={r.name} section={t("scenarioShapes.title")} fields={[
+              [isEn?"Source":"Источник",r.is_builtin ? (isEn?"System":"Системная") : (isEn?"Custom":"Пользовательская")],
+              [t("dictionaries.common.code"),r.code],
+              [t("scenarioShapes.columns.category"),categories.find(c=>c.value===r.category)?.label??r.category],
+              [isEn?"Geometry":"Геометрия",geometries.find(g=>g.value===r.geometry)?.label??r.geometry],
+              [isEn?"Action":"Действие",r.action_code],
+              [isEn?"Settings":"Настройки",r.attributes?.length || (isEn?"No fields":"Нет полей")],
+            ]}/>
             {r.is_builtin && (
               <Tooltip title={sysRecordTooltip}>
                 <Tag
@@ -332,8 +349,6 @@ export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean }
         key: "category",
         width: 170,
         ellipsis: { showTitle: true },
-        filters: categories.map((c) => ({ value: c.value, text: c.label })),
-        onFilter: (v, r) => r.category === v,
         render: (v: unknown) => {
           const code = String(v ?? "");
           const label = categories.find((c) => c.value === code)?.label ?? code;
@@ -451,12 +466,12 @@ export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean }
                         </span>
                       </Tooltip>
                     ) : (
-                      <Popconfirm
+                      <ConfirmRemoval
+                        name={r.name}
                         title={t("scenarioShapes.deleteShapeConfirmTitle")}
                         description={t("scenarioShapes.deleteShapeConfirmDesc")}
-                        onConfirm={() => deleteM.mutate(r.id)}
+                        onConfirm={() => deleteM.mutateAsync(r.id)}
                         okText={t("common.delete")}
-                        okButtonProps={{ danger: true }}
                         cancelText={t("common.cancel")}
                       >
                         <Tooltip title={t("common.delete")}>
@@ -469,7 +484,7 @@ export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean }
                             style={{ minWidth: 28, minHeight: 28 }}
                           />
                         </Tooltip>
-                      </Popconfirm>
+                      </ConfirmRemoval>
                     ))}
                 </Space>
               ),
@@ -536,7 +551,7 @@ export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean }
   };
 
   return (
-    <>
+    <section className={embedded ? "admin-embedded" : "admin-sheet"}>
       {embedded ? (
         <div
           style={{
@@ -600,18 +615,50 @@ export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean }
         loading={shapesQ.isLoading}
         error={shapesQ.error}
         onRetry={() => shapesQ.refetch()}
-        dataSource={displayShapes}
+        dataSource={matches}
+        leftToolbar={
+          <>
+            <Input
+              className="admin-list-search"
+              type="search"
+              prefix={<SearchOutlined />}
+              placeholder={isEn ? "Name or code" : "Название или код"}
+              aria-label={isEn ? "Name or code" : "Название или код"}
+              allowClear
+              value={search}
+              onChange={event=>setSearch(event.target.value)}
+            />
+            <Dropdown trigger={["click"]} menu={{
+              items: [{key:"all",label:isEn?"All categories":"Все категории"},
+                ...categories.map(c=>({key:c.value,label:c.label}))],
+              selectedKeys:[category || "all"],
+              selectable:true,
+              onClick:({key})=>setCategory(key==="all"?"":key),
+            }}>
+              <Button icon={<FilterOutlined />} aria-haspopup="menu">
+                {categories.find(c=>c.value===category)?.label ?? (isEn?"Filters":"Фильтры")}
+              </Button>
+            </Dropdown>
+            {(needle || category) && <Tag color="blue" role="status">
+              {isEn ? "Matches" : "Найдено"} · {matches.length}
+            </Tag>}
+          </>
+        }
         columns={columns}
         pagination={false}
         size="small"
         locale={{
-          emptyText: shapesQ.isLoading ? undefined : (
-            <EmptyState compact title={t("dictionaries.emptyList")} />
+          emptyText: shapesQ.isLoading ? undefined : needle || category ? (
+            <EmptyState compact title={isEn ? "No matches" : "Нет совпадений"}
+              primaryAction={<Button onClick={resetFilters}>{isEn ? "Reset filters" : "Сбросить фильтры"}</Button>} />
+          ) : (
+            <EmptyState compact title={isEn ? "No shapes" : "Нет фигур"} />
           ),
         }}
       />
 
       <Drawer
+        rootClassName="admin-editor"
         open={drawerOpen}
         title={
           editing
@@ -848,6 +895,6 @@ export function AdminScenarioShapes({ embedded = false }: { embedded?: boolean }
           </Form.List>
         </Form>
       </Drawer>
-    </>
+    </section>
   );
 }

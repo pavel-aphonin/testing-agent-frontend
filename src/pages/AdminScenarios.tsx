@@ -1,9 +1,13 @@
+import "./scenario-editor.css";
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import "./admin-design.css";
 import {
   AimOutlined,
   ArrowDownOutlined,
   ArrowLeftOutlined,
   ArrowUpOutlined,
   BookOutlined,
+  CheckOutlined,
   DeleteOutlined,
   EditOutlined,
   EyeOutlined,
@@ -16,14 +20,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
-  Col,
-  Collapse,
+  Drawer,
   Form,
   Input,
   InputNumber,
   Modal,
   Popconfirm,
-  Row,
   Segmented,
   Select,
   Skeleton,
@@ -607,8 +609,11 @@ export function AdminScenarios() {
   const { token } = theme.useToken();
 
   const [searchQuery, setSearchQuery] = useUrlParam("q", "", { replace: true });
+  const [properties, setProperties] = useState<ScenarioRead | null>(null);
+  useEffect(() => { setProperties(null); }, [workspace?.id]);
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm] = Form.useForm<{ title: string; description?: string }>();
+  const nextTitle = Form.useWatch("title", createForm);
 
   const scenariosQuery = useQuery({
     queryKey: ["scenarios", workspace?.id ?? "none"],
@@ -679,8 +684,7 @@ export function AdminScenarios() {
     setCreateOpen(true);
   };
 
-  const submitCreate = async () => {
-    const values = await createForm.validateFields();
+  const submitCreate = (values: {title:string;description?:string}) => {
     createMutation.mutate({
       title: values.title.trim(),
       description: values.description?.trim() || undefined,
@@ -813,7 +817,7 @@ export function AdminScenarios() {
               size="small"
               icon={canEdit ? <EditOutlined /> : <EyeOutlined />}
               aria-label={t("scenarios.editScenarioAria", { title: record.title })}
-              onClick={() => navigate(`/scenarios/${record.id}`)}
+              onClick={() => canEdit ? setProperties(record) : navigate(`/scenarios/${record.id}`)}
               style={{ minWidth: 28, minHeight: 28 }}
             />
           </Tooltip>
@@ -825,12 +829,12 @@ export function AdminScenarios() {
                   : t("common.delete")
               }
             >
-              <Popconfirm
+              <ConfirmRemoval
                 title={t("scenarios.deleteConfirm")}
-                onConfirm={() => deleteMutation.mutate(record.id)}
+                onConfirm={() => deleteMutation.mutateAsync(record.id)}
                 okText={t("common.delete")}
                 cancelText={t("common.cancel")}
-                okButtonProps={{ danger: true }}
+                name={record.title}
                 disabled={record.is_active}
               >
                 <Button
@@ -845,7 +849,7 @@ export function AdminScenarios() {
                   aria-label={t("scenarios.deleteScenarioAria", { title: record.title })}
                   style={{ minWidth: 28, minHeight: 28 }}
                 />
-              </Popconfirm>
+              </ConfirmRemoval>
             </Tooltip>
           )}
         </Space>
@@ -859,7 +863,7 @@ export function AdminScenarios() {
     !searchQuery.trim();
 
   return (
-    <div>
+    <div className="admin-sheet">
       <PageHeader
         title={t("scenarios.title")}
         subtitle={t("scenarios.subtitle")}
@@ -919,31 +923,63 @@ export function AdminScenarios() {
         }}
       />
 
+      <Modal open={Boolean(properties && canEdit)} centered destroyOnHidden
+        width="min(612px, calc(100vw - 32px))" className="mk-record-modal mk-sc-properties"
+        title={isEn ? "Scenario properties" : "Свойства сценария"}
+        okText={t("common.save")} cancelText={t("common.cancel")}
+        okButtonProps={{htmlType:"submit", form:"mk-properties"}}
+        confirmLoading={updateMutation.isPending} onCancel={() => setProperties(null)}
+        closable={!updateMutation.isPending} keyboard={!updateMutation.isPending}
+        mask={{closable: !updateMutation.isPending}} cancelButtonProps={{disabled:updateMutation.isPending}}>
+        {properties && <Form id="mk-properties" key={properties.id} layout="vertical"
+          disabled={updateMutation.isPending}
+          initialValues={{title:properties.title,description:properties.description,is_active:properties.is_active}}
+          onFinish={({title,description,is_active}) => {
+            if (!canEdit || updateMutation.isPending) return;
+            updateMutation.mutate({id:properties.id,payload:{title:title.trim(),description:description?.trim()??"",is_active}},
+              {onSuccess:()=>{setProperties(null);notify.success(t("scenarios.saved"))}});
+          }}>
+          <Form.Item name="title" label={<LabelWithHint label={t("scenarios.titleLabel")} hint={t("scenarios.titleHint")} />}
+            rules={[{required:true,whitespace:true,message:t("scenarios.titleRequired")}]}>
+            <Input autoFocus maxLength={300}/>
+          </Form.Item>
+          <Form.Item name="description" label={t("scenarios.descriptionLabel")}><Input.TextArea rows={2}/></Form.Item>
+          <Form.Item label={isEn?"Workspace":"Доступно в"}><Input value={workspace?.name} readOnly/></Form.Item>
+          <Form.Item name="is_active" label={t("scenarios.columns.active")} valuePropName="checked">
+            <Switch checkedChildren={t("scenarios.statusActive")} unCheckedChildren={t("scenarios.statusInactive")}/>
+          </Form.Item>
+        </Form>}
+      </Modal>
       <Modal
+        centered rootClassName="mk-create-scenario-root" className="mk-record-modal mk-create-scenario" width="min(612px, calc(100vw - 32px))"
         title={t("scenarios.newScenarioTitle")}
         open={createOpen}
-        onCancel={() => setCreateOpen(false)}
-        onOk={submitCreate}
+        onCancel={() => { if (!createMutation.isPending) setCreateOpen(false); }}
+        cancelButtonProps={{ disabled: createMutation.isPending }}
+        okButtonProps={{ disabled: !nextTitle?.trim() }}
+        onOk={() => { if (!createMutation.isPending) createForm.submit(); }}
         confirmLoading={createMutation.isPending}
         okText={t("common.create")}
         cancelText={t("common.cancel")}
         destroyOnHidden
       >
-        <Form form={createForm} layout="vertical" style={{ marginTop: 12 }}>
+        <Form form={createForm} onFinish={submitCreate} layout="vertical" requiredMark={false}>
           <Form.Item
             name="title"
             label={t("scenarios.titleLabel")}
-            rules={[{ required: true, message: t("scenarios.titleRequired") }]}
+            normalize={(value: string) => value.trim() ? value : ""}
+            validateTrigger={["onBlur", "onChange"]}
+            rules={[{ required: true, whitespace: true, message: t("scenarios.titleRequired") }]}
           >
             <Input
-              autoFocus
-              placeholder={t("scenarios.titlePlaceholder")}
+              autoFocus maxLength={300}
+              placeholder={isEn ? "For example, find a talk" : "Например, поиск доклада"}
             />
           </Form.Item>
           <Form.Item name="description" label={t("scenarios.descriptionOptionalLabel")}>
             <Input.TextArea
-              rows={3}
-              placeholder={t("scenarios.descriptionPlaceholder")}
+              rows={4}
+              placeholder={isEn ? "What should be checked?" : "Что нужно проверить?"}
             />
           </Form.Item>
         </Form>
@@ -953,6 +989,33 @@ export function AdminScenarios() {
 }
 
 // ─────────────────────────── Edit page (PER-66 / H5) ─────────────────────
+
+type JsonIssue = { kind: "root" | "graph" | "value" | "syntax"; line?: number };
+
+// Chrome sometimes gives a fragment of the source instead of an offset. Never
+// show that fragment, since test data can include private information.
+function describeSyntaxError(raw: string, error: unknown): JsonIssue {
+  const message = error instanceof Error ? error.message : "";
+  const offset = message.match(/position (\d+)/)?.[1];
+  const line = Number(message.match(/line (\d+)/)?.[1]) ||
+    (offset ? raw.slice(0, Number(offset)).split("\n").length : undefined);
+  // Match JSON strings as complete tokens to skip escaped quotes inside values.
+  for (const token of raw.matchAll(/"(?:[^"\\]|\\.)*"(?:\s*:\s*(?=[},\]]|$))?/g)) {
+    if (!token[0].startsWith('"value"') || !token[0].includes(":")) continue;
+    const missingLine = raw.slice(0, token.index).split("\n").length;
+    if (!line || missingLine === line) return { kind: "value", line: missingLine };
+  }
+  return { kind: "syntax", line };
+}
+
+// Reject partial records before passing them to the graph renderer.
+function validGraphRows(graph: ScenarioGraphV2): boolean {
+  return graph.nodes.every(node => typeof node?.id === "string" && typeof node.type === "string" &&
+    Number.isFinite(node.position?.x) && Number.isFinite(node.position?.y) &&
+    node.data && typeof node.data === "object" && !Array.isArray(node.data)) &&
+    graph.edges.every(edge => typeof edge?.id === "string" && typeof edge.source === "string" &&
+      typeof edge.target === "string");
+}
 
 export function AdminScenarioEdit() {
   const { t, i18n } = useTranslation();
@@ -967,7 +1030,18 @@ export function AdminScenarioEdit() {
     me?.is_superuser ||
       (me?.permissions ? me.permissions.includes("scenarios.edit") : me?.role === "admin"),
   );
-  const tagColorProps = useTagColorProps();
+  const [propertiesOpen, setPropertiesOpen] = useState(false);
+  const pendingStep = useRef<string | null>(null);
+  const consumeStepRequest = useCallback(() => {
+    const requested = Boolean(id && pendingStep.current === id);
+    pendingStep.current = null;
+    return requested;
+  }, [id]);
+  const [documentDraft, setDocumentDraft] = useState<string[] | null>(null);
+  useEffect(() => {
+    setPropertiesOpen(false);
+    setDocumentDraft(null);
+  }, [id, workspace?.id, canEdit]);
 
   const [graph, setGraph] = useState<ScenarioGraphV2>(() => emptyGraph());
   const [rawMode, setRawMode] = useUrlParam("mode", "flowchart");
@@ -978,7 +1052,17 @@ export function AdminScenarioEdit() {
   const [jsonText, setJsonText] = useState<string>(() =>
     JSON.stringify(emptyGraph(), null, 2),
   );
-  const [jsonParseError, setJsonParseError] = useState<string | null>(null);
+  const [jsonIssue, setJsonIssue] = useState<JsonIssue | null>(null);
+  const jsonParseError = jsonIssue && (
+    jsonIssue.kind === "root" ? t("scenarios.jsonRootError") :
+    jsonIssue.kind === "graph" ? (isEn
+      ? "Check node IDs, types, positions and connections."
+      : "Проверьте идентификаторы, типы и координаты узлов, а также связи.") :
+    (jsonIssue.line ? (isEn ? `Line ${jsonIssue.line}. ` : `Строка ${jsonIssue.line}. `) : "") +
+    (jsonIssue.kind === "value"
+      ? (isEn ? "Enter a quoted string after value." : "После value укажите текст в кавычках.")
+      : (isEn ? "Check the JSON values, punctuation and brackets." : "Проверьте значения, запятые и скобки в JSON."))
+  );
   const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const initialStateRef = useRef<string>("");
@@ -1074,7 +1158,7 @@ export function AdminScenarioEdit() {
     const loadedGraph = normalizeGraph(scenario.steps_json);
     setGraph(loadedGraph);
     setJsonText(JSON.stringify(loadedGraph, null, 2));
-    setJsonParseError(null);
+    setJsonIssue(null);
     const initial = {
       title: scenario.title,
       description: scenario.description ?? "",
@@ -1108,7 +1192,7 @@ export function AdminScenarioEdit() {
     setGraph(next);
     setIsDirty(computeDirtyAgainstInitial(next));
   };
-  const handleFormChange = () => setIsDirty(computeDirtyAgainstInitial(graph));
+  const handleFormChange = () => setIsDirty(Boolean(jsonIssue) || computeDirtyAgainstInitial(graph));
 
   const graphIssues = useMemo(() => validateGraph(graph, t), [graph, t]);
   const graphErrors = useMemo(
@@ -1359,10 +1443,10 @@ export function AdminScenarioEdit() {
   const updateMutation = useMutation({
     mutationFn: ({ payload }: { payload: Record<string, unknown> }) =>
       updateScenario(id!, payload),
-    onSuccess: () => {
+    onSuccess: (_, { payload }) => {
       notify.success(t("scenarios.saved"));
       queryClient.invalidateQueries({ queryKey: ["scenarios"] });
-      setIsDirty(false);
+      if (payload.steps_json) setIsDirty(false);
     },
     onError: (err: unknown) => {
       const raw = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -1384,7 +1468,7 @@ export function AdminScenarioEdit() {
     }
     if (nextMode === "json") {
       setJsonText(JSON.stringify(graph, null, 2));
-      setJsonParseError(null);
+      setJsonIssue(null);
     }
     setRawMode(nextMode);
   };
@@ -1400,24 +1484,26 @@ export function AdminScenarioEdit() {
         !Array.isArray(parsed.nodes) ||
         !Array.isArray(parsed.edges)
       ) {
-        setJsonParseError(t("scenarios.jsonRootError"));
+        setJsonIssue({ kind: "root" });
         return;
       }
-      setJsonParseError(null);
+      if (!validGraphRows(parsed)) {
+        setJsonIssue({ kind: "graph" });
+        return;
+      }
+      setJsonIssue(null);
       setGraph({
         version: 2,
         nodes: parsed.nodes,
         edges: parsed.edges,
       });
     } catch (err) {
-      const detail =
-        err instanceof Error ? err.message : t("scenarios.jsonSyntaxError");
-      setJsonParseError(detail);
+      setJsonIssue(describeSyntaxError(raw, err));
     }
   };
 
   const handleSave = () => {
-    if (!id) return;
+    if (!id || !canEdit || updateMutation.isPending) return;
     if (jsonParseError) {
       notify.error(t("scenarios.cannotSaveInvalidJson", { error: jsonParseError }));
       return;
@@ -1441,6 +1527,11 @@ export function AdminScenarioEdit() {
             : null,
         },
       });
+    }, ({ errorFields }) => {
+      if (errorFields?.length) {
+        setPropertiesOpen(true);
+        requestAnimationFrame(() => form.scrollToField(errorFields[0].name, { focus: true }));
+      }
     });
   };
 
@@ -1485,8 +1576,28 @@ export function AdminScenarioEdit() {
   const isSaveDisabled =
     !canEdit || !isDirty || graphErrors.length > 0 || Boolean(jsonParseError);
 
+  const modeSwitch = (
+          <Segmented
+            disabled={false}
+            value={editorMode}
+            onChange={(v) => handleEditorModeChange(v as string)}
+            options={[
+              { value: "flowchart", label: t("scenarios.modeFlowchart") },
+              { value: "constructor", label: t("scenarios.modeConstructor") },
+              { value: "json", label: t("scenarios.modeJson") },
+            ]}
+          />
+  );
+  const documentsButton = (
+    <Button className="mk-open-docs" disabled={false} icon={<BookOutlined />}
+      onClick={() => setDocumentDraft([...(form.getFieldValue("rag_document_ids") ?? [])])}>
+      {isEn ? "Documents" : "Документы"}{ragCount ? " · " + ragCount : ""}
+    </Button>
+  );
+
   return (
     <VarsCtx.Provider value={tdataVars}>
+      <section className="mk-scenario" data-editable={canEdit}>
       {!canEdit && (
         <Alert
           type="info"
@@ -1509,15 +1620,9 @@ export function AdminScenarioEdit() {
           marginBottom: 10,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0, flex: "1 1 280px" }}>
-          <Button
-            icon={<ArrowLeftOutlined />}
-            onClick={() => guardNavigate("/scenarios")}
-            aria-label={t("scenarios.backToList")}
-          >
-            {t("scenarios.backShort")}
-          </Button>
+        <div style={{ minWidth: 0, flex: "1 1 280px" }}>
           <Typography.Title
+            className="mk-scenario-title"
             level={4}
             style={{ margin: 0, minWidth: 0 }}
             editable={
@@ -1536,40 +1641,19 @@ export function AdminScenarioEdit() {
           >
             {displayTitle}
           </Typography.Title>
-          <Tag style={{ margin: 0 }}>
-            {pluralizeSteps(executableCount, isEn)}
-          </Tag>
+          <div className="mk-scenario-crumb">
+            <button type="button" onClick={() => guardNavigate("/scenarios")} aria-label={t("scenarios.backToList")}>
+              {t("scenarios.title")}
+            </button>
+            <span aria-hidden="true">/</span>
+            <span>{pluralizeSteps(executableCount, isEn)}</span>
+          </div>
         </div>
 
         <Space wrap size={8}>
-          {scenario && (
-            <Tooltip
-              title={
-                scenario.is_active
-                  ? t("scenarios.activeTooltipOn")
-                  : t("scenarios.activeTooltipOff")
-              }
-            >
-              <Switch
-                checked={scenario.is_active}
-                disabled={!canEdit}
-                onChange={handleToggleActive}
-                checkedChildren={t("scenarios.statusActive")}
-                unCheckedChildren={t("scenarios.statusInactive")}
-                loading={updateMutation.isPending}
-                aria-label={t("scenarios.toggleScenarioAria", { title: scenario.title })}
-              />
-            </Tooltip>
-          )}
-          <Segmented
-            value={editorMode}
-            onChange={(v) => handleEditorModeChange(v as string)}
-            options={[
-              { value: "constructor", label: t("scenarios.modeConstructor") },
-              { value: "flowchart", label: t("scenarios.modeFlowchart") },
-              { value: "json", label: t("scenarios.modeJson") },
-            ]}
-          />
+          <Button icon={<SettingOutlined />} onClick={() => setPropertiesOpen(true)}>
+            {isEn ? "Properties" : "Свойства"}
+          </Button>
           {canEdit && (
             <Tooltip
               title={saveDisabledReason}
@@ -1577,6 +1661,8 @@ export function AdminScenarioEdit() {
             >
               <Button
                 type="primary"
+                icon={<CheckOutlined />}
+                className="mk-save-scenario"
                 loading={updateMutation.isPending}
                 aria-disabled={isSaveDisabled}
                 aria-label={
@@ -1605,11 +1691,6 @@ export function AdminScenarioEdit() {
                   }
                   handleSave();
                 }}
-                style={
-                  isSaveDisabled
-                    ? { opacity: 0.52, cursor: "not-allowed" }
-                    : undefined
-                }
               >
                 {t("common.save")}
               </Button>
@@ -1618,105 +1699,114 @@ export function AdminScenarioEdit() {
         </Space>
       </div>
 
-      <Form form={form} layout="vertical" onValuesChange={handleFormChange}>
-        {/* Collapsible metadata & KB panel — closed by default when editing existing scenario so canvas stays >= 560px above fold */}
-        <Collapse
-          size="small"
-          defaultActiveKey={[]}
-          style={{ marginBottom: 10 }}
-          items={[
-            {
-              key: "metadata",
-              forceRender: true,
-              label: (
-                <Space size={8} wrap>
-                  <SettingOutlined />
-                  <Typography.Text strong style={{ fontSize: 13 }}>
-                    {t("scenarios.metadataCollapseTitle")}
-                  </Typography.Text>
-                  <Tag
-                    {...tagColorProps(ragCount > 0 ? "purple" : "default", {
-                      margin: 0,
-                      fontSize: 11,
-                    })}
-                  >
-                    <BookOutlined style={{ marginRight: 4 }} />
-                    {ragCount > 0
-                      ? t("scenarios.metadataSummaryRag", { count: ragCount })
-                      : t("scenarios.metadataSummaryAllKb")}
-                  </Tag>
-                  {scenario && (
-                    <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                      {t("scenarios.createdAt", {
-                        date: formatDate(scenario.created_at, isEn),
-                      })}
-                    </Typography.Text>
-                  )}
-                </Space>
-              ),
-              children: (
-                <Row gutter={[12, 0]}>
-                  <Col xs={24} md={12}>
-                    <Form.Item
-                      name="title"
-                      label={
-                        <LabelWithHint
-                          label={t("scenarios.titleLabel")}
-                          hint={t("scenarios.titleHint")}
-                        />
-                      }
-                      rules={[{ required: true, message: t("scenarios.titleRequired") }]}
-                      style={{ marginBottom: 12 }}
-                    >
-                      <Input />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24} md={12}>
-                    <Form.Item
-                      name="rag_document_ids"
-                      label={
-                        <LabelWithHint
-                          label={t("scenarios.ragDocsLabel")}
-                          hint={t("scenarios.ragDocsHint")}
-                        />
-                      }
-                      extra={t("scenarios.ragDocsExtra")}
-                      style={{ marginBottom: 12 }}
-                    >
-                      <Select
-                        mode="multiple"
-                        allowClear
-                        placeholder={t("scenarios.ragDocsPlaceholder")}
-                        loading={knowledgeQ.isLoading}
-                        options={(knowledgeQ.data ?? []).map((d) => ({
-                          value: d.id,
-                          label: d.title,
-                        }))}
-                        showSearch={{ optionFilterProp: "label" }}
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24}>
-                    <Form.Item
-                      name="description"
-                      label={
-                        <LabelWithHint
-                          label={t("scenarios.descriptionLabel")}
-                          hint={t("scenarios.descriptionHint")}
-                        />
-                      }
-                      style={{ marginBottom: 4 }}
-                    >
-                      <Input.TextArea rows={2} />
-                    </Form.Item>
-                  </Col>
-                </Row>
-              ),
-            },
-          ]}
-        />
+      <Form disabled={!canEdit} form={form} layout="vertical" onValuesChange={handleFormChange}>
+        <Drawer
+          title={isEn ? "Scenario properties" : "Свойства сценария"}
+          size="min(530px, 100vw)"
+          open={propertiesOpen}
+          forceRender
+          onClose={() => setPropertiesOpen(false)}
+        >
+          <Form.Item name="title" label={<LabelWithHint label={t("scenarios.titleLabel")} hint={t("scenarios.titleHint")} />}
+            rules={[{ required: true, whitespace: true, message: t("scenarios.titleRequired") }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="description" label={t("scenarios.descriptionLabel")}>
+            <Input.TextArea rows={4} />
+          </Form.Item>
+          <Form.Item label={isEn ? "Status" : "Статус"}>
+            {scenario && (
+              <Tooltip
+                title={
+                  scenario.is_active
+                    ? t("scenarios.activeTooltipOn")
+                    : t("scenarios.activeTooltipOff")
+                }
+              >
+                <Switch
+                  checked={scenario.is_active}
+                  disabled={!canEdit}
+                  onChange={handleToggleActive}
+                  checkedChildren={t("scenarios.statusActive")}
+                  unCheckedChildren={t("scenarios.statusInactive")}
+                  loading={updateMutation.isPending}
+                  aria-label={t("scenarios.toggleScenarioAria", { title: scenario.title })}
+                />
+              </Tooltip>
+            )}
+          </Form.Item>
+          {scenario && <Typography.Text type="secondary">
+            {t("scenarios.createdAt", { date: formatDate(scenario.created_at, isEn) })}
+          </Typography.Text>}
+        </Drawer>
+        <Form.Item name="rag_document_ids" hidden><Select mode="multiple" /></Form.Item>
+        <Drawer
+          title={isEn ? "Knowledge base documents" : "Документы базы знаний"}
+          size="min(530px, 100vw)"
+          rootClassName="mk-scenario-documents"
+          open={documentDraft !== null}
+          onClose={() => setDocumentDraft(null)}
+          footer={<div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
+            <Button disabled={false} onClick={() => setDocumentDraft(null)}>
+              {t(canEdit ? "common.cancel" : "common.close")}
+            </Button>
+            {canEdit && <Button type="primary" disabled={knowledgeQ.isError || knowledgeQ.isLoading}
+              onClick={() => {
+                if (!documentDraft) return;
+                form.setFieldValue("rag_document_ids", documentDraft);
+                handleFormChange();
+                setDocumentDraft(null);
+              }}>
+              {isEn ? "Attach" : "Прикрепить"}
+            </Button>}
+          </div>}
+        >
+          {knowledgeQ.isError ? (
+            <QueryErrorAlert error={knowledgeQ.error} onRetry={() => knowledgeQ.refetch()} />
+          ) : (
+            <>
+              <Form.Item label={isEn ? "Document" : "Документ"} htmlFor="scenario-documents">
+                <Select
+                  id="scenario-documents"
+                  mode="multiple"
+                  allowClear
+                  autoFocus
+                  value={documentDraft ?? []}
+                  onChange={setDocumentDraft}
+                  placeholder={t("scenarios.ragDocsPlaceholder")}
+                  loading={knowledgeQ.isLoading}
+                  options={(knowledgeQ.data ?? []).map((d) => ({ value: d.id, label: d.title }))}
+                  showSearch={{ optionFilterProp: "label" }}
+                />
+              </Form.Item>
+              <Form.Item label={isEn ? "Fragments" : "Фрагменты"} extra={t("scenarios.ragDocsExtra")}>
+                <Input readOnly value={isEn ? "All sections" : "Все разделы"} />
+              </Form.Item>
+            </>
+          )}
+        </Drawer>
+        {editorMode !== "flowchart" && (
+          <div className="mk-scenario-modes">
+            {modeSwitch}
+            <Space wrap size={16}>
+              {documentsButton}
+              {editorMode === "json" && canEdit && (
+                <Button
+                  className="mk-json-add-step"
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    if (!jsonParseError && id) pendingStep.current = id;
+                    handleEditorModeChange("flowchart");
+                  }}
+                >
+                  {isEn ? "Add step" : "Добавить шаг"}
+                </Button>
+              )}
+            </Space>
+          </div>
+        )}
 
-        {graphIssues.length > 0 && (
+        {!jsonParseError && graphIssues.length > 0 && (
           <Alert
             style={{ marginBottom: 10 }}
             type={
@@ -1747,17 +1837,23 @@ export function AdminScenarioEdit() {
         {editorMode === "json" ? (
           <Suspense fallback={<Skeleton active paragraph={{ rows: 10 }} />}>
             <LazyJsonScenarioEditor
+              readOnly={!canEdit}
               value={jsonText}
               onChange={handleJsonTextChange}
               parseError={jsonParseError}
+              errorLine={jsonIssue?.line}
               variables={tdataVars}
-              height={580}
+              height={621}
             />
           </Suspense>
         ) : editorMode === "flowchart" ? (
           <div style={{ marginBottom: 16 }}>
             <Suspense fallback={<Skeleton active paragraph={{ rows: 10 }} />}>
               <LazyGraphEditor
+                consumeStepRequest={consumeStepRequest}
+                modes={modeSwitch}
+                documents={documentsButton}
+                readOnly={!canEdit}
                 value={graph}
                 onChange={handleGraphChange}
                 variables={tdataVars}
@@ -1784,6 +1880,9 @@ export function AdminScenarioEdit() {
       </Form>
 
       <Modal
+        rootClassName="admin-editor"
+        centered className="mk-record-modal mk-removal"
+        width="min(528px, calc(100vw - 32px))"
         open={leaveTarget !== null}
         title={t("scenarios.unsavedModalTitle")}
         onCancel={() => setLeaveTarget(null)}
@@ -1799,6 +1898,7 @@ export function AdminScenarioEdit() {
       >
         <Typography.Text>{t("scenarios.unsavedModalBody")}</Typography.Text>
       </Modal>
+      </section>
     </VarsCtx.Provider>
   );
 }

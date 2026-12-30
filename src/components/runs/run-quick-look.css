@@ -1,0 +1,41 @@
+.mk-quick-run .ant-modal-body p{color:var(--mk-muted);font-size:15px;margin:14px 0 22px;overflow-wrap:anywhere}
+.mk-quick-run .ant-modal-body button.ant-btn{height:44px;border-radius:10px;margin-top:8px}
+.mk-quick-data{padding:15px 17px;border-radius:13px;background:var(--mk-soft);display:grid;gap:5px;margin-bottom:18px;overflow-wrap:anywhere;font-size:15px}
+.mk-quick-data span{font-size:14px;color:var(--mk-muted)}
+.mk-quick-run .ant-modal-title{padding-right:26px;overflow-wrap:anywhere}
+
+.mk-check-back { display:block; background:none; border:none; padding:0; min-height:40px; margin-bottom:12px; color:var(--mk-muted); font-size:15px; cursor:pointer; }
+.mk-check-computer .mk-quick-data { border:1px solid var(--mk-border); background:transparent; }
+.mk-check-computer .mk-offline-help { padding:14px; border-radius:12px; background:var(--mk-soft); }
+@media(max-width:1099px) {
+  .mk-check-computer .ant-modal-mask { background:transparent; }
+  .mk-check-computer .ant-modal-wrap { top:66px; background:var(--mk-soft,#f4f5f8); padding:34px 38px; }
+  body[data-theme=dark] .mk-check-computer .ant-modal-wrap { background:#0e0e10; }
+  .mk-check-computer .ant-modal-wrap:before { display:none; }
+  .mk-check-computer .mk-quick-run.ant-modal { width:100%!important; max-width:none; vertical-align:top; padding:0; top:0; }
+  .mk-check-computer .ant-modal-container { min-height:calc(100dvh - 134px); box-shadow:none; border-radius:16px; padding:26px 32px; }
+  .mk-check-computer .ant-modal-title { font-size:26px; }
+  .mk-check-computer .ant-modal-header { margin-bottom:0; }
+}
+@media(max-width:767px) {
+  .mk-check-computer .ant-modal-wrap { padding:0; }
+  .mk-check-computer .ant-modal-container { min-height:calc(100dvh - 66px); padding:14px 18px; border-radius:0; border:none; }
+}
+.mk-run-glance .ant-modal-mask { background:rgb(11 16 32 / 58%); }
+.mk-run-glance .mk-quick-run .ant-modal-container { padding:32px 20px 22px; border:0; border-radius:24px; }
+.mk-run-glance .mk-quick-run .ant-modal-close { top:10px; right:10px; color:white; border-radius:50%; background:#4a566c; width:32px; height:32px; }
+.mk-run-glance .mk-quick-run .ant-modal-close:hover { background:#354058; }
+.mk-run-glance .mk-quick-run .ant-modal-header { margin:0 4px; }
+.mk-run-glance .mk-quick-run .ant-modal-body p { margin:18px 4px 26px; font-size:16px; line-height:22px; min-height:22px; }
+.mk-run-glance .mk-quick-run .ant-modal-body button.ant-btn { height:auto; min-height:48px; white-space:normal; margin-top:0; border-radius:12px; font-size:16px; }
+.mk-run-glance button.mk-quick-data { padding:14px 16px 15px; gap:9px; margin-bottom:28px; line-height:22px; width:100%; color:inherit; font-family:inherit; font-size:16px; border:0; text-align:start; cursor:pointer; border-radius:16px; }
+.mk-run-glance button.mk-quick-data:hover { box-shadow:inset 0 0 0 1px var(--mk-muted); }
+
+.mk-run-glance .ant-modal-title { font-size:21px; font-weight:600; line-height:28px; padding-right:24px; }
+.mk-run-glance .mk-quick-data > span { line-height:20px; }
+.mk-run-glance .mk-quick-data > strong { line-height:22px; font-weight:600; }
+body[data-theme="light"] .mk-run-glance button.mk-quick-data { background:#f0f3f9; }
+body[data-theme="light"] .mk-run-glance .mk-quick-run button.ant-btn-primary:not(:hover,:active) { background:#bb291d; box-shadow:none; }
+@media (max-width: 487px) {
+  .mk-run-glance .mk-quick-run .ant-modal-body p { min-height:44px; }
+}

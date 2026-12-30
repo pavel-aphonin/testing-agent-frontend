@@ -1,9 +1,11 @@
+import "./record-dialog.css";
 import { BellOutlined, CheckOutlined, MailOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Badge,
   Button,
   Dropdown,
+  Modal,
   Space,
   Tag,
   Tooltip,
@@ -137,7 +139,9 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { token: themeToken } = theme.useToken();
+  const [declineId,setDeclineId]=useState<string|null>(null);
   const [open, setOpen] = useState(false);
+  const [showRead, setShowRead] = useState(false);
 
   const countQ = useQuery({
     queryKey: ["notif-unread-count"],
@@ -210,6 +214,7 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
       qc.invalidateQueries({ queryKey: ["notifications"] });
       qc.invalidateQueries({ queryKey: ["notif-unread-count"] });
       qc.invalidateQueries({ queryKey: ["my-workspaces"] });
+      qc.invalidateQueries({ queryKey: ["pending-invitations"] });
     },
     onError: (e: unknown) => {
       const detail =
@@ -222,6 +227,8 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
   const declineM = useMutation({
     mutationFn: declineInvitation,
     onSuccess: () => {
+      setDeclineId(null);
+      qc.invalidateQueries({ queryKey: ["pending-invitations"] });
       notify.info(
         t("notifications.inviteDeclined", { defaultValue: "Приглашение отклонено" }),
       );
@@ -237,12 +244,15 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
   });
 
   const count = countQ.data?.count ?? 0;
-  const items = listQ.data ?? [];
+  const allItems = listQ.data ?? [];
+  const unread = allItems.filter(n => !n.is_read || n.type === "workspace_invite");
+  const items = showRead ? allItems : unread;
 
   const handleSelectNotification = (n: NotificationRead) => {
     if (!n.is_read) {
       markReadM.mutate(n.id);
     }
+    if (n.type === "workspace_invite") return;
     if (n.action_url) {
       setOpen(false);
       if (/^https?:\/\//i.test(n.action_url)) {
@@ -269,8 +279,9 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
         boxShadow: themeToken.boxShadowSecondary,
         border: `1px solid ${themeToken.colorBorderSecondary}`,
         borderRadius: themeToken.borderRadiusLG,
-        width: "min(380px, calc(100vw - 24px))",
-        maxHeight: 480,
+        width: "min(450px, calc(100vw - 24px))",
+        minHeight: "min(252px, 54dvh)",
+        maxHeight: "min(480px, 75dvh)",
         overflow: "auto",
       }}
     >
@@ -297,12 +308,20 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
         )}
       </div>
 
-      {items.length === 0 ? (
+      {listQ.isPending ? (
+        <div role="status" style={{ padding: 24 }}>{t("common.loading")}</div>
+      ) : listQ.isError ? (
+        <div role="alert" style={{ padding: 24 }}>
+          {isEn ? "Could not load notifications." : "Не удалось загрузить уведомления."}
+          <Button type="link" onClick={() => listQ.refetch()}>{isEn ? "Retry" : "Повторить"}</Button>
+        </div>
+      ) : items.length === 0 ? (
         <div style={{ padding: "16px 12px" }}>
           <EmptyState
             compact
             icon={<BellOutlined />}
-            title={t("notifications.empty", { defaultValue: "Нет уведомлений" })}
+            title={isEn ? "No new notifications" : "Новых уведомлений нет"}
+            description={isEn ? "Events and invitations will appear here." : "Здесь появятся события и приглашения."}
           />
         </div>
       ) : (
@@ -321,7 +340,7 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
                   if (invId) acceptM.mutate(invId);
                 }}
                 onDecline={() => {
-                  if (invId) declineM.mutate(invId);
+                  if (invId && !acceptM.isPending) setDeclineId(invId);
                 }}
                 accepting={Boolean(invId && acceptM.isPending && acceptM.variables === invId)}
                 declining={Boolean(invId && declineM.isPending && declineM.variables === invId)}
@@ -330,23 +349,36 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
           })}
         </div>
       )}
+      {allItems.length > unread.length && (
+        <Button type="link" block aria-pressed={showRead} onClick={() => setShowRead(v => !v)}>
+          {showRead
+            ? (isEn ? "Hide read notifications" : "Скрыть прочитанные")
+            : (isEn ? "Show read notifications" : "Показать прочитанные")}
+        </Button>
+      )}
     </div>
   );
 
-  return (
+  return (<>
     <Dropdown
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={next => {
+        if (!declineId) {
+          setOpen(next);
+          if (!next) setShowRead(false);
+          else void listQ.refetch();
+        }
+      }}
       popupRender={() => dropdownContent}
       trigger={["click"]}
-      placement="bottomRight"
+      placement="bottom"
     >
       <Tooltip
         title={open ? "" : titleLabel}
         open={open ? false : undefined}
         placement="bottom"
       >
-        <Badge count={count} size="small" offset={[-2, 2]}>
+        <Badge dot={count > 0} offset={[-7, 8]}>
           <Button
             type="text"
             aria-label={bellAriaLabel}
@@ -355,7 +387,7 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
               <BellOutlined
                 style={{
                   fontSize: 16,
-                  color: count > 0 ? themeToken.colorPrimary : themeToken.colorTextSecondary,
+                  color: themeToken.colorTextSecondary,
                 }}
               />
             }
@@ -370,6 +402,19 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
         </Badge>
       </Tooltip>
     </Dropdown>
+    <Modal centered className="mk-record-modal mk-removal" width="min(528px, calc(100vw - 32px))"
+      title={isEn?"Decline invitation?":"Отклонить приглашение?"}
+      open={!!declineId}
+      okText={t("notifications.decline")} cancelText={t("common.cancel")}
+      okButtonProps={{danger:true}} confirmLoading={declineM.isPending}
+      cancelButtonProps={{disabled:declineM.isPending}}
+      closable={!declineM.isPending} keyboard={!declineM.isPending}
+      mask={{closable:!declineM.isPending}}
+      onCancel={()=>setDeclineId(null)}
+      onOk={()=>{if(declineId&&!declineM.isPending)declineM.mutate(declineId)}}>
+      {isEn?"You can ask the team to invite you again later.":"Если решите присоединиться позже, попросите команду прислать новое приглашение."}
+    </Modal>
+    </>
   );
 }
 
@@ -481,12 +526,12 @@ function NotificationItem({
             type="primary"
             size="small"
             icon={<CheckOutlined />}
-            loading={accepting}
+            disabled={declining} loading={accepting}
             onClick={onAccept}
           >
             {t("notifications.accept", { defaultValue: "Принять" })}
           </Button>
-          <Button size="small" loading={declining} onClick={onDecline}>
+          <Button size="small" disabled={accepting} loading={declining} onClick={onDecline}>
             {t("notifications.decline", { defaultValue: "Отклонить" })}
           </Button>
         </Space>

@@ -17,6 +17,8 @@ import {
   useEdgesState,
   useNodesState,
   useReactFlow,
+  useStore,
+  useStoreApi,
   type Edge,
   type Node,
   type NodeChange,
@@ -26,19 +28,22 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
+  Alert,
   AutoComplete,
   Button,
   Drawer,
   Form,
   Input,
   InputNumber,
-  Popconfirm,
+  Modal,
+  ConfigProvider,
   Select,
   Space,
   Switch,
   Typography,
   theme,
 } from "antd";
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
 import dagre from "dagre";
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -61,6 +66,10 @@ import {
 import { useScenarioDictionaries, type DictItem } from "./useScenarioDictionaries";
 
 interface Props {
+  modes?: React.ReactNode;
+  documents?: React.ReactNode;
+  consumeStepRequest?: () => boolean;
+  readOnly?: boolean;
   value: ScenarioGraphV2;
   onChange: (next: ScenarioGraphV2) => void;
   variables?: { key: string; value?: string }[];
@@ -176,6 +185,10 @@ export function GraphEditor(props: Props) {
 }
 
 function GraphEditorInner({
+  modes,
+  documents,
+  consumeStepRequest,
+  readOnly = false,
   value,
   onChange,
   variables,
@@ -185,6 +198,23 @@ function GraphEditorInner({
   height = 580,
 }: Props) {
   const { t } = useTranslation();
+  const flowStore = useStoreApi();
+  const linkPending = useStore((state) => Boolean(state.connectionClickStartHandle));
+  const clearPendingLink = useCallback(() => {
+    flowStore.setState({ connectionClickStartHandle: null });
+  }, [flowStore]);
+  useEffect(() => {
+    if (!linkPending) return;
+    if (readOnly) {
+      clearPendingLink();
+      return;
+    }
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape") clearPendingLink();
+    };
+    document.addEventListener("keydown", cancel);
+    return () => document.removeEventListener("keydown", cancel);
+  }, [linkPending, readOnly, clearPendingLink]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const connectingNodeId = useRef<string | null>(null);
   const normalizedScenarioKeyRef = useRef<string | null>(null);
@@ -349,7 +379,7 @@ function GraphEditorInner({
     const json = JSON.stringify(next);
     if (json === lastEmittedJsonRef.current) return;
     lastEmittedJsonRef.current = json;
-    onChange(next);
+    if (!readOnly) onChange(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges]);
 
@@ -389,7 +419,9 @@ function GraphEditorInner({
     [edges, edgeColor, isDark],
   );
 
+  const [confirmStep, setConfirmStep] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  useEffect(() => { setConfirmStep(false); }, [currentScenarioId, readOnly, selectedNodeId]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
   const addNodeAfterRightmost = useCallback(() => {
@@ -440,9 +472,13 @@ function GraphEditorInner({
     });
     setSelectedNodeId(id);
     requestAnimationFrame(() => {
-      fitView({ ...FIT_VIEW_OPTIONS, duration: 220 });
+      fitView({ ...FIT_VIEW_OPTIONS, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220 });
     });
   }, [setNodes, shapesByCategory, fitView, t]);
+
+  useEffect(() => {
+    if (consumeStepRequest?.() && !readOnly) addNodeAfterRightmost();
+  }, [consumeStepRequest, readOnly, addNodeAfterRightmost]);
 
   const handleAutoLayout = useCallback(() => {
     if (nodes.length === 0) return;
@@ -452,7 +488,7 @@ function GraphEditorInner({
     setNodes(nextRf.nodes);
     setEdges(nextRf.edges);
     requestAnimationFrame(() => {
-      fitView({ ...FIT_VIEW_OPTIONS, duration: 240 });
+      fitView({ ...FIT_VIEW_OPTIONS, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240 });
     });
   }, [nodes, edges, value.version, shapesByCode, shapesByCategory, setNodes, setEdges, fitView, t]);
 
@@ -564,24 +600,27 @@ function GraphEditorInner({
 
   return (
     <>
-      <Space wrap style={{ marginBottom: 8 }}>
-        <Button size="small" icon={<PlusOutlined />} onClick={addNodeAfterRightmost}>
-          {t("scenarios.graph.addNode")}
-        </Button>
-        <Button
-          size="small"
-          icon={<ApartmentOutlined />}
-          onClick={handleAutoLayout}
-          disabled={nodes.length === 0}
-        >
-          {t("scenarios.graph.autoLayout")}
-        </Button>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {t("scenarios.graph.dragHint")}
-        </Typography.Text>
-      </Space>
+      <div className="mk-scenario-modes">
+        {modes}
+        <Space wrap>
+          {documents}
+          {!readOnly && <>
+            <Button
+              icon={<ApartmentOutlined />}
+              title={t("scenarios.graph.autoLayout")}
+              aria-label={t("scenarios.graph.autoLayout")}
+              onClick={handleAutoLayout}
+              disabled={nodes.length === 0}
+            />
+            <Button icon={<PlusOutlined />} onClick={addNodeAfterRightmost}>
+              {t("scenarios.graph.addNode")}
+            </Button>
+          </>}
+        </Space>
+      </div>
 
       <div
+        className="mk-graph-canvas"
         ref={wrapperRef}
         style={{
           width: "100%",
@@ -592,7 +631,7 @@ function GraphEditorInner({
           overflow: "hidden",
         }}
       >
-        {nodes.length === 0 && (
+        {!readOnly && nodes.length === 0 && (
           <div
             style={{
               position: "absolute",
@@ -628,14 +667,23 @@ function GraphEditorInner({
           colorMode={resolvedTheme}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onConnectStart={onConnectStart}
-          onConnectEnd={onConnectEnd}
-          onNodeClick={(_, node) => {
+          deleteKeyCode={null}
+          nodesDraggable={!readOnly}
+          nodesConnectable={!readOnly}
+          edgesReconnectable={!readOnly}
+          onConnect={readOnly ? undefined : onConnect}
+          onConnectStart={readOnly ? undefined : onConnectStart}
+          onConnectEnd={readOnly ? undefined : onConnectEnd}
+          onPaneClick={clearPendingLink}
+          onNodeClick={(event, node) => {
+            // A handle click starts or completes an edge and bubbles to the node.
+            if ((event.target as Element).closest(".react-flow__handle")) return;
+            clearPendingLink();
             setSelectedNodeId(node.id);
             setSelectedEdgeId(null);
           }}
           onEdgeClick={(_, edge) => {
+            clearPendingLink();
             setSelectedEdgeId(edge.id);
             setSelectedNodeId(null);
           }}
@@ -647,8 +695,8 @@ function GraphEditorInner({
           connectionMode={ConnectionMode.Loose}
         >
           <Background />
-          <Controls />
-          {nodes.length > 0 && (
+          <Controls showInteractive={!readOnly} />
+          {nodes.length > 0 && !linkPending && (
             <MiniMap
               pannable
               zoomable
@@ -699,13 +747,43 @@ function GraphEditorInner({
             />
           )}
         </ReactFlow>
+        {!readOnly && linkPending && (
+          <Alert
+            className="mk-graph-link"
+            type="info"
+            showIcon
+            role="status"
+            title={t("scenarios.graph.chooseTarget")}
+            action={<Button size="small" onClick={clearPendingLink}>{t("common.cancel")}</Button>}
+          />
+        )}
       </div>
+      {!readOnly && <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        {t("scenarios.graph.dragHint")}
+      </Typography.Text>}
 
+      <Modal
+        title={t("scenarios.graph.deleteNodeConfirm")}
+        className="mk-record-modal mk-removal"
+        centered
+        width="min(528px, calc(100vw - 32px))"
+        open={confirmStep && !readOnly && !!selectedNode}
+        onCancel={() => setConfirmStep(false)}
+        onOk={() => {
+          setConfirmStep(false);
+          if (!readOnly && selectedNode) deleteSelectedNode();
+        }}
+        okText={t("common.delete")}
+        cancelText={t("common.cancel")}
+        okButtonProps={{ danger: true }}
+      >
+        <p>{t("scenarios.graph.deleteNodeDetail")}</p>
+      </Modal>
       <Drawer
-        open={selectedNode !== null}
+        open={selectedNode !== null && !confirmStep}
         onClose={() => setSelectedNodeId(null)}
         title={selectedNode ? t("scenarios.graph.nodeDrawerTitle") : ""}
-        size="min(440px, 100vw)"
+        size="min(530px, 100vw)"
         styles={{
           wrapper: { maxWidth: "100vw" },
           body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
@@ -713,17 +791,11 @@ function GraphEditorInner({
         destroyOnHidden
         footer={
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <Popconfirm
-              title={t("scenarios.graph.deleteNodeConfirm")}
-              onConfirm={deleteSelectedNode}
-              okText={t("common.delete")}
-              cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
-            >
-              <Button danger icon={<DeleteOutlined />}>
+            {!readOnly && (
+              <Button danger icon={<DeleteOutlined />} onClick={() => setConfirmStep(true)}>
                 {t("scenarios.graph.deleteNode")}
               </Button>
-            </Popconfirm>
+            )}
             <Button type="default" onClick={() => setSelectedNodeId(null)}>
               {t("common.close")}
             </Button>
@@ -731,7 +803,7 @@ function GraphEditorInner({
         }
       >
         {selectedNode && (
-          <NodeForm
+          <ConfigProvider componentDisabled={readOnly}><NodeForm
             node={selectedNode}
             variables={variables}
             allScenarios={allScenarios}
@@ -740,8 +812,8 @@ function GraphEditorInner({
             elementOptions={elementOptions}
             shapes={shapes}
             categoryOptions={categoryOptions}
-            onChange={updateSelectedNodeData}
-          />
+            onChange={readOnly ? () => undefined : updateSelectedNodeData}
+          /></ConfigProvider>
         )}
       </Drawer>
 
@@ -757,17 +829,16 @@ function GraphEditorInner({
         destroyOnHidden
         footer={
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <Popconfirm
+            {!readOnly && <ConfirmRemoval
               title={t("scenarios.graph.deleteEdgeConfirm")}
-              onConfirm={deleteSelectedEdge}
+              onConfirm={async () => deleteSelectedEdge()}
               okText={t("common.delete")}
               cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
             >
               <Button danger icon={<DeleteOutlined />}>
                 {t("scenarios.graph.deleteEdge")}
               </Button>
-            </Popconfirm>
+            </ConfirmRemoval>}
             <Button type="default" onClick={() => setSelectedEdgeId(null)}>
               {t("common.close")}
             </Button>
@@ -775,10 +846,10 @@ function GraphEditorInner({
         }
       >
         {selectedEdge && (
-          <EdgeForm
+          <ConfigProvider componentDisabled={readOnly}><EdgeForm
             edge={selectedEdge}
-            onChange={updateSelectedEdgeData}
-          />
+            onChange={readOnly ? () => undefined : updateSelectedEdgeData}
+          /></ConfigProvider>
         )}
       </Drawer>
     </>

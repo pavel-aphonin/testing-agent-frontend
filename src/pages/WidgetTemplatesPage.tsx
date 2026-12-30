@@ -1,34 +1,40 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   BarChartOutlined,
   DeleteOutlined,
-  EditOutlined,
+  FilterOutlined,
+  PlusOutlined,
+  RightOutlined,
+  SearchOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
-  Card,
   Col,
   Drawer,
+  Dropdown,
   Form,
   Input,
   InputNumber,
-  Popconfirm,
   Row,
   Select,
   Space,
-  Table,
   Tag,
   Typography,
 } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { DataTable } from "@/components/DataTable";
+import "./admin-design.css";
 
 import {
+  createWidgetTemplate,
+  listWidgetPackages,
   deleteWidgetTemplate,
   listDatasources,
   listWidgetTemplates,
@@ -40,7 +46,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
-import type { WidgetTemplateRead, WidgetType } from "@/types";
+import type { DatasourceMetadata, WidgetTemplateRead, WidgetType } from "@/types";
 import { notify } from "@/utils/notify";
 
 const WIDGET_TYPES: WidgetType[] = [
@@ -70,18 +76,67 @@ const WIDGET_TYPES: WidgetType[] = [
   "table",
 ];
 
-/**
- * Workspace-level widget template catalogue. Any member sees it;
- * owner edits meta; author deletes. Creating new templates happens
- * from a dashboard's widget settings drawer via "Save as template".
- */
+// Older servers send Russian names regardless of the browser language.
+const sourceNames: Record<string, string> = {
+  "runs.by_status": "Runs by status",
+  "runs.by_mode": "Runs by mode",
+  "runs.by_platform": "Runs by platform",
+  "runs.by_device": "Runs by device",
+  "runs.by_bundle": "Runs by app",
+  "runs.by_day": "Daily runs",
+  "runs.by_hour_of_day": "Runs by hour",
+  "runs.duration_by_day": "Daily run duration",
+  "runs.duration_distribution": "Run duration distribution",
+  "runs.success_rate_by_day": "Daily success rate",
+  "runs.avg_steps_by_day": "Daily average step count",
+  "runs.recent": "Recent runs",
+  "runs.by_day_by_status": "Daily runs by status",
+  "runs.by_day_by_mode": "Daily runs by mode",
+  "runs.total_last_n_days": "Total runs in period",
+  "runs.success_rate_current": "Run success rate",
+  "defects.by_priority": "Defects by priority",
+  "defects.by_kind": "Defects by type",
+  "defects.by_day": "Daily defects",
+  "defects.by_day_by_priority": "Daily defects by priority",
+  "defects.active_count": "Active defects",
+  "defects.top_screens": "Screens with the most defects",
+  "defects.recent": "Recent defects",
+  "screens.top_by_run": "Screens by run",
+  "screens.top_by_visits": "Most visited screens",
+  "edges.by_action_type": "Transitions by action",
+  "edges.success_ratio": "Transition success rate",
+  "scenarios.by_active": "Scenarios by status",
+  "scenarios.recent": "Recent scenarios",
+  "test_data.by_category": "Test data by category",
+  "apps.by_category": "Apps by category",
+  "apps.installs_top": "Most installed apps",
+  "apps.installs_total": "Total app installations",
+  "users.by_role": "Users by role",
+  "users.active_count": "Active users",
+  "feedback.by_status": "Feedback by status",
+  "feedback.by_kind": "Feedback by type",
+};
+function sourceLabel(item: DatasourceMetadata, en: boolean) {
+  return en && /[а-яё]/i.test(item.name) ? sourceNames[item.code] ?? item.code : item.name;
+}
+
 export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean } = {}) {
-  const { t } = useTranslation();
-  const nav = useNavigate();
+  const { t, i18n } = useTranslation();
+  const en = i18n.language.startsWith("en");
+  const [search, setSearch] = useState("");
+  const [kind, setKind] = useState("all");
+  const [creating, setCreating] = useState(false);
   const ws = useWorkspaceStore((s) => s.current);
   const me = useAuthStore((s) => s.user);
   const qc = useQueryClient();
   const [editing, setEditing] = useState<WidgetTemplateRead | null>(null);
+
+  useEffect(() => {
+    setEditing(null);
+    setCreating(false);
+    setSearch("");
+    setKind("all");
+  }, [ws?.id]);
 
   const q = useQuery({
     queryKey: ["widget-templates", ws?.id ?? "none"],
@@ -97,8 +152,8 @@ export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean }
 
   const dsNameByCode = useMemo(
     () =>
-      new Map((dsQ.data?.items ?? []).map((item) => [item.code, item.name])),
-    [dsQ.data],
+      new Map((dsQ.data?.items ?? []).map((item) => [item.code, sourceLabel(item, en)])),
+    [dsQ.data, en],
   );
 
   const delM = useMutation({
@@ -130,78 +185,104 @@ export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean }
 
   if (!ws) return <Alert type="info" showIcon title={t("dashboard.selectWorkspace")} />;
 
-  const rows = q.data ?? [];
-
+  const all = q.data ?? [];
+  const needle = search.trim().toLowerCase();
+  const filtering = !!needle || kind !== "all";
+  const rows = all.filter((item) =>
+    (kind === "all" || item.widget_type === kind) &&
+    [item.name, item.description, dsNameByCode.get(item.datasource_code ?? "")].some(
+      (value) => value?.toLowerCase().includes(needle),
+    ),
+  );
+  const subtitle = en ? "Choose how to display metrics on the dashboard." : "Выберите способ отображения метрик на дашборде.";
+  const create = (
+    <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+      {en ? "Create template" : "Создать шаблон"}
+    </Button>
+  );
+  const filterLabel = en ? "Filters" : "Фильтры";
+  const searchLabel = en ? "Find by name" : "Найти по названию";
   return (
-    <>
+    <section className={embedded ? "admin-embedded widget-directory" : "admin-sheet widget-directory"}>
       {embedded ? (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            gap: 12,
-            flexWrap: "wrap",
-            marginBottom: 12,
-          }}
-        >
-          <Typography.Paragraph type="secondary" style={{ margin: 0, flex: 1, minWidth: 240 }}>
-            {t("widgetTemplates.subtitle")}
-          </Typography.Paragraph>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={() => q.refetch()}
-            loading={q.isFetching}
-            aria-label={t("common.refresh")}
-          >
-            {t("common.refresh")}
-          </Button>
+        <div className="admin-role-tools">
+          <Typography.Text type="secondary">{subtitle}</Typography.Text>
+          <Space wrap>
+            <Button icon={<ReloadOutlined />} onClick={() => q.refetch()} loading={q.isFetching}>
+              {t("common.refresh")}
+            </Button>
+            {create}
+          </Space>
         </div>
       ) : (
         <PageHeader
           title={t("widgetTemplates.title")}
-          subtitle={t("widgetTemplates.subtitle")}
+          subtitle={subtitle}
           onRefresh={() => q.refetch()}
           refreshLoading={q.isFetching}
+          actions={create}
         />
       )}
-
-      <QueryErrorAlert error={q.error} onRetry={() => q.refetch()} />
-
-      <Card>
-        {!q.isLoading && rows.length === 0 ? (
-          <EmptyState
-            icon={<BarChartOutlined />}
-            title={t("widgetTemplates.emptyTitle")}
-            description={t("widgetTemplates.emptyDesc")}
-            primaryAction={
-              <Button type="primary" onClick={() => nav("/dashboard")}>
-                {t("widgetTemplates.goToDashboardBtn", {
-                  defaultValue: "Перейти к дашборду",
-                })}
-              </Button>
-            }
-          />
-        ) : (
-        <Table<WidgetTemplateRead>
+      <DataTable<WidgetTemplateRead>
+          tableKey="widget-templates"
           size="small"
-          tableLayout="fixed"
           rowKey="id"
           loading={q.isLoading}
+          error={q.error}
+          onRetry={() => q.refetch()}
           dataSource={rows}
-          pagination={false}
-          scroll={{ x: 640 }}
+          pagination={{ defaultPageSize: 20 }}
+          scroll={{ x: 760 }}
+          leftToolbar={
+            <>
+              <Input
+                type="search"
+                className="admin-list-search"
+                prefix={<SearchOutlined />}
+                value={search}
+                allowClear
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label={searchLabel}
+                placeholder={searchLabel}
+              />
+              <Dropdown
+                trigger={["click"]}
+                menu={{
+                  selectable: true,
+                  selectedKeys: [kind],
+                  onClick: ({ key }) => setKind(key),
+                  items: [
+                    { key: "all", label: en ? "All types" : "Все виды" },
+                    ...Array.from(new Set(all.map((r) => r.widget_type))).map((wt) => ({
+                      key: wt, label: t(`dashboard.widgetTypes.${wt}`, { defaultValue: wt }),
+                    })),
+                  ],
+                }}
+              >
+                <Button icon={<FilterOutlined />} aria-haspopup="menu">
+                  {kind === "all" ? filterLabel : t(`dashboard.widgetTypes.${kind}`, { defaultValue: kind })}
+                </Button>
+              </Dropdown>
+            </>
+          }
           locale={{
-            emptyText: q.isLoading ? undefined : (
+            emptyText: q.isLoading || q.isError ? null : (
               <EmptyState
-                title={t("widgetTemplates.emptyTitle")}
-                description={t("widgetTemplates.emptyDesc")}
+                icon={<BarChartOutlined />}
+                title={filtering ? (en ? "No matching templates" : "Шаблоны не найдены") : t("widgetTemplates.emptyTitle")}
+                description={filtering ? undefined : t("widgetTemplates.emptyDesc")}
+                primaryAction={filtering ? (
+                  <Button onClick={() => { setSearch(""); setKind("all"); }}>{t("common.reset")}</Button>
+                ) : <Link to="/dashboard">{en ? "Go to dashboard" : "Перейти к дашборду"}</Link>}
               />
             ),
           }}
           columns={[
             {
-              title: t("widgetTemplates.columns.name"),
+              key: "name",
+              minWidth: 180,
+              toggleable: false,
+              title: en ? "Template" : "Шаблон",
               dataIndex: "name",
               ellipsis: { showTitle: true },
               render: (v, r) => (
@@ -218,13 +299,14 @@ export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean }
                     ellipsis={{ tooltip: String(v ?? "") }}
                     style={{ minWidth: 0 }}
                   >
-                    {v}
+                    {String(v ?? "")}
                   </Typography.Text>
                 </div>
               ),
             },
             {
-              title: t("widgetTemplates.columns.type"),
+              key: "type",
+              title: en ? "Type" : "Вид",
               dataIndex: "widget_type",
               width: 148,
               ellipsis: { showTitle: true },
@@ -246,6 +328,7 @@ export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean }
               ),
             },
             {
+              key: "source",
               title: t("widgetTemplates.columns.source"),
               dataIndex: "datasource_code",
               width: 150,
@@ -273,20 +356,26 @@ export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean }
               },
             },
             {
+              key: "description",
+              defaultVisible: false,
               title: t("widgetTemplates.columns.description"),
               dataIndex: "description",
               ellipsis: { showTitle: true },
             },
             {
+              key: "actions",
+              toggleable: false,
               title: t("widgetTemplates.columns.actions"),
-              width: 124,
-              render: (_, r, idx) => (
-                <Space size={2}>
+              width: 236,
+              render: (_, r) => {
+                const idx = all.indexOf(r);
+                return (
+                <Space wrap size={2}>
                   <Button
                     size="small"
                     type="text"
                     icon={<ArrowUpOutlined />}
-                    disabled={idx === 0 || reorderM.isPending}
+                    disabled={filtering || idx <= 0 || reorderM.isPending}
                     onClick={() => moveTemplate(idx, -1)}
                     aria-label={t("widgetTemplates.moveUpAria", { name: r.name })}
                     style={{ minWidth: 28, minHeight: 28 }}
@@ -295,27 +384,28 @@ export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean }
                     size="small"
                     type="text"
                     icon={<ArrowDownOutlined />}
-                    disabled={idx === rows.length - 1 || reorderM.isPending}
+                    disabled={filtering || idx === all.length - 1 || reorderM.isPending}
                     onClick={() => moveTemplate(idx, 1)}
                     aria-label={t("widgetTemplates.moveDownAria", { name: r.name })}
                     style={{ minWidth: 28, minHeight: 28 }}
                   />
                   <Button
                     size="small"
-                    type="text"
-                    icon={<EditOutlined />}
+                    type="link"
+                    className="admin-open"
                     onClick={() => setEditing(r)}
                     aria-label={t("widgetTemplates.editAria", { name: r.name })}
-                    style={{ minWidth: 28, minHeight: 28 }}
-                  />
+                  >
+                    {en ? "Open" : "Открыть"} <RightOutlined />
+                  </Button>
                   {(r.author_user_id === me?.id ||
                     (me?.permissions ?? []).includes("users.view")) && (
-                    <Popconfirm
+                    <ConfirmRemoval
+                      name={r.name}
                       title={t("widgetTemplates.deleteConfirmTitle")}
-                      onConfirm={() => delM.mutate(r.id)}
+                      onConfirm={() => delM.mutateAsync(r.id)}
                       okText={t("common.delete")}
                       cancelText={t("common.cancel")}
-                      okButtonProps={{ danger: true }}
                     >
                       <Button
                         size="small"
@@ -326,35 +416,58 @@ export function WidgetTemplatesPage({ embedded = false }: { embedded?: boolean }
                         aria-label={t("widgetTemplates.deleteAria", { name: r.name })}
                         style={{ minWidth: 28, minHeight: 28 }}
                       />
-                    </Popconfirm>
+                    </ConfirmRemoval>
                   )}
                 </Space>
-              ),
+                );
+              },
             },
           ]}
         />
-        )}
-      </Card>
 
       <EditTemplateDrawer
+        key={ws.id}
+        workspaceId={ws.id}
         template={editing}
-        onClose={() => setEditing(null)}
+        creating={creating}
+        sources={dsQ.data?.items ?? []}
+        sourcesLoading={dsQ.isLoading}
+        sourcesError={dsQ.error}
+        retrySources={() => dsQ.refetch()}
+        onClose={() => { setEditing(null); setCreating(false); }}
       />
-    </>
+    </section>
   );
 }
 
 function EditTemplateDrawer({
-  template,
-  onClose,
+  template, creating, workspaceId, sources, sourcesLoading, sourcesError, retrySources, onClose,
 }: {
   template: WidgetTemplateRead | null;
+  creating: boolean;
+  workspaceId: string;
+  sources: DatasourceMetadata[];
+  sourcesLoading: boolean;
+  sourcesError: unknown;
+  retrySources: () => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const en = i18n.language.startsWith("en");
   const qc = useQueryClient();
   const [form] = Form.useForm();
+  const open = !!template || creating;
+  const sourceCode = Form.useWatch("datasource_code", form);
+  const custom = Form.useWatch("widget_type", form) === "custom";
+  const packages = useQuery({
+    queryKey: ["widget-packages", workspaceId, "active-only"],
+    queryFn: () => listWidgetPackages(workspaceId, true),
+    enabled: open && custom,
+  });
+  const dayParam = sources.find((s) => s.code === sourceCode)?.params?.find((param) => param.code === "days");
   useEffect(() => {
+    if (!open) return;
+    form.resetFields();
     if (template) {
       form.setFieldsValue({
         name: template.name,
@@ -363,106 +476,117 @@ function EditTemplateDrawer({
         widget_type: template.widget_type,
         default_w: template.default_w,
         default_h: template.default_h,
+        datasource_code: template.datasource_code,
+        days: template.datasource_params?.days,
+        package_id: template.chart_options?.package_id,
       });
     }
-  }, [template, form]);
-
+  }, [open, template, form]);
+  type InputValues = Parameters<typeof createWidgetTemplate>[1] & { days?: number; package_id?: string };
   const m = useMutation({
-    mutationFn: (patch: Partial<WidgetTemplateRead>) =>
-      updateWidgetTemplate(template!.id, patch),
+    mutationFn: (values: InputValues) => {
+      const { days, package_id, ...rest } = values;
+      const sameSource = !!template && template.datasource_code === rest.datasource_code;
+      const params = sameSource ? { ...template?.datasource_params } : {};
+      const options = { ...template?.chart_options };
+      if (dayParam && days) params.days = days;
+      if (custom) options.package_id = package_id;
+      else delete options.package_id;
+      const payload = {
+        ...rest,
+        name: rest.name.trim(),
+        datasource_params: params,
+        chart_options: options,
+      };
+      return template ? updateWidgetTemplate(template.id, payload) : createWidgetTemplate(workspaceId, payload);
+    },
     onSuccess: () => {
       notify.success(t("widgetTemplates.savedToast"));
       qc.invalidateQueries({ queryKey: ["widget-templates"] });
       onClose();
     },
-    onError: (e: any) => notify.error(e?.response?.data?.detail ?? t("common.error")),
+    onError: () => notify.error(t("common.error")),
   });
-
-  const typeOptions = useMemo(
-    () =>
-      WIDGET_TYPES.map((wt) => ({
-        value: wt,
-        label: t(`dashboard.widgetTypes.${wt}`),
-      })),
-    [t],
-  );
-
+  const required = { required: true, message: en ? "Required field" : "Заполните поле" };
   return (
     <Drawer
-      open={!!template}
-      onClose={onClose}
-      title={
-        template
-          ? t("widgetTemplates.drawerTitle", { name: template.name })
-          : ""
-      }
-      size="min(480px, 100vw)"
+      rootClassName="admin-editor widget-editor"
+      open={open}
+      onClose={() => { if (!m.isPending) onClose(); }}
+      title={template ? t("widgetTemplates.drawerTitle", { name: template.name }) : en ? "Create template" : "Создать шаблон"}
+      size="min(528px, 100vw)"
       destroyOnHidden
-      styles={{
-        wrapper: { maxWidth: "100vw" },
-        body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
-        footer: { textAlign: "right" },
-      }}
       footer={
         <Space>
-          <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button
-            type="primary"
-            loading={m.isPending}
-            onClick={() => form.validateFields().then((v) => m.mutate(v))}
-          >
+          <Button onClick={onClose} disabled={m.isPending}>{t("common.cancel")}</Button>
+          <Button type="primary" loading={m.isPending} onClick={() => form.submit()}>
             {t("common.save")}
           </Button>
         </Space>
       }
     >
-      <Form form={form} layout="vertical">
-        <Form.Item
-          name="name"
-          label={t("widgetTemplates.columns.name")}
-          rules={[{ required: true }]}
-        >
-          <Input />
+      <Form form={form} layout="vertical" onFinish={(values) => m.mutate(values)}
+        initialValues={{ default_w: 6, default_h: 4 }} scrollToFirstError={{ focus: true }}>
+        <Form.Item name="name" label={t("widgetTemplates.columns.name")} rules={[{ ...required, whitespace: true }]}>
+          <Input autoFocus maxLength={200} placeholder={en ? "Enter a name" : "Введите название"} />
         </Form.Item>
-        <Form.Item name="icon" label={t("dashboard.createModal.iconLabel")}>
-          <Input maxLength={4} placeholder="KPI" />
+        <Form.Item name="widget_type" label={en ? "Widget type" : "Тип виджета"} rules={[required]}>
+          <Select
+            placeholder={en ? "Select type" : "Выберите тип"}
+            options={WIDGET_TYPES.map((wt) => ({ value: wt, label: t(`dashboard.widgetTypes.${wt}`, { defaultValue: wt }) }))}
+          />
         </Form.Item>
-        <Form.Item
-          name="description"
-          label={t("widgetTemplates.columns.description")}
-        >
-          <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} />
-        </Form.Item>
-        <Form.Item
-          name="widget_type"
-          label={t("widgetTemplates.columns.type")}
-        >
-          <Select options={typeOptions} />
+        {custom && (
+          <>
+            <QueryErrorAlert error={packages.error} onRetry={() => packages.refetch()} />
+            <Form.Item name="package_id" label={t("dashboard.widgetSettings.packageLabel")} rules={[required]}>
+              <Select
+                loading={packages.isLoading}
+                options={packages.data?.map((item) => ({ value: item.id, label: item.name }))}
+                notFoundContent={<Link to="/widget-packages">{en ? "Create package" : "Создать пакет"}</Link>}
+              />
+            </Form.Item>
+          </>
+        )}
+        <QueryErrorAlert error={sourcesError} onRetry={retrySources} />
+        <Form.Item name="datasource_code" label={t("widgetTemplates.columns.source")}
+          rules={creating && !custom ? [required] : []}>
+          <Select
+            showSearch={{ optionFilterProp: "label" }}
+            loading={sourcesLoading}
+            placeholder={en ? "Choose a data source" : "Выберите источник"}
+            onChange={() => form.setFieldValue("days", undefined)}
+            options={sources.map((source) => ({ value: source.code, label: sourceLabel(source, en) }))}
+          />
         </Form.Item>
         <Row gutter={12}>
-          <Col span={12}>
-            <Form.Item
-              name="default_w"
-              label={t("widgetTemplates.defaultWidthLabel")}
-            >
-              <InputNumber min={2} max={12} style={{ width: "100%" }} />
+          <Col xs={24} sm={12}>
+            <Form.Item name="default_w" label={en ? "Width (columns)" : "Ширина, колонки"} rules={[required]}>
+              <InputNumber min={2} max={12} precision={0} style={{ width: "100%" }} />
             </Form.Item>
           </Col>
-          <Col span={12}>
-            <Form.Item
-              name="default_h"
-              label={t("widgetTemplates.defaultHeightLabel")}
-            >
-              <InputNumber min={2} max={20} style={{ width: "100%" }} />
+          <Col xs={24} sm={12}>
+            <Form.Item name="default_h" label={en ? "Height (rows)" : "Высота, строки"} rules={[required]}>
+              <InputNumber min={2} max={20} precision={0} style={{ width: "100%" }} />
             </Form.Item>
           </Col>
         </Row>
-        <Alert
-          type="info"
-          showIcon={false}
-          style={{ marginTop: 12, fontSize: 12 }}
-          title={t("widgetTemplates.drawerNote")}
-        />
+        {dayParam && (
+          <Form.Item name="days" label={en ? "Period" : "Период"}>
+            <Select
+              placeholder={en ? "Default period" : "Период по умолчанию"}
+              options={Array.from(new Set([7, 14, 30, 90, Number(dayParam.default), Number(template?.datasource_params?.days)]))
+                .filter((n) => n > 0)
+                .map((n) => ({ value: n, label: en ? n + " days" : n + " дн." }))}
+            />
+          </Form.Item>
+        )}
+        <Form.Item name="icon" label={t("dashboard.createModal.iconLabel")}>
+          <Input maxLength={20} placeholder="KPI" />
+        </Form.Item>
+        <Form.Item name="description" label={t("widgetTemplates.columns.description")}>
+          <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} />
+        </Form.Item>
       </Form>
     </Drawer>
   );

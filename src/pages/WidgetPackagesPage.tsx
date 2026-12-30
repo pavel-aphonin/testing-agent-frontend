@@ -1,10 +1,14 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import "./admin-design.css";
+import { AdminStatus, AdminTableControls } from "./AdminTableControls";
+import { QueryErrorAlert } from "@/components/QueryErrorAlert";
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   CodeOutlined,
   CopyOutlined,
   DeleteOutlined,
-  EditOutlined,
+  RightOutlined,
   PlusOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
@@ -12,7 +16,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
-  Card,
   Col,
   Drawer,
   Form,
@@ -57,13 +60,22 @@ import { useTagColorProps } from "@/utils/tagColor";
  * via ``postMessage`` on every data refresh.
  */
 export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } = {}) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const en = i18n.language.startsWith("en");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
   const ws = useWorkspaceStore((s) => s.current);
   const me = useAuthStore((s) => s.user);
   const qc = useQueryClient();
-  const tagColorProps = useTagColorProps();
   const [editing, setEditing] = useState<WidgetPackageRead | null>(null);
   const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    setCreating(false);
+    setEditing(null);
+    setSearch("");
+    setStatus("all");
+  }, [ws?.id]);
 
   const q = useQuery({
     queryKey: ["widget-packages", ws?.id ?? "none"],
@@ -109,11 +121,23 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
 
   if (!ws) return <Alert type="info" showIcon title={t("dashboard.selectWorkspace")} />;
 
-  const rows = q.data ?? [];
+  const all = q.data ?? [];
+  const needle = search.trim().toLowerCase();
+  const filtering = !!needle || status !== "all";
+  const rows = all.filter((row) =>
+    (status === "all" || row.is_active === (status === "active")) &&
+    [row.code, row.name, row.description].some((value) => value?.toLowerCase().includes(needle)),
+  );
+  const createLabel = en ? "Create package" : "Создать пакет";
+  const subtitle = en
+    ? "Widget collections for teams and workspaces."
+    : "Группы виджетов для разных команд и рабочих пространств.";
 
   const columns: DataTableColumn<WidgetPackageRead>[] = [
     {
       key: "name",
+      toggleable: false,
+      minWidth: 200,
       title: t("widgetPackages.columns.name"),
       dataIndex: "name",
       ellipsis: { showTitle: true },
@@ -185,28 +209,23 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
       key: "status",
       title: t("widgetPackages.columns.status"),
       dataIndex: "is_active",
-      width: 78,
-      render: (v) =>
-        v ? (
-          <Tag {...tagColorProps("green", { marginRight: 0 })}>
-            {t("widgetPackages.statusOn")}
-          </Tag>
-        ) : (
-          <Tag style={{ marginRight: 0 }}>{t("widgetPackages.statusOff")}</Tag>
-        ),
+      width: 150,
+      render: (_value, row) => <AdminStatus active={row.is_active} />,
     },
     {
       key: "actions",
       title: t("widgetPackages.columns.actions"),
-      width: 124,
+      width: 236,
       toggleable: false,
-      render: (_, r, idx) => (
-        <Space size={2}>
+      render: (_, r) => {
+        const idx = all.indexOf(r);
+        return (
+        <Space size={2} wrap>
           <Button
             size="small"
             type="text"
             icon={<ArrowUpOutlined />}
-            disabled={idx === 0 || reorderM.isPending}
+            disabled={filtering || idx <= 0 || reorderM.isPending}
             onClick={() => movePackage(idx, -1)}
             aria-label={t("widgetPackages.moveUpAria", { name: r.name })}
             style={{ minWidth: 28, minHeight: 28 }}
@@ -215,28 +234,29 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
             size="small"
             type="text"
             icon={<ArrowDownOutlined />}
-            disabled={idx === rows.length - 1 || reorderM.isPending}
+            disabled={filtering || idx === all.length - 1 || reorderM.isPending}
             onClick={() => movePackage(idx, 1)}
             aria-label={t("widgetPackages.moveDownAria", { name: r.name })}
             style={{ minWidth: 28, minHeight: 28 }}
           />
           <Button
             size="small"
-            type="text"
-            icon={<EditOutlined />}
+            type="link"
+            className="admin-open"
             onClick={() => setEditing(r)}
             aria-label={t("widgetPackages.editAria", { name: r.name })}
-            style={{ minWidth: 28, minHeight: 28 }}
-          />
+          >
+            {en ? "Open" : "Открыть"} <RightOutlined />
+          </Button>
           {(r.author_user_id === me?.id ||
             (me?.permissions ?? []).includes("users.view")) && (
-            <Popconfirm
+            <ConfirmRemoval
+              name={r.name}
               title={t("widgetPackages.deleteConfirmTitle")}
               description={t("widgetPackages.deleteConfirmDesc")}
-              onConfirm={() => delM.mutate(r.id)}
+              onConfirm={() => delM.mutateAsync(r.id)}
               okText={t("common.delete")}
               cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
             >
               <Button
                 size="small"
@@ -247,17 +267,18 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
                 aria-label={t("widgetPackages.deleteAria", { name: r.name })}
                 style={{ minWidth: 28, minHeight: 28 }}
               />
-            </Popconfirm>
+            </ConfirmRemoval>
           )}
         </Space>
-      ),
+        );
+      },
     },
   ];
 
-  const isEmptyStateVisible = !q.isLoading && rows.length === 0;
+  const isEmptyStateVisible = !q.isLoading && all.length === 0;
 
   return (
-    <>
+    <section className={embedded ? "admin-embedded widget-directory" : "admin-sheet widget-directory"}>
       {embedded ? (
         <div
           style={{
@@ -270,9 +291,9 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
           }}
         >
           <Typography.Paragraph type="secondary" style={{ margin: 0, flex: 1, minWidth: 240 }}>
-            {t("widgetPackages.subtitle")}
+            {subtitle}
           </Typography.Paragraph>
-          <Space>
+          <Space wrap>
             <Button
               icon={<ReloadOutlined />}
               onClick={() => q.refetch()}
@@ -286,14 +307,14 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
               icon={<PlusOutlined />}
               onClick={() => setCreating(true)}
             >
-              {t("widgetPackages.newPackageBtn")}
+              {createLabel}
             </Button>
           </Space>
         </div>
       ) : (
         <PageHeader
           title={t("widgetPackages.title")}
-          subtitle={t("widgetPackages.subtitle")}
+          subtitle={subtitle}
           onRefresh={() => q.refetch()}
           refreshLoading={q.isFetching}
           actions={
@@ -302,16 +323,23 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
               icon={<PlusOutlined />}
               onClick={() => setCreating(true)}
             >
-              {t("widgetPackages.newPackageBtn")}
+              {createLabel}
             </Button>
           }
         />
       )}
 
-      <Card>
         <DataTable<WidgetPackageRead>
           tableKey="widget-packages"
-          fitContainer
+          leftToolbar={
+            <AdminTableControls
+              search={search}
+              setSearch={setSearch}
+              status={status}
+              setStatus={setStatus}
+              placeholder={en ? "Find by name" : "Найти по названию"}
+            />
+          }
           size="small"
           rowKey="id"
           loading={q.isLoading}
@@ -319,27 +347,31 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
           onRetry={() => q.refetch()}
           dataSource={rows}
           columns={columns}
-          pagination={false}
-          scroll={{ x: 640 }}
+          pagination={{ defaultPageSize: 20 }}
+          scroll={{ x: 840 }}
           locale={{
-            emptyText: q.isLoading ? undefined : (
+            emptyText: q.isLoading || q.isError ? null : filtering ? (
+              <EmptyState
+                title={en ? "No matching packages" : "Пакеты не найдены"}
+                primaryAction={<Button onClick={() => { setSearch(""); setStatus("all"); }}>{t("common.reset")}</Button>}
+              />
+            ) : (
               <EmptyState
                 title={t("widgetPackages.emptyTitle")}
-                description={t("widgetPackages.emptyDesc")}
+                description={en ? "Start with a working HTML example in the editor." : "В редакторе уже есть рабочий HTML-пример."}
                 primaryAction={
                   <Button
                     type="primary"
                     icon={<PlusOutlined />}
                     onClick={() => setCreating(true)}
                   >
-                    {t("widgetPackages.newPackageBtn")}
+                    {createLabel}
                   </Button>
                 }
               />
             ),
           }}
         />
-      </Card>
 
       <EditPackageDrawer
         workspaceId={ws.id}
@@ -352,7 +384,7 @@ export function WidgetPackagesPage({ embedded = false }: { embedded?: boolean } 
         forceOpen={creating}
         onClose={() => setCreating(false)}
       />
-    </>
+    </section>
   );
 }
 
@@ -536,6 +568,7 @@ function EditPackageDrawer({
 
   return (
     <Drawer
+      rootClassName="admin-editor widget-editor"
       open={open}
       onClose={handleRequestClose}
       title={
@@ -589,8 +622,8 @@ function EditPackageDrawer({
             <Button
               type="primary"
               loading={m.isPending}
-              disabled={isSourceLoading}
-              onClick={() => form.validateFields().then((v) => m.mutate(v))}
+              disabled={isSourceLoading || (isEdit && sourceQ.isError)}
+              onClick={() => form.submit()}
             >
               {t("common.save")}
             </Button>
@@ -598,14 +631,18 @@ function EditPackageDrawer({
         </div>
       }
     >
+      {isEdit && <QueryErrorAlert error={sourceQ.error} onRetry={() => sourceQ.refetch()} />}
       <Form
         form={form}
+        onFinish={(values) => m.mutate(values)}
+        scrollToFirstError={{ focus: true }}
+        disabled={isSourceLoading || (isEdit && sourceQ.isError)}
         layout="vertical"
         validateTrigger="onSubmit"
         initialValues={NEW_PACKAGE_INITIAL_VALUES}
       >
         <Row gutter={12}>
-          <Col span={12}>
+          <Col xs={24} sm={12}>
             <Form.Item
               name="code"
               label={t("widgetPackages.codeLabel")}
@@ -620,12 +657,12 @@ function EditPackageDrawer({
               <Input disabled={isEdit} placeholder="custom-widget-v1" />
             </Form.Item>
           </Col>
-          <Col span={7}>
+          <Col xs={14} sm={7}>
             <Form.Item name="version" label={t("widgetPackages.versionLabel")}>
               <Input placeholder="0.1.0" />
             </Form.Item>
           </Col>
-          <Col span={5}>
+          <Col xs={10} sm={5}>
             <Form.Item name="icon" label={t("widgetPackages.iconLabel")}>
               <Input maxLength={16} placeholder="🧩" />
             </Form.Item>

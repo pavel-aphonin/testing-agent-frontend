@@ -1,0 +1,17 @@
+.mk-settings-loading{display:grid;grid-template-columns:2fr repeat(5,1fr);gap:26px;padding-block:40px}
+.mk-settings-loading .ant-skeleton-paragraph > li{margin-block:42px!important;height:12px}
+.mk-settings-error,.mk-help-error{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;min-height:52dvh;padding:28px}
+.mk-settings-error h2,.mk-help-error h2,.mk-settings-error p,.mk-help-error p{margin:0}
+.mk-settings-error>.anticon,.mk-help-error>.anticon{font-size:28px}
+.mk-settings-error>.ant-btn,.mk-help-error>.ant-btn{height:42px;min-width:216px;margin-top:20px}
+.mk-settings-readonly{margin:14px 0}
+.mk-file-details dt{margin:12px 0 6px;font-weight:550}
+.mk-file-details dd{background:var(--mk-soft);border-radius:9px;padding:12px;margin:0;overflow-wrap:anywhere}
+.mk-logo-preview{display:flex;gap:12px;margin:12px 0}
+.mk-logo-preview div{flex:1;display:grid;place-items:center;border:1px solid var(--mk-border);border-radius:14px;height:130px}
+.mk-logo-preview img{width:92px;height:92px;object-fit:contain}
+@media(max-width:640px){.mk-settings-loading{grid-template-columns:repeat(3,1fr)}.mk-settings-loading>.ant-skeleton:nth-child(n+4){display:none}}
+.mk-inline-preview{padding-block:12px;max-width:100%;scroll-margin:88px}
+.mk-inline-preview .mk-logo-preview div{min-width:0}
+.mk-inline-preview .mk-logo-preview img{max-width:95%}
+.mk-logo-slot{min-width:0}

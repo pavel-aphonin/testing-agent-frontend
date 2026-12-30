@@ -1,5 +1,9 @@
+import { SettingOutlined } from "@ant-design/icons";
+import "./workspace.css";
+import { RunProfileHost } from "./RunProfileHost";
 import {
   DesktopOutlined,
+  RightOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -16,12 +20,13 @@ import {
   Space,
   theme as antdTheme,
   Tooltip,
-  Typography,
 } from "antd";
 import type { MenuProps } from "antd";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Drawer, Modal, Button } from "antd";
+import { CloseOutlined, MenuFoldOutlined as NavigationIcon, UserOutlined, KeyOutlined, SearchOutlined, BellOutlined } from "@ant-design/icons";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { listInstallations } from "@/api/apps";
 import { avatarAssetUrl } from "@/api/profile";
@@ -36,7 +41,7 @@ import { quietDemo } from "@/api/localDemo";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { WhatsNewPlaque, useWhatsNew } from "@/components/WhatsNew";
 import { WorkerStatusBadge } from "@/components/WorkerStatusBadge";
-import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
+import { useWorkspaceSelection, WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import {
   canViewNavItem,
   NAV_GROUPS,
@@ -63,12 +68,12 @@ const { Header, Sider, Content } = Layout;
 const APP_VERSION = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.15.0";
 const APP_BUILD = typeof __APP_BUILD__ !== "undefined" ? __APP_BUILD__ : "2026.12.18";
 
-const HEADER_HEIGHT = 64;
+const HEADER_HEIGHT = 72;
 const MIN_SIDER_WIDTH = 220;
 const MAX_SIDER_WIDTH = 480;
 const COLLAPSED_WIDTH = 80;
 const DEFAULT_WIDTH = 248;
-const AUTO_COLLAPSE_BREAKPOINT = 1024;
+const AUTO_COLLAPSE_BREAKPOINT = 1100;
 
 const SIDER_COLLAPSED_KEY = "ta-sider-collapsed";
 const SIDER_WIDTH_KEY = "ta-sider-width-v4";
@@ -82,6 +87,7 @@ type SidebarMenuEntry = {
 };
 
 export function AppLayout() {
+  useWorkspaceSelection();
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const quiet = quietDemo() && location.pathname.startsWith("/runs");
@@ -93,8 +99,19 @@ export function AppLayout() {
   const { token } = antdTheme.useToken();
   const screens = Grid.useBreakpoint();
   const isCompactHeader = !screens.xl;
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [runProfileViews, setRunProfileViews] = useState(0);
+  const [compact, setCompact] = useState(() => window.innerWidth < AUTO_COLLAPSE_BREAKPOINT);
+  const mobile = compact;
+  const tablet = mobile && !!screens.md;
+  useEffect(()=>{
+    const showNavigation=()=>setDrawerOpen(true);
+    window.addEventListener("markov:navigation",showNavigation);
+    return ()=>window.removeEventListener("markov:navigation",showNavigation);
+  },[]);
+  useEffect(() => setDrawerOpen(false), [location.pathname, mobile]);
 
-  // Responsive sidebar collapse: auto-collapse to 80px rail when viewport < 1024px
+  // Responsive sidebar collapse: auto-collapse to 80px rail when viewport < 1100px
   // on initial mount and when resizing across the 1024px boundary, while still
   // allowing manual user toggling at any viewport width.
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -117,6 +134,7 @@ export function AppLayout() {
     if (typeof window === "undefined") return;
     const onResize = () => {
       const isNarrow = window.innerWidth < AUTO_COLLAPSE_BREAKPOINT;
+      setCompact(isNarrow);
       if (isNarrow && !prevNarrowRef.current) {
         setCollapsed(true);
       } else if (!isNarrow && prevNarrowRef.current) {
@@ -162,7 +180,7 @@ export function AppLayout() {
     try {
       const raw = localStorage.getItem(SIDER_GROUPS_KEY);
       const parsed = raw ? JSON.parse(raw) : null;
-      return Array.isArray(parsed) ? parsed : ["ws"];
+      return Array.isArray(parsed) ? parsed.filter(k => k === "ws" || k === "sys").slice(-1) : ["ws"];
     } catch {
       return ["ws"];
     }
@@ -185,6 +203,7 @@ export function AppLayout() {
   }, [openGroups]);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [confirmExit,setConfirmExit]=useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantMounted, setAssistantMounted] = useState(false);
   const [appRunnerMounted, setAppRunnerMounted] = useState(false);
@@ -305,7 +324,7 @@ export function AppLayout() {
         key: item.key,
         icon: <IconComp />,
         title: translated,
-        label: <Link to={item.key}>{translated}</Link>,
+        label: <NavLink to={item.key} end>{translated}</NavLink>,
       };
       if (item.group === "ws") ws.push(entry);
       else if (item.group === "sys") sys.push(entry);
@@ -345,17 +364,53 @@ export function AppLayout() {
     [location.pathname, visibleKeySet],
   );
 
-  // Auto-open the group containing the active route so deep links highlight cleanly.
+  // Follow the destination on navigation, while still allowing manual expansion
+  // and collapse on the current page.
+  const routeGroup = visibleWsItems.some((item) => item.key === selectedKey)
+    ? "ws"
+    : visibleSysItems.some((item) => item.key === selectedKey)
+      ? "sys"
+      : null;
   useEffect(() => {
-    if (!selectedKey) return;
-    const inWs = visibleWsItems.some((i) => i.key === selectedKey);
-    const inSys = visibleSysItems.some((i) => i.key === selectedKey);
-    const want = inWs ? "ws" : inSys ? "sys" : null;
-    if (want && !openGroups.includes(want)) {
-      setOpenGroups((prev) => [...prev, want]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedKey]);
+    if (!routeGroup) return;
+    setOpenGroups((prev) =>
+      prev.length === 1 && prev[0] === routeGroup ? prev : [routeGroup],
+    );
+  }, [selectedKey, routeGroup]);
+
+  // A group preview temporarily replaces the route's navigation. Do not
+  // persist it, so dismissing the overlay restores the original selection.
+  const [previewGroups, setPreviewGroups] = useState<string[] | null>(null);
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const previewTrigger = useRef<HTMLElement | null>(null);
+  const dismissPreview = useCallback((restoreFocus = false) => {
+    setPreviewGroups(null);
+    if (restoreFocus) previewTrigger.current?.focus({ preventScroll: true });
+    previewTrigger.current = null;
+  }, []);
+  useEffect(() => dismissPreview(), [location.key, collapsed, mobile, dismissPreview]);
+  useEffect(() => {
+    if (!previewGroups) return;
+    const dismissOutside = (event: Event) => {
+      if (event.target instanceof Node && !sidebarRef.current?.contains(event.target)) {
+        dismissPreview();
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        dismissPreview(true);
+      }
+    };
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [previewGroups, dismissPreview]);
 
   // ── Scrollable menu bottom-fade indicator ───────────────────────────────
   const navScrollRef = useRef<HTMLDivElement>(null);
@@ -382,7 +437,7 @@ export function AppLayout() {
       window.cancelAnimationFrame(raf);
       ro?.disconnect();
     };
-  }, [updateScrollCue, collapsed, openGroups, visibleWsItems.length, visibleSysItems.length]);
+  }, [updateScrollCue, collapsed, openGroups, previewGroups, visibleWsItems.length, visibleSysItems.length]);
 
   if (!user) return null;
 
@@ -403,6 +458,7 @@ export function AppLayout() {
   if (visibleSysItems.length > 0) {
     menuItems.push({
       key: "sys",
+      className: "mk-admin-group",
       label: sysGroupLabel,
       icon: <SysGroupIcon />,
       children: visibleSysItems,
@@ -446,34 +502,56 @@ export function AppLayout() {
   const roleLabel = isEnLang
     ? t(`roles.${user.role}`, { defaultValue: user.role_name || user.role })
     : user.role_name || t(`roles.${user.role}`, { defaultValue: user.role });
+  const profileName = user.full_name?.trim() || user.email;
+  const profileCaption = isEnLang ? "My profile" : "Мой профиль";
   const openProfileLabel = t("shell.openProfile", { defaultValue: "Открыть профиль" });
   const collapseLabel = t("shell.collapseMenu", { defaultValue: "Свернуть меню" });
   const expandLabel = t("shell.expandMenu", { defaultValue: "Развернуть меню" });
   const canUseAssistant = canViewNavItem(user, "assistant.use");
 
   const path = location.pathname;
-  const isWide =
-    path === "/dashboard" ||
-    path.startsWith("/dashboard/") ||
-    path === "/whats-new" ||
-    path.startsWith("/whats-new/") ||
-    path.startsWith("/whatsnew/") ||
-    path.startsWith("/runs/") ||
-    path === "/apps/store" ||
-    path.startsWith("/apps/") ||
-    path === "/settings" ||
-    path.startsWith("/help");
-  const pad = screens.lg ? 24 : 16;
-
+  const query = new URLSearchParams(location.search);
+  const deviceFlow = mobile && path === "/runs" && query.get("new") === "1" && !!query.get("device");
+  const access = runProfileViews > 0 || (path.startsWith("/profile") && path !== "/profile/account") ||
+    path.startsWith("/admin/byok") || (path === "/admin/devices" && query.get("manage") !== "1");
+  const personalHeader = access || deviceFlow;
+  const isWide = /^\/(dashboard|runs)(\/|$)/.test(path) || (mobile && ["/apps/store","/workspace/members","/test-data","/knowledge","/admin/knowledge"].includes(path));
+  const section = path.split("/").filter(Boolean).slice(0,2).join("-");
+  const menuLabel = isEnLang ? "Navigation" : "Навигация";
+  const profileLinks = [
+    ["/profile", isEnLang?"My profile":"Мой профиль", <UserOutlined/>],
+    ["/profile/computers", isEnLang ? "Computers" : "Компьютеры", <DesktopOutlined/>],
+    ["/profile/keys", isEnLang ? "My API keys" : "Мои ключи API", <KeyOutlined/>],
+  ] as const;
+  const menuLogo = <MarkovLogo size={36} logoUrl={branding.logoUrl} logoBackUrl={branding.logoBackUrl}/>;
+  const navEntries = [...visibleWsItems,...visibleSysItems,...visibleRootItems];
+  const mobileLink = (item:SidebarMenuEntry) => <div className="mk-menu-line" key={item.key}
+    data-selected={selectedKey === item.key} onClick={()=>setDrawerOpen(false)}>{item.icon}{item.label}</div>;
+  const quickProfile = query.get("profile") === "1" && path.startsWith("/dashboard");
+  const closeProfile = () => navigate("/dashboard", { replace:true });
   const showResizeLine = resizeHoverOrFocus || isDraggingSider;
 
   return (
-    <Layout style={{ minHeight: "100vh", position: "relative" }}>
+    <Layout hasSider={!mobile || (tablet && !personalHeader)} className="markov-console" style={{ minHeight: "100dvh", position: "relative" }}>
       <a href="#ta-main-content" className="ta-skip-link">
         {t("shell.skipToContent", { defaultValue: "Перейти к основному содержимому" })}
       </a>
 
-      {!collapsed && (
+      <Modal open={confirmExit} centered className="mk-record-modal mk-removal mk-confirm-exit"
+        width="min(528px, calc(100vw - 32px))"
+        title={isEnLang?"Sign out of your account?":"Выйти из аккаунта?"}
+        okText={t("auth.signOut")} cancelText={t("common.cancel")}
+        okButtonProps={{danger:true}} onCancel={()=>setConfirmExit(false)}
+        onOk={handleLogout}>
+        <p>{isEnLang?"Saved reports will stay in your workspace. Sign in again to access them.":"Сохранённые отчёты останутся в рабочем пространстве. Для доступа к ним потребуется снова войти."}</p>
+      </Modal>
+      {quickProfile && <Modal className="mk-quick-profile" centered open
+        width="min(var(--mk-dialog-width, 358px), calc(100vw - 32px))" title={isEnLang?"Profile":"Профиль"}
+        onCancel={closeProfile} footer={<Button block type="primary" onClick={closeProfile}>{isEnLang?"Done":"Готово"}</Button>}>
+        <Link to="/profile">{isEnLang?"My profile":"Мой профиль"} ›</Link>
+        <div><small>{isEnLang?"Email":"Электронная почта"}</small><strong>{user.email}</strong></div>
+      </Modal>}
+      {!mobile && !collapsed && (
         <div
           role="separator"
           aria-orientation="vertical"
@@ -516,7 +594,35 @@ export function AppLayout() {
         </div>
       )}
 
-      <Sider
+      {tablet && !personalHeader && <nav className="mk-rail" aria-label={menuLabel}>
+        {navEntries.filter(i=>visibleWsItems.includes(i)||i.key==="/dictionaries"||i.key===selectedKey).map(item=>
+          <Tooltip key={item.key} title={item.title} placement="right">
+            <div className="mk-rail-item" data-current={item.key===selectedKey}>
+              {item.icon}{item.label}
+            </div>
+          </Tooltip>)}
+      </nav>}
+      {mobile && <Drawer open={drawerOpen} onClose={()=>setDrawerOpen(false)} placement="left"
+        size="min(315px, 94vw)" className="mk-drawer" title={<span>{menuLogo}{displayProductName}</span>}
+        styles={{body:{padding:0}}}>
+        <nav className="mk-menu" aria-label={menuLabel}>
+          {visibleWsItems.map(mobileLink)}
+          {visibleSysItems.filter(i=>i.key==="/dictionaries").map(mobileLink)}
+          <hr/>
+          {profileLinks.map(([to,label,icon])=><Link key={to} to={to} onClick={()=>setDrawerOpen(false)}>{icon}{label}</Link>)}
+          <details>
+            <summary>{isEnLang?"More sections":"Другие разделы"}</summary>
+            {visibleSysItems.filter(i=>i.key!=="/dictionaries").map(mobileLink)}
+            {visibleRootItems.map(mobileLink)}
+            <button onClick={()=>{setDrawerOpen(false);setPaletteOpen(true)}}><SearchOutlined/>{isEnLang?"Search":"Поиск"}</button>
+            {canUseAssistant && <button onClick={()=>{setDrawerOpen(false);openAssistantDrawer()}}><MessageOutlined/>{isEnLang?"AI assistant":"ИИ-помощник"}</button>}
+            <Link to="/whats-new"><BellOutlined/>{isEnLang?"What's new":"Что нового?"}</Link>
+            <div className="mk-menu-tools"><WorkspaceSwitcher/><NotificationsBell quiet={quiet}/><LanguageSwitcher compact={false}/><ThemeSwitcher compact={false}/></div>
+          </details>
+          <button className="mk-signout" type="button" onClick={()=>setConfirmExit(true)}><LogoutOutlined/>{t("shell.logout",{defaultValue:"Выйти"})}</button>
+        </nav>
+      </Drawer>}
+      {!mobile && <Sider
         collapsed={collapsed}
         collapsedWidth={COLLAPSED_WIDTH}
         width={siderWidth}
@@ -532,36 +638,25 @@ export function AppLayout() {
         }}
         trigger={null}
       >
-        <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-          {/* Brand header — exact 64px height + 1px bottom border aligned with <Header> */}
-          <div
-            style={{
-              height: HEADER_HEIGHT,
-              boxSizing: "border-box",
-              color: "#fff",
-              padding: collapsed ? "0" : "0 16px",
-              fontSize: 19,
-              fontWeight: 700,
-              borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              flexShrink: 0,
-              display: "flex",
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: collapsed ? "center" : "flex-start",
-              gap: collapsed ? 0 : 10,
-            }}
-          >
-            <MarkovLogo
-              size={32}
-              logoUrl={branding.logoUrl}
-              logoBackUrl={branding.logoBackUrl}
-            />
-            {!collapsed && (
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                {displayProductName}
-              </span>
+        <div ref={sidebarRef} style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+          <div className="mk-sider-brand">
+            <Link to="/dashboard" aria-label={displayProductName}>
+              <MarkovLogo
+                size={36}
+                logoUrl={branding.logoUrl}
+                logoBackUrl={branding.logoBackUrl}
+              />
+              {!collapsed && <span>{displayProductName}</span>}
+            </Link>
+            {!collapsed && previewGroups && (
+              <button
+                type="button"
+                className="mk-sidebar-close"
+                aria-label={isEnLang ? "Close navigation" : "Закрыть навигацию"}
+                onClick={() => dismissPreview(true)}
+              >
+                <CloseOutlined />
+              </button>
             )}
           </div>
 
@@ -587,17 +682,29 @@ export function AppLayout() {
             >
               <Menu
                 theme="dark"
+                aria-label={menuLabel}
                 mode="inline"
-                inlineIndent={16}
+                expandIcon={collapsed ? undefined : <RightOutlined className="mk-sider-chevron" />}
+                inlineIndent={14}
                 inlineCollapsed={collapsed}
-                selectedKeys={selectedKey ? [selectedKey] : []}
+                selectedKeys={selectedKey && !runProfileViews && !previewGroups ? [selectedKey] : []}
                 items={collapsed ? collapsedItems : menuItems}
-                openKeys={collapsed ? [] : openGroups}
+                openKeys={collapsed ? [] : previewGroups ?? openGroups}
                 onOpenChange={(keys) => {
-                  if (!collapsed) setOpenGroups(keys as string[]);
+                  if (collapsed) return;
+                  const previous = previewGroups ?? openGroups;
+                  const next = keys.find(key => !previous.includes(key));
+                  if (!previewGroups) {
+                    const group = next ?? previous[0];
+                    previewTrigger.current = sidebarRef.current?.querySelector<HTMLElement>(
+                      group === "sys" ? ".mk-admin-group > .ant-menu-submenu-title" : ".ant-menu-submenu-title",
+                    ) ?? null;
+                  }
+                  setPreviewGroups(next ? [next] : []);
                 }}
                 style={{ borderRight: 0 }}
                 onClick={({ key, domEvent }) => {
+                  dismissPreview();
                   if (domEvent?.currentTarget instanceof HTMLElement) {
                     domEvent.currentTarget.blur();
                   }
@@ -637,8 +744,7 @@ export function AppLayout() {
           {/* Collapse toggle */}
           <div
             style={{
-              borderTop: "1px solid rgba(255, 255, 255, 0.1)",
-              padding: collapsed ? "8px 0" : "8px 12px",
+              padding: collapsed ? "8px 0" : "12px 20px 9px",
               flexShrink: 0,
               display: "flex",
               justifyContent: collapsed ? "center" : "flex-start",
@@ -647,29 +753,10 @@ export function AppLayout() {
             <Tooltip title={collapsed ? expandLabel : ""} placement="right">
               <button
                 type="button"
-                className="ta-shell-btn"
+                className="ta-shell-btn mk-sidebar-toggle"
                 onClick={handleToggleCollapsed}
                 aria-expanded={!collapsed}
                 aria-label={collapsed ? expandLabel : collapseLabel}
-                style={{
-                  color: "rgba(255, 255, 255, 0.72)",
-                  fontSize: 13,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: collapsed ? "center" : "flex-start",
-                  gap: 8,
-                  padding: "6px 8px",
-                  minHeight: 32,
-                  minWidth: 32,
-                  borderRadius: 6,
-                  width: collapsed ? 36 : "100%",
-                  textAlign: "left",
-                }}
-                onMouseEnter={(e) =>
-                  (e.currentTarget.style.background =
-                    "var(--ta-sidebar-hover, rgba(255, 255, 255, 0.08))")
-                }
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
               >
                 {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
                 {!collapsed && <span>{collapseLabel}</span>}
@@ -677,80 +764,22 @@ export function AppLayout() {
             </Tooltip>
           </div>
 
-          {/* User info & version */}
-          <div
-            style={{
-              borderTop: "1px solid rgba(255, 255, 255, 0.1)",
-              padding: collapsed ? "12px 8px" : "12px 16px",
-              flexShrink: 0,
-            }}
-          >
-            {collapsed ? (
-              <Tooltip title={`${user.email} (${roleLabel})`} placement="right">
-                <div style={{ display: "flex", justifyContent: "center" }}>
-                  <Link
-                    to="/profile"
-                    aria-label={`${openProfileLabel}: ${user.email}`}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      minHeight: 32,
-                      minWidth: 32,
-                      borderRadius: 6,
-                      textDecoration: "none",
-                    }}
-                  >
-                    <UserAvatar size="small" />
-                  </Link>
-                </div>
-              </Tooltip>
-            ) : (
-              <>
-                <Tooltip title={openProfileLabel} placement="right">
-                  <Link
-                    to="/profile"
-                    aria-label={`${openProfileLabel}: ${user.email}`}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      marginBottom: 6,
-                      padding: 4,
-                      margin: -4,
-                      minHeight: 36,
-                      minWidth: 32,
-                      borderRadius: 6,
-                      textDecoration: "none",
-                    }}
-                    onMouseEnter={(e) =>
-                      (e.currentTarget.style.background =
-                        "var(--ta-sidebar-hover, rgba(255, 255, 255, 0.08))")
-                    }
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                  >
-                    <UserAvatar size="small" />
-                    <div style={{ overflow: "hidden", lineHeight: 1.3, minWidth: 0 }}>
-                      <Typography.Text
-                        style={{ color: "#fff", fontSize: 12, display: "block" }}
-                        ellipsis
-                      >
-                        {user.email}
-                      </Typography.Text>
-                      <Typography.Text
-                        style={{ color: "rgba(255, 255, 255, 0.65)", fontSize: 11 }}
-                      >
-                        {roleLabel}
-                      </Typography.Text>
-                    </div>
-                  </Link>
-                </Tooltip>
-                <VersionFooter />
-              </>
-            )}
+          <div className="mk-sider-account">
+            <Tooltip title={profileName + " · " + roleLabel} placement="right">
+              <Link to="/profile" aria-label={openProfileLabel + ": " + profileName}>
+                <UserAvatar size={collapsed ? 32 : 38} />
+                {!collapsed && (
+                  <span className="mk-sider-identity">
+                    <strong>{profileName}</strong>
+                    <span>{profileCaption}</span>
+                  </span>
+                )}
+              </Link>
+            </Tooltip>
+            {!collapsed && <VersionFooter productName={displayProductName} />}
           </div>
         </div>
-      </Sider>
+      </Sider>}
 
       <Layout style={{ minWidth: 0, marginLeft: 0, background: token.colorBgLayout }}>
         <Header
@@ -764,12 +793,27 @@ export function AppLayout() {
             alignItems: "center",
             justifyContent: "space-between",
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
-            height: HEADER_HEIGHT,
+            height: mobile ? 66 : HEADER_HEIGHT,
             lineHeight: "normal",
             boxSizing: "border-box",
           }}
         >
-          <div
+          {mobile ? <div className="markov-mobile-bar">
+            <button aria-label={menuLabel} aria-expanded={drawerOpen} onClick={()=>setDrawerOpen(true)}><NavigationIcon/></button>
+            <Link to="/dashboard">{menuLogo}<strong>{displayProductName}</strong></Link>
+            {tablet && !personalHeader && currentWs && <span className="mk-crumb">/　{currentWs.name}</span>}
+            <span style={{ marginLeft: "auto" }}>
+              {personalHeader ? (
+                <WorkerStatusBadge
+                  quiet={quiet}
+                  compact
+                  showNodeName={runProfileViews > 0 || (tablet && deviceFlow)}
+                  nodeNameOnly={runProfileViews > 0 && !tablet}
+                />
+              ) : <ThemeSwitcher compact />}
+            </span>
+            <Link aria-label={openProfileLabel} className={"markov-initial"+(personalHeader?" is-personal":"")} to="/profile"><UserAvatar size={34} /></Link>
+          </div> : <><div
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -836,7 +880,7 @@ export function AppLayout() {
               <button
                 type="button"
                 className="ta-shell-btn"
-                onClick={handleLogout}
+                onClick={()=>setConfirmExit(true)}
                 aria-label={t("auth.signOut", { defaultValue: "Выйти" })}
                 style={{
                   color: token.colorTextSecondary,
@@ -863,6 +907,7 @@ export function AppLayout() {
               </button>
             </Tooltip>
           </Space>
+          </>}
         </Header>
 
         <CommandPalette
@@ -874,6 +919,7 @@ export function AppLayout() {
         {assistantMounted && canUseAssistant && (
           <Suspense fallback={null}>
             <LazyAssistantDrawer
+              key={user.id+":"+(currentWs?.id??"global")}
               open={assistantOpen}
               onClose={() => setAssistantOpen(false)}
             />
@@ -897,24 +943,10 @@ export function AppLayout() {
         <Content
           id="ta-main-content"
           tabIndex={-1}
-          style={{
-            margin: isWide ? 0 : pad,
-            padding: isWide ? (screens.lg ? "24px 32px" : 16) : 0,
-            minWidth: 0,
-            overflowX: "hidden",
-            background: isWide ? token.colorBgLayout : "transparent",
-            outline: "none",
-          }}
+          data-section={section}
+          className={access ? "web-access" : "web-workspace"}
         >
-          <div
-            style={{
-              padding: isWide ? 0 : pad,
-              minHeight: 360,
-              background: isWide ? "transparent" : token.colorBgContainer,
-              borderRadius: isWide ? 0 : token.borderRadiusLG,
-              minWidth: 0,
-            }}
-          >
+          <div className={access ? undefined : isWide ? "mk-view" : "mk-panel"} hidden={runProfileViews > 0}>
             <ErrorBoundary>
               <Suspense
                 fallback={
@@ -923,7 +955,9 @@ export function AppLayout() {
                   </div>
                 }
               >
-                <Outlet />
+                <RunProfileHost.Provider value={setRunProfileViews}>
+                  <Outlet />
+                </RunProfileHost.Provider>
               </Suspense>
             </ErrorBoundary>
           </div>
@@ -937,7 +971,11 @@ export function AppLayout() {
  * Accessible keyboard-focusable theme switcher for the top bar and Login page with bilingual RU/EN labels.
  */
 export function ThemeSwitcher({ compact = false }: { compact?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const signedIn = useAuthStore(s => !!s.token);
+  const en = (i18n.resolvedLanguage || i18n.language).startsWith("en");
   const mode = useThemeStore((s) => s.mode);
   const resolved = useThemeStore((s) => s.resolved);
   const setMode = useThemeStore((s) => s.setMode);
@@ -969,7 +1007,13 @@ export function ThemeSwitcher({ compact = false }: { compact?: boolean }) {
       placement="bottomRight"
       menu={{
         selectedKeys: [mode],
-        onClick: ({ key }) => setMode(key as ThemeMode),
+        onClick: ({ key }) => {
+          if (key === "appearance") {
+            navigate("/profile/look", { state: { from: location.pathname + location.search } });
+          } else if (key === "system" || key === "light" || key === "dark") {
+            setMode(key);
+          }
+        },
         items: [
           {
             key: "light",
@@ -998,6 +1042,9 @@ export function ThemeSwitcher({ compact = false }: { compact?: boolean }) {
             ),
             label: t("shell.theme.systemFull", { defaultValue: "Системная тема" }),
           },
+          ...(signedIn && location.pathname !== "/profile/look" && location.pathname !== "/login"
+            ? [{ key: "appearance", icon: <SettingOutlined />, label: en ? "Appearance" : "Внешний вид" }]
+            : []),
         ],
       }}
     >
@@ -1063,38 +1110,22 @@ function MoonGlyph() {
   );
 }
 
-function UserAvatar({ size }: { size: "small" | number }) {
-  const { i18n } = useTranslation();
-  const { token } = antdTheme.useToken();
+function UserAvatar({ size }: { size: number }) {
   const user = useAuthStore((s) => s.user);
   const url = avatarAssetUrl(user?.avatar_path);
-  const fullName = (user as { full_name?: string | null } | null)?.full_name;
-  const isEn = (i18n.resolvedLanguage || i18n.language || "ru")
-    .toLowerCase()
-    .startsWith("en");
-  const fallbackInitial = isEn ? "M" : "М";
-  const initial = (
-    fullName?.trim()?.[0] ||
-    user?.email?.trim()?.[0] ||
-    fallbackInitial
-  ).toUpperCase();
+  const names = user?.full_name?.trim().split(/\s+/).filter(Boolean) ?? [];
+  const initials = names.length
+    ? [names[0], ...(names.length > 1 ? [names[names.length - 1]] : [])]
+        .map((part) => Array.from(part)[0]).join("")
+    : user?.email?.charAt(0) || "M";
   return (
-    <Avatar
-      size={size}
-      src={url ?? undefined}
-      style={{
-        background: token.colorPrimary,
-        color: "#fff",
-        fontWeight: 600,
-        flexShrink: 0,
-      }}
-    >
-      {!url ? initial : null}
+    <Avatar size={size} src={url || undefined} className="mk-sider-avatar">
+      {initials.toUpperCase()}
     </Avatar>
   );
 }
 
-function VersionFooter() {
+function VersionFooter({ productName }: { productName: string }) {
   const { t } = useTranslation();
   const { open } = useWhatsNew();
   const isAuthed = useAuthStore((s) => Boolean(s.token));
@@ -1127,32 +1158,14 @@ function VersionFooter() {
   });
 
   return (
-    <Tooltip title={changelogLabel} placement="right">
+    <Tooltip title={changelogLabel + " · " + formattedDate} placement="right">
       <button
         type="button"
-        className="ta-shell-btn"
+        className="ta-shell-btn mk-sider-version"
         onClick={open}
-        aria-label={`${changelogLabel} (${versionText})`}
-        style={{
-          width: "100%",
-          minHeight: 32,
-          minWidth: 32,
-          color: "rgba(255, 255, 255, 0.65)",
-          fontSize: 11,
-          marginTop: 8,
-          padding: "6px 4px",
-          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-          borderRadius: 4,
-          transition: "color .15s",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.color = "rgba(255, 255, 255, 0.95)")}
-        onMouseLeave={(e) => (e.currentTarget.style.color = "rgba(255, 255, 255, 0.65)")}
+        aria-label={changelogLabel + " (" + versionText + ", " + formattedDate + ")"}
       >
-        <span>{versionText}</span>
-        <span>{formattedDate}</span>
+        <span>{productName}</span> v{displayVersion}
       </button>
     </Tooltip>
   );

@@ -1,3 +1,4 @@
+import "./admin-design.css";
 import {
   ApartmentOutlined,
   ApiOutlined,
@@ -51,7 +52,7 @@ import {
 import type React from "react";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 
 import {
   createCustomDictionary,
@@ -207,6 +208,8 @@ export function Dictionaries() {
   const { token } = theme.useToken();
   const screens = Grid.useBreakpoint();
   const isCompactNav = !screens.xl;
+  const compactHome = isCompactNav && canViewSystemDicts && !searchParams.has("tab") && !rawOrigin && !dictSearch;
+  const canViewDevices = !!(user?.is_superuser || user?.permissions?.includes("devices.view"));
   const { rows: platformRows } = useSystemDict("platforms");
   const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -686,6 +689,15 @@ export function Dictionaries() {
         content: <LazyAdminScenarioShapes embedded />,
       },
     ];
+    if (user?.is_superuser && isCompactNav) {
+      rawSystemTabs.push({
+        key: "byok-services",
+        label: isEn ? "Cloud services for personal keys" : "Облачные сервисы для личных ключей",
+        icon: <BookOutlined />,
+        origin: "system",
+        content: <Navigate to="/admin/byok/catalog" replace />,
+      });
+    }
     const systemTabs: TabDef[] = rawSystemTabs.map((tb) => ({
       ...tb,
       textLabel: typeof tb.label === "string" ? tb.label : tb.key,
@@ -763,6 +775,8 @@ export function Dictionaries() {
       : [...widgetTabs, ...customTabs];
   }, [
     canViewSystemDicts,
+    isCompactNav,
+    user?.is_superuser,
     categoryIconSelectOptions,
     customDictsQ.data,
     isEn,
@@ -880,11 +894,47 @@ export function Dictionaries() {
 
   const newDictBtnLabel = t("dictionaries.newBtn").replace(/^\+\s*/, "");
 
+  const subtitle = isEn ? "System settings and workspace data" : "Системные параметры и данные рабочего пространства";
+  if (compactHome) {
+    return (
+      <section className="admin-directory-home">
+        <h1>{t("dictionaries.title")}</h1>
+        <p>{subtitle}</p>
+        <h2>{ws?.name || t("dictionaries.selectWorkspaceAlert")}</h2>
+        <nav aria-label={t("dictionaries.title")}>
+          <Link to="?tab=roles">
+            {isEn ? "Workspace" : "Рабочее пространство"}
+            <small>{isEn ? "Roles, workspaces and attributes" : "Роли, пространства и атрибуты"}</small>
+          </Link>
+          {canViewDevices && (
+            <Link to="/admin/devices">
+              {isEn ? "Emulators and devices" : "Эмуляторы и устройства"}
+              <small>{isEn ? "Cloud and local · Builds" : "Облачные и локальные · Сборки"}</small>
+            </Link>
+          )}
+          <Link to="?tab=defect-statuses">
+            {isEn ? "Defects" : "Дефекты"}
+            <small>{isEn ? "Statuses and priorities" : "Статусы и приоритеты"}</small>
+          </Link>
+        </nav>
+        {user?.is_superuser && (
+          <>
+            <Link to="/admin/byok/catalog"><BookOutlined />{isEn ? "Cloud services" : "Облачные сервисы"}</Link>
+            <Link to="/admin/byok"><SafetyCertificateOutlined />{isEn ? "Personal key access" : "Доступ к личным ключам"}</Link>
+          </>
+        )}
+        <Link className="admin-home-primary" to="/dashboard">{isEn ? "Dashboard" : "На дашборд"}</Link>
+        <Link className="admin-home-all" to="?tab=roles&origin=all">{isEn ? "All sections" : "Все разделы"}</Link>
+      </section>
+    );
+  }
+
   return (
-    <>
+    <section className="admin-sheet admin-directories">
       <PageHeader
         title={t("dictionaries.title")}
-        subtitle={t("dictionaries.subtitle")}
+        subtitle={subtitle}
+        backTo={isCompactNav && canViewSystemDicts ? "/dictionaries" : undefined}
         actions={
           <Space size="middle" wrap>
             {canViewSystemDicts && (
@@ -993,6 +1043,7 @@ export function Dictionaries() {
                 aria-label={activeTabItem.textLabel}
                 style={{ minWidth: 0, width: "100%" }}
               >
+                {activeTabItem.key !== "roles" && <h2 className="admin-section-name">{activeTabItem.textLabel}</h2>}
                 <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
                   {activeTabItem.content}
                 </Suspense>
@@ -1006,29 +1057,25 @@ export function Dictionaries() {
         <div
           style={{
             display: "flex",
-            gap: 16,
+            gap: 28,
             alignItems: "flex-start",
             minHeight: 500,
           }}
         >
           <div
+            className="admin-directory-rail"
             style={{
-              width: 232,
+              width: 272,
               flexShrink: 0,
-              maxHeight: "calc(100vh - 185px)",
+              height: "max(460px, calc(100dvh - 262px))",
               overflowY: "auto",
-              padding: 6,
-              borderRadius: token.borderRadiusLG,
-              border: `1px solid ${token.colorBorderSecondary}`,
-              background: token.colorBgContainer,
             }}
           >
-            <div style={{ padding: "2px 2px 6px" }}>
+            <div style={{ paddingBottom: 12 }}>
               <Input
-                size="small"
                 allowClear
                 prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />}
-                placeholder={t("dictionaries.searchPlaceholder")}
+                placeholder={isEn ? "Find a directory" : "Найти справочник"}
                 aria-label={t("dictionaries.searchAria")}
                 value={dictSearch}
                 onChange={(e) => setDictSearch(e.target.value)}
@@ -1062,47 +1109,7 @@ export function Dictionaries() {
                       className={`ta-dict-nav-item${isActive ? " is-active" : ""}`}
                       onClick={() => handleTabChange(tb.key)}
                       onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                      onMouseEnter={(e) => {
-                        if (!isActive) {
-                          e.currentTarget.style.background = token.colorFillTertiary;
-                        }
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.background = isActive
-                          ? token.colorPrimaryBg
-                          : "transparent";
-                      }}
-                      style={{
-                        width: "100%",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        padding: "8px 10px",
-                        marginBottom: 2,
-                        border: "none",
-                        borderLeft: isActive
-                          ? `3px solid ${token.colorPrimary}`
-                          : "3px solid transparent",
-                        borderRadius: token.borderRadiusSM,
-                        background: isActive ? token.colorPrimaryBg : "transparent",
-                        color: isActive ? token.colorPrimary : token.colorText,
-                        fontWeight: isActive ? 600 : 400,
-                        fontSize: 13,
-                        lineHeight: 1.35,
-                        textAlign: "left",
-                        cursor: "pointer",
-                        transition: "background 0.15s ease, color 0.15s ease",
-                      }}
                     >
-                      <span
-                        style={{
-                          flexShrink: 0,
-                          display: "inline-flex",
-                          alignItems: "center",
-                        }}
-                      >
-                        {tb.icon}
-                      </span>
                       <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>
                         {tb.label}
                       </span>
@@ -1110,6 +1117,11 @@ export function Dictionaries() {
                   );
                 })}
               </div>
+            )}
+            {user?.is_superuser && origin !== "user" && (
+              <Link to="/admin/byok/catalog">
+                <BookOutlined />{isEn ? "Cloud services" : "Облачные сервисы"}
+              </Link>
             )}
           </div>
 
@@ -1122,6 +1134,7 @@ export function Dictionaries() {
                 aria-labelledby={`ta-dict-tab-${activeTabItem.key}`}
                 style={{ minWidth: 0, width: "100%" }}
               >
+                {activeTabItem.key !== "roles" && <h2 className="admin-section-name">{activeTabItem.textLabel}</h2>}
                 <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
                   {activeTabItem.content}
                 </Suspense>
@@ -1134,6 +1147,7 @@ export function Dictionaries() {
       )}
 
       <Drawer
+        rootClassName="admin-editor"
         title={t("dictionaries.newDictTitle")}
         open={newDictOpen}
         onClose={() => setNewDictOpen(false)}
@@ -1209,6 +1223,6 @@ export function Dictionaries() {
           </Form.Item>
         </Form>
       </Drawer>
-    </>
+    </section>
   );
 }

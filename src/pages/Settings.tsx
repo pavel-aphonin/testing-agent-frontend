@@ -19,6 +19,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Modal,
   Popconfirm,
   Select,
   Skeleton,
@@ -63,6 +64,8 @@ import type {
   Language,
   RunMode,
 } from "@/types";
+import { useRunCopy } from "@/components/runs/RunDesign";
+import "./settings-feedback.css";
 import { notify } from "@/utils/notify";
 
 const LazyAdminSystemPrompts = lazy(() =>
@@ -77,6 +80,8 @@ export function Settings() {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [form] = Form.useForm<AgentSettingsUpdate>();
+  const tr=useRunCopy();
+  const [saved,setSaved]=useState(false);
   const me = useAuthStore((s) => s.user);
   const isAdmin = Boolean(me && (me.is_superuser || (me.permissions ?? []).includes("users.view")));
   const resolvedTheme = useThemeStore((s) => s.resolved);
@@ -355,8 +360,8 @@ export function Settings() {
   }, [settingsQuery.data, form]);
 
   useEffect(() => {
-    hydrateGeneralForm();
-  }, [hydrateGeneralForm]);
+    if(!isGeneralDirty)hydrateGeneralForm();
+  }, [hydrateGeneralForm,isGeneralDirty]);
 
   const handleImmediateLanguageChange = async (nextLang: Language) => {
     try {
@@ -392,7 +397,9 @@ export function Settings() {
           await i18n.changeLanguage(saved.language);
         }
       }
+      queryClient.setQueryData(["my-settings"],saved);
       setIsGeneralDirty(false);
+      setSaved(true);
       queryClient.invalidateQueries({ queryKey: ["my-settings"] });
       notify.success(i18n.t("settings.saved", { lng: targetLang }));
     },
@@ -425,12 +432,29 @@ export function Settings() {
   const redocUrl = `${apiBase}/redoc`;
   const openApiJsonUrl = `${apiBase}/openapi.json`;
 
-  const generalTab = (
+  const docsCheck=useQuery({
+    queryKey:["api-docs-available",swaggerIframeSrc],
+    enabled:(searchParams.get("tab")||location.hash.slice(1))==="api",
+    staleTime:60_000,
+    retry:false,
+    queryFn:async({signal})=>{
+      // Browsers fire iframe load even on an HTTP error. Check the public
+      // documentation response first, without forwarding any user token.
+      const response=await fetch(swaggerIframeSrc,{signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]),credentials:"omit"});
+      await response.body?.cancel();
+      if(!response.ok || !response.headers.get("content-type")?.includes("text/html"))throw new Error("Documentation unavailable");
+      return true;
+    }
+  });
+  const generalTab = settingsQuery.isLoading ? <section className="mk-settings-loading" aria-busy="true">
+    {Array.from({length:6},(_,i)=><Skeleton key={i} active title={false} paragraph={{rows:6,width:"88%"}}/>)}
+  </section>: settingsQuery.isError&&!settingsQuery.data?<section className="mk-settings-error" role="alert">
+    <SettingOutlined/><h2>{tr("Настройки недоступны","Settings unavailable")}</h2>
+    <p>{tr("Проверьте соединение и повторите попытку.","Check your connection and try again.")}</p>
+    <Button type="primary" loading={settingsQuery.isFetching} onClick={()=>void settingsQuery.refetch()}>{tr("Повторить","Retry")}</Button>
+  </section>:(
     <>
-      <QueryErrorAlert
-        error={settingsQuery.error}
-        onRetry={() => settingsQuery.refetch()}
-      />
+      <QueryErrorAlert error={settingsQuery.error} onRetry={()=>settingsQuery.refetch()}/>
       {modelsQuery.data && modelsQuery.data.length === 0 && (
         <Alert
           type="warning"
@@ -441,18 +465,19 @@ export function Settings() {
         />
       )}
 
-      <Card loading={settingsQuery.isLoading}>
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          title={t("settings.generalIntroTitle")}
-          description={t("settings.generalIntroDesc")}
-        />
+      <Card className="mk-default-settings" loading={settingsQuery.isLoading}>
+        <aside>
+          <h3>{i18n.language.startsWith("en")?"How it works":"Как это работает"}</h3>
+          <p>{t("settings.generalIntroDesc")}</p>
+          {!isAdmin&&<Alert className="mk-settings-readonly" type="warning" showIcon title={tr("Для изменения системных параметров нужны права администратора.","Administrator access is required to change system settings.")}/>}
+          <Button onClick={()=>navigate("/help")}>{i18n.language.startsWith("en")?"Open help":"Открыть справку"}</Button>
+        </aside>
         <Form
           form={form}
+          disabled={mutation.isPending}
           layout="vertical"
           onValuesChange={(changed) => {
+            setSaved(false);
             const keys = Object.keys(changed);
             if (keys.length === 1 && keys[0] === "language") return;
             setIsGeneralDirty(true);
@@ -583,7 +608,7 @@ export function Settings() {
               loading={mutation.isPending}
               disabled={!isGeneralDirty}
             >
-              {t("common.save")}
+              {saved&&!isGeneralDirty?tr("Сохранено","Saved"):t("common.save")}
             </Button>
             <Button
               disabled={!isGeneralDirty}
@@ -667,7 +692,11 @@ export function Settings() {
             background: token.colorBgContainer,
           }}
         >
-          <iframe
+          {docsCheck.isError?<section className="mk-settings-error mk-docs-error" role="alert">
+            <h2>{tr("Не удалось загрузить документацию","Documentation unavailable")}</h2>
+            <p>{tr("Проверьте соединение и повторите попытку.","Check your connection and try again.")}</p>
+            <Button type="primary" loading={docsCheck.isFetching} onClick={()=>void docsCheck.refetch()}>{tr("Повторить","Retry")}</Button>
+          </section>: !docsCheck.data?<Skeleton active paragraph={{rows:10}}/>:<iframe
             ref={iframeRef}
             onLoad={() => applySwaggerTheme(resolvedTheme)}
             src={swaggerIframeSrc}
@@ -681,7 +710,7 @@ export function Settings() {
               borderRadius: token.borderRadius,
               background: token.colorBgContainer,
             }}
-          />
+          />}
         </div>
       </Space>
     </Card>
@@ -750,10 +779,11 @@ export function Settings() {
   };
 
   return (
-    <div style={{ minWidth: 0 }}>
+    <div className="mk-settings" style={{ minWidth: 0 }}>
       <PageHeader
         title={t("settings.title")}
-        subtitle={t("settings.subtitle")}
+        subtitle={i18n.language.startsWith("en")?"Exploration preferences and system settings.":"Личные настройки исследования и управление системой."}
+        actions={me?.is_superuser && <Button onClick={()=>navigate("/admin/byok")}>{i18n.language.startsWith("en")?"API key access":"Доступ к личным ключам"}</Button>}
       />
 
       <Tabs
@@ -823,6 +853,7 @@ function BrandTab({
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
   const qc = useQueryClient();
+  const [resetOpen,setResetOpen]=useState(false);
   const [nameForm] = Form.useForm<{ product_name: string; short_name: string }>();
   const [isBrandNameDirty, setIsBrandNameDirty] = useState(false);
   const [isBrandPaletteDirty, setIsBrandPaletteDirty] = useState(false);
@@ -853,8 +884,8 @@ function BrandTab({
   }, [brandingQ.data, nameForm]);
 
   useEffect(() => {
-    hydrateNames();
-  }, [hydrateNames]);
+    if(!isBrandNameDirty)hydrateNames();
+  }, [hydrateNames,isBrandNameDirty]);
 
   const saveNames = useMutation({
     mutationFn: patchBrandingNames,
@@ -929,6 +960,8 @@ function BrandTab({
   const resetAll = useMutation({
     mutationFn: resetBranding,
     onSuccess: () => {
+      setResetOpen(false);
+      setIsBrandNameDirty(false);
       notify.success(t("settings.brand.toasts.brandReset"));
       qc.invalidateQueries({ queryKey: ["system-branding"] });
     },
@@ -1031,7 +1064,7 @@ function BrandTab({
             description={t("settings.brand.frontLogoDesc")}
             url={frontUrl}
             uploading={uploadFront.isPending}
-            onUpload={(f) => uploadFront.mutate(f)}
+            onUpload={(f) => uploadFront.mutateAsync(f)}
             onDelete={() => delFront.mutate()}
             deleting={delFront.isPending}
           />
@@ -1040,7 +1073,7 @@ function BrandTab({
             description={t("settings.brand.backLogoDesc")}
             url={backUrl}
             uploading={uploadBack.isPending}
-            onUpload={(f) => uploadBack.mutate(f)}
+            onUpload={(f) => uploadBack.mutateAsync(f)}
             onDelete={() => delBack.mutate()}
             deleting={delBack.isPending}
             disabled={!frontUrl}
@@ -1051,7 +1084,7 @@ function BrandTab({
             description={t("settings.brand.faviconDesc")}
             url={faviconUrl}
             uploading={uploadFav.isPending}
-            onUpload={(f) => uploadFav.mutate(f)}
+            onUpload={(f) => uploadFav.mutateAsync(f)}
             onDelete={() => delFav.mutate()}
             deleting={delFav.isPending}
             accept=".ico,.png,.svg,.webp"
@@ -1069,18 +1102,12 @@ function BrandTab({
 
         <Divider />
 
-        <Popconfirm
-          title={t("settings.brand.resetBrandConfirmTitle")}
-          description={t("settings.brand.resetBrandConfirmDesc")}
-          onConfirm={() => resetAll.mutate()}
-          okText={t("common.reset")}
-          cancelText={t("common.cancel")}
-          okButtonProps={{ danger: true }}
-        >
-          <Button danger icon={<ReloadOutlined />} loading={resetAll.isPending}>
-            {t("settings.brand.resetBrandBtn")}
-          </Button>
-        </Popconfirm>
+        <Button className="mk-reset-brand" danger icon={<ReloadOutlined />} onClick={()=>setResetOpen(true)}>{t("settings.brand.resetBrandBtn")}</Button>
+        <Modal className="mk-run-modal mk-confirm-brand" centered open={resetOpen} title={t("settings.brand.resetBrandConfirmTitle")}
+          confirmLoading={resetAll.isPending} onCancel={()=>!resetAll.isPending&&setResetOpen(false)} onOk={()=>resetAll.mutate()}
+          cancelButtonProps={{disabled:resetAll.isPending}} okText={t("common.reset")} cancelText={t("common.cancel")} okButtonProps={{danger:true}}>
+          {t("settings.brand.resetBrandConfirmDesc")}
+        </Modal>
       </Card>
 
       {isBrandNameDirty && (
@@ -1113,7 +1140,7 @@ function LogoSlot({
   description: string;
   url: string | null;
   uploading: boolean;
-  onUpload: (file: File) => void;
+  onUpload: (file: File) => Promise<unknown>;
   onDelete: () => void;
   deleting: boolean;
   disabled?: boolean;
@@ -1122,8 +1149,26 @@ function LogoSlot({
 }) {
   const { t } = useTranslation();
   const { token } = antdTheme.useToken();
+  const tr=useRunCopy();
+  const [draft,setDraft]=useState<File>();
+  const [preview,setPreview]=useState("");
+  const [verified,setVerified]=useState(false);
+  const [ready,setReady]=useState(false);
+  const previewRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if (verified) previewRef.current?.focus();
+  }, [verified]);
+  const [invalid,setInvalid]=useState(false);
+  useEffect(()=>{
+    if(!draft)return;
+    const src=URL.createObjectURL(draft);
+    setPreview(src);
+    return ()=>URL.revokeObjectURL(src)
+  },[draft]);
+  const close=()=>{setDraft(undefined);setPreview("");setVerified(false);setInvalid(false);setReady(false)};
+  const limit=accept.includes(".ico")?512*1024:2*1024*1024;
   return (
-    <div
+    <div className="mk-logo-slot"
       style={{
         border: `1px solid ${token.colorBorderSecondary}`,
         borderRadius: token.borderRadiusLG,
@@ -1163,9 +1208,13 @@ function LogoSlot({
         <Upload
           accept={accept}
           showUploadList={false}
-          disabled={disabled}
+          disabled={disabled||uploading}
           beforeUpload={(f) => {
-            onUpload(f);
+            if(!f.size || f.size>limit || !accept.split(",").some(ext=>f.name.toLowerCase().endsWith(ext))){
+              notify.error(tr("Проверьте формат и размер файла. Максимум ","Check the file format and size. Limit ")+(limit/1024)+tr(" КБ."," KB."));
+              return false
+            }
+            setReady(false);setInvalid(false);setPreview("");setVerified(false);setDraft(f);
             return false;
           }}
         >
@@ -1177,6 +1226,35 @@ function LogoSlot({
             {url ? t("settings.brand.replaceBtn") : t("settings.brand.uploadBtn")}
           </Button>
         </Upload>
+        <Modal centered className="mk-run-modal mk-brand-upload" title={tr("Загрузка логотипа","Upload logo")}
+          open={!!draft && !verified} onCancel={close}
+          okText={tr("Проверить","Check")} cancelText={t("common.cancel")}
+          okButtonProps={{disabled:invalid||!preview}} onOk={()=>setVerified(true)}>
+          <dl className="mk-file-details">
+            <dt>{tr("Файл","File")}</dt><dd>{draft?.name}</dd>
+            <dt>{tr("Назначение","Purpose")}</dt><dd>{title}</dd>
+            <dt>{tr("Вариант","Appearance")}</dt><dd>{tr("Для обеих тем","Both themes")}</dd>
+          </dl>
+        </Modal>
+      </Space>
+      {verified && preview && draft && <div className="mk-inline-preview" ref={previewRef} tabIndex={-1}>
+        <Typography.Title level={5}>{tr("Предпросмотр","Preview")}</Typography.Title>
+        <div className="mk-logo-preview">
+          {[false,true].map(dark=><div key={String(dark)} style={{background:dark?"#16181f":"#fff"}}>
+            <img src={preview} alt={dark?tr("Тёмная тема","Dark theme"):tr("Светлая тема","Light theme")}
+              onLoad={()=>setReady(true)} onError={()=>setInvalid(true)}/>
+          </div>)}
+        </div>
+        {invalid && <Alert type="error" title={tr("Не удалось открыть изображение. Выберите другой файл.","Could not open this image. Choose another file.")}/>}
+        <Space wrap>
+          <Button onClick={close} disabled={uploading}>{t("common.cancel")}</Button>
+          <Button type="primary" disabled={invalid || !ready || disabled} loading={uploading} onClick={async()=>{
+            if (uploading) return;
+            try { await onUpload(draft); close(); } catch { /* The mutation shows the error. Keep the draft. */ }
+          }}>{t("common.save")}</Button>
+        </Space>
+      </div>}
+      <Space wrap>
         {url && (
           <Popconfirm
             title={t("settings.brand.deleteFileConfirm")}

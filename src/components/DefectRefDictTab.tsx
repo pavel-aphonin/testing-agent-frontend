@@ -14,12 +14,10 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button,
-  Drawer,
   Form,
   Input,
   Popconfirm,
   Space,
-  Switch,
   Table,
   Tag,
   Tooltip,
@@ -28,6 +26,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ReferenceEditor, filterReference } from "./ReferenceEditor";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -64,6 +63,7 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
   const canCreate = hasPerm("dictionaries.create");
   const canEdit = hasPerm("dictionaries.edit");
   const canDelete = hasPerm("dictionaries.delete");
+  const [search, setSearch] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<RefRow | null>(null);
   const [form] = Form.useForm();
@@ -86,6 +86,7 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
   const createM = useMutation({
     mutationFn: (payload: Record<string, unknown>) => createRef(kind, payload),
     onSuccess: () => {
+      setSearch("");
       notify.success(t("dictionaries.common.createdToast"));
       qc.invalidateQueries({ queryKey: ["ref", kind] });
       setDrawerOpen(false);
@@ -222,7 +223,7 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
 
   const columns: ColumnsType<RefRow> = useMemo(
     () => [
-      ...(canEdit
+      ...(canEdit && !search.trim()
         ? [
             {
               title: "",
@@ -448,6 +449,7 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
     [
       canDelete,
       canEdit,
+      search,
       deleteM,
       displayRows.length,
       moveRowByDelta,
@@ -476,6 +478,13 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
         }}
       >
         <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+          <Input.Search
+              allowClear
+              aria-label={isEn ? "Name or code" : "Название или код"}
+              placeholder={isEn ? "Name or code" : "Название или код"}
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+            />
           {hint && (
             <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
               {hint}
@@ -505,7 +514,7 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
         rowKey="id"
         scroll={{ x: "max-content" }}
         columns={columns}
-        dataSource={displayRows}
+        dataSource={filterReference(displayRows, search)}
         loading={listQ.isLoading}
         pagination={false}
         size="small"
@@ -525,7 +534,7 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
           ),
         }}
         onRow={
-          canEdit
+          canEdit && !search.trim() && !reorderM.isPending
             ? (_rec, index) => ({
                 draggable: true,
                 onDragStart: (e) => onRowDragStart(e, index ?? 0),
@@ -537,52 +546,17 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
         }
       />
 
-      <Drawer
-        title={
-          editing
-            ? t("dictionaries.common.editTitle", { name: editing.name })
-            : t("dictionaries.defectRef.newTitle", { noun: itemNoun.toLowerCase() })
-        }
+      <ReferenceEditor
+        key={String(drawerOpen)}
         open={drawerOpen}
+        editing={!!editing}
+        en={isEn}
+        form={form}
+        onSave={submit}
         onClose={closeDrawer}
-        size={520}
-        destroyOnHidden
-        styles={{ footer: { textAlign: "right" } }}
-        footer={
-          <Space>
-            <Button onClick={closeDrawer}>{t("common.cancel")}</Button>
-            <Button
-              type="primary"
-              loading={createM.isPending || updateM.isPending}
-              onClick={() => form.submit()}
-            >
-              {t("common.save")}
-            </Button>
-          </Space>
-        }
+        pending={createM.isPending || updateM.isPending}
+        strictCode
       >
-        <Form form={form} layout="vertical" onFinish={submit}>
-          <Form.Item
-            name="code"
-            label={t("dictionaries.common.symbolicCode")}
-            extra={t("dictionaries.defectRef.codeExtra")}
-            rules={[
-              { required: true, message: t("dictionaries.common.requiredMsg") },
-              {
-                pattern: /^[a-z][a-z0-9_]*$/,
-                message: t("dictionaries.defectRef.codePatternMsg"),
-              },
-            ]}
-          >
-            <Input placeholder="critical" disabled={!!editing} autoFocus={!editing} />
-          </Form.Item>
-          <Form.Item
-            name="name"
-            label={t("dictionaries.common.name")}
-            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
-          >
-            <Input autoFocus={!!editing} />
-          </Form.Item>
           <Form.Item
             name="color"
             label={t("dictionaries.common.color")}
@@ -604,15 +578,7 @@ export function DefectRefDictTab({ kind, itemNoun, hint }: Props) {
               maxLength={500}
             />
           </Form.Item>
-          <Form.Item
-            name="is_active"
-            label={t("dictionaries.common.activeMasc")}
-            valuePropName="checked"
-          >
-            <Switch />
-          </Form.Item>
-        </Form>
-      </Drawer>
+      </ReferenceEditor>
     </>
   );
 }

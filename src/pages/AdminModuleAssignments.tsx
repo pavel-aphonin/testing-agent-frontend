@@ -1,19 +1,19 @@
+import "./admin-design.css";
 // PER-194: per-role LLM model assignment page.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
-  Card,
+  Button,
+  Modal,
   Select,
   Skeleton,
   Space,
-  Table,
-  Tag,
   Tooltip,
-  Typography,
 } from "antd";
-import type { ColumnsType } from "antd/es/table";
-import { useMemo } from "react";
+import { ApiOutlined, CloseOutlined, ReloadOutlined, SafetyCertificateOutlined } from "@ant-design/icons";
+import { Link } from "react-router-dom";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { listAllModels } from "@/api/models";
@@ -33,7 +33,7 @@ import type {
 import { ALL_MODULE_ROLES } from "@/types";
 import { formatBytes } from "@/utils/dictFormat";
 import { notify } from "@/utils/notify";
-import { useTagColorProps } from "@/utils/tagColor";
+
 
 /** True if ``model`` is eligible for ``role`` per backend rules:
  *  empty supported_roles = legacy/general-purpose (allowed
@@ -47,7 +47,7 @@ function isEligible(model: LLMModelAdmin, role: ModuleRole): boolean {
 export function AdminModuleAssignments() {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
-  const tagColorProps = useTagColorProps();
+  const en = i18n.language.startsWith("en");
   const me = useAuthStore((s) => s.user);
   const perms = me?.permissions ?? [];
   const canEdit = Boolean(
@@ -64,23 +64,39 @@ export function AdminModuleAssignments() {
     staleTime: 60_000,
   });
 
-  const getRoleLabel = (role: string) =>
-    t(`moduleAssignments.roles.${role}.label`, { defaultValue: role });
+  const getRoleLabel = (role: ModuleRole) => {
+    const names: Record<ModuleRole, [string, string]> = {
+      SCREEN_PARSER: ["Разбор экрана", "Screen parsing"],
+      DYNAMIC_PERCEIVER: ["Динамика интерфейса", "Interface changes"],
+      CONTEXT_IDENTIFIER: ["Определение контекста", "Context identification"],
+      PLANNER: ["Планирование", "Planning"],
+      GROUNDER: ["Поиск элемента", "Element location"],
+      GROUNDING_VERIFIER: ["Проверка элемента", "Element verification"],
+      MEMORY: ["Память", "Memory"],
+      REFLECTION: ["Рефлексия", "Reflection"],
+      SAFETY_GUARD: ["Безопасность", "Safety"],
+      REWARD_CRITIC: ["Оценка результата", "Result evaluation"],
+      AMBIGUITY_RESOLVER: ["Неоднозначность", "Ambiguity resolution"],
+    };
+    return names[role]?.[en ? 1 : 0] ?? role;
+  };
 
   const getRoleHint = (role: string) =>
     t(`moduleAssignments.roles.${role}.hint`, { defaultValue: "" });
 
+  const [resetRole, setResetRole] = useState<ModuleRole | null>(null);
   const setAssignmentM = useMutation({
     mutationFn: (vars: { role: ModuleRole; llmModelId: string | null }) =>
       setModuleAssignment(vars.role, vars.llmModelId),
     onSuccess: (_data, vars) => {
+      if (!vars.llmModelId) setResetRole(null);
       const roleLabel = getRoleLabel(vars.role);
       notify.success(
         vars.llmModelId
           ? t("moduleAssignments.assignedToast", { role: roleLabel })
           : t("moduleAssignments.unassignedToast", { role: roleLabel }),
       );
-      queryClient.invalidateQueries({ queryKey: ["module-assignments"] });
+      return queryClient.invalidateQueries({ queryKey: ["module-assignments"] });
     },
     onError: (err: unknown) => {
       const detail =
@@ -123,109 +139,89 @@ export function AdminModuleAssignments() {
     modelsQ.refetch();
   };
 
-  const columns: ColumnsType<ModuleAssignment> = [
-    {
-      title: t("moduleAssignments.columns.role"),
-      key: "role",
-      width: 210,
-      render: (_, row) => {
-        const label = getRoleLabel(row.role);
-        const hint = getRoleHint(row.role);
-        return (
-          <Space orientation="vertical" size={2} style={{ maxWidth: "100%" }}>
-            <Tooltip title={t("moduleAssignments.roleSystemCode", { role: row.role })}>
-              <Typography.Text
-                strong
-                style={{ cursor: "help", wordBreak: "break-word" }}
-              >
-                {label}
-              </Typography.Text>
-            </Tooltip>
-            {hint && (
-              <Typography.Text
-                type="secondary"
-                style={{ fontSize: 12, lineHeight: 1.35, wordBreak: "break-word" }}
-              >
-                {hint}
-              </Typography.Text>
-            )}
-          </Space>
-        );
-      },
-    },
-    {
-      title: t("moduleAssignments.columns.assignment"),
-      key: "assignment",
-      render: (_, row) => {
-        const eligible = allModels.filter((m) => isEligible(m, row.role));
-        const options = eligible.map((m) => ({
-          value: m.id,
-          label: `${m.name} · ${formatBytes(m.size_bytes, i18n.language)} · ${m.quantization}`,
-        }));
-        const roleLabel = getRoleLabel(row.role);
-        return (
-          <Select
-            style={{ width: "100%", maxWidth: 440 }}
-            placeholder={t("moduleAssignments.unassignedPlaceholder")}
-            aria-label={t("moduleAssignments.selectModelAria", { role: roleLabel })}
-            allowClear
-            disabled={!canEdit || setAssignmentM.isPending}
-            loading={
-              setAssignmentM.isPending && setAssignmentM.variables?.role === row.role
-            }
-            value={row.llm_model_id ?? undefined}
-            options={options}
-            showSearch={{ optionFilterProp: "label" }}
-            onChange={(value: string | undefined) =>
-              setAssignmentM.mutate({
-                role: row.role,
-                llmModelId: value ?? null,
-              })
-            }
-            notFoundContent={
-              eligible.length === 0
-                ? t("moduleAssignments.noEligibleModels")
-                : undefined
-            }
+  const renderAssignment = (row: ModuleAssignment) => {
+    const roleLabel = getRoleLabel(row.role);
+    const eligible = allModels.filter((m) => isEligible(m, row.role));
+    const selected = eligible.find((model) => model.id === row.llm_model_id);
+    const model = selected ?? row.llm_model;
+    const supported = row.llm_model_id ? !!selected : eligible.length > 0;
+    const isSaving = setAssignmentM.isPending && setAssignmentM.variables?.role === row.role;
+    const details = model
+      ? [model.family, model.supports_vision && t("moduleAssignments.tagVision"),
+        !model.supported_roles?.length && t("moduleAssignments.tagUniversal")].filter(Boolean).join(" · ")
+      : t("moduleAssignments.noEligibleModels");
+    const options = [{ value: "", label: en ? "Default" : "По умолчанию", disabled: !row.llm_model_id }, ...eligible.map((m) => ({
+      value: m.id,
+      label: m.name,
+      title: [m.name, formatBytes(m.size_bytes, i18n.language), m.quantization].filter(Boolean).join(" · "),
+    }))];
+    const resetLabel = en ? "Use default" : "По умолчанию";
+    return (
+      <li key={row.role} className="admin-assignment">
+        <Tooltip title={getRoleHint(row.role)}>
+          <strong>{roleLabel}</strong>
+        </Tooltip>
+        <span className="admin-role-code">{row.role}</span>
+        <Select
+          aria-label={t("moduleAssignments.selectModelAria", { role: roleLabel })}
+          disabled={!canEdit || setAssignmentM.isPending || modelsQ.isError}
+          loading={isSaving}
+          placeholder={en ? "Default" : "По умолчанию"}
+          value={row.llm_model_id ?? undefined}
+          options={eligible.length || row.llm_model_id ? options : []}
+          classNames={{ popup: { root: "admin-role-choices" } }}
+          labelRender={() => model?.name || (en ? "Unavailable" : "Недоступна")}
+          showSearch={{ optionFilterProp: "label" }}
+          onChange={(llmModelId) => {
+            if (llmModelId === "") setResetRole(row.role);
+            else setAssignmentM.mutate({ role: row.role, llmModelId });
+          }}
+          notFoundContent={!eligible.length ? t("moduleAssignments.noEligibleModels") : undefined}
+        />
+        <Tooltip title={model || !supported ? details : undefined}>
+          <span className={supported ? "admin-pill good" : "admin-pill"}>
+            {supported
+              ? en ? "Supported" : "Поддерживается"
+              : en ? "Unavailable" : "Недоступна"}
+          </span>
+        </Tooltip>
+        <Tooltip title={resetLabel}>
+          <Button
+            type="text"
+            icon={<CloseOutlined />}
+            aria-label={resetLabel + " · " + roleLabel}
+            disabled={!canEdit || setAssignmentM.isPending || !row.llm_model_id || modelsQ.isError}
+            onClick={() => setResetRole(row.role)}
           />
-        );
-      },
-    },
-    {
-      title: t("moduleAssignments.columns.traits"),
-      key: "support",
-      width: 170,
-      render: (_, row) => {
-        const m = row.llm_model;
-        if (!m) return <Typography.Text type="secondary">—</Typography.Text>;
-        return (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, maxWidth: "100%" }}>
-            {m.supports_vision && (
-              <Tag {...tagColorProps("purple", { margin: 0 })}>
-                {t("moduleAssignments.tagVision")}
-              </Tag>
-            )}
-            <Tag style={{ margin: 0 }}>{m.family}</Tag>
-            {(m.supported_roles ?? []).length === 0 && (
-              <Tag style={{ margin: 0 }}>
-                {t("moduleAssignments.tagUniversal")}
-              </Tag>
-            )}
-          </div>
-        );
-      },
-    },
-  ];
+        </Tooltip>
+      </li>
+    );
+  };
 
   const isLoading = assignmentsQ.isLoading || modelsQ.isLoading;
 
   return (
-    <div style={{ width: "100%", maxWidth: "100%", minWidth: 0 }}>
+    <div className="admin-sheet">
       <PageHeader
-        title={t("moduleAssignments.title")}
-        subtitle={t("moduleAssignments.subtitle")}
-        onRefresh={handleRefresh}
-        refreshLoading={assignmentsQ.isFetching || modelsQ.isFetching}
+        title={en ? "Models by role" : "Модели по ролям"}
+        subtitle={en ? "11 roles use models. Two roles run in code." : "11 ролей используют модели. Две роли выполняются кодом."}
+        actions={
+          <Space wrap>
+            <Link className="admin-role-link" to="/profile/keys">
+              <SafetyCertificateOutlined />{en ? "Personal keys" : "Личные ключи"}
+            </Link>
+            <Button
+              icon={<ReloadOutlined />}
+              aria-label={t("common.refresh")}
+              title={t("common.refresh")}
+              loading={assignmentsQ.isFetching || modelsQ.isFetching}
+              onClick={handleRefresh}
+            />
+            <Link className="admin-role-link" to="/admin/models">
+              <ApiOutlined />{en ? "Model list" : "Список моделей"}
+            </Link>
+          </Space>
+        }
       />
 
       <QueryErrorAlert
@@ -242,31 +238,50 @@ export function AdminModuleAssignments() {
         />
       )}
 
-      {isLoading && rows.length === 0 ? (
-        <Card>
-          <Skeleton active paragraph={{ rows: 6 }} />
-        </Card>
-      ) : (
-        <div style={{ width: "100%", maxWidth: "100%", minWidth: 0, overflowX: "auto" }}>
-          <Table<ModuleAssignment>
-            size="small"
-            rowKey="role"
-            columns={columns}
-            dataSource={rows}
-            loading={isLoading}
-            pagination={false}
-            scroll={{ x: 680 }}
-            locale={{
-              emptyText: isLoading ? undefined : (
-                <EmptyState
-                  title={t("moduleAssignments.emptyTitle")}
-                  description={t("moduleAssignments.emptyDescription")}
-                />
-              ),
-            }}
-          />
-        </div>
+      {modelsQ.isSuccess && allModels.length === 0 && (
+        <Alert
+          type="info"
+          showIcon
+          title={en ? "No active models" : "Нет активных моделей"}
+          description={en
+            ? "Add or enable a model in the model list before assigning it to a role."
+            : "Добавьте или включите модель в списке моделей, чтобы назначить её на роль."}
+        />
       )}
+      {isLoading && rows.length === 0 ? (
+        <Skeleton active paragraph={{ rows: 11 }} />
+      ) : rows.length > 0 ? (
+        <ul className="admin-assignments" aria-label={t("moduleAssignments.title")}>
+          {rows.map(renderAssignment)}
+        </ul>
+      ) : !assignmentsQ.error && !modelsQ.error && (
+        <EmptyState
+          title={t("moduleAssignments.emptyTitle")}
+          description={t("moduleAssignments.emptyDescription")}
+          primaryAction={<Button onClick={handleRefresh}>{t("common.refresh")}</Button>}
+        />
+      )}
+      <Modal
+        centered
+        width={528}
+        rootClassName="admin-editor admin-confirm-reset"
+        open={!!resetRole}
+        title={en ? "Remove assignment?" : "Снять назначение?"}
+        okText={en ? "Remove" : "Снять"}
+        cancelText={t("common.cancel")}
+        okButtonProps={{ disabled: !canEdit || !resetRole }}
+        confirmLoading={setAssignmentM.isPending}
+        onCancel={() => { if (!setAssignmentM.isPending) setResetRole(null); }}
+        onOk={() => {
+          if (canEdit && resetRole && !setAssignmentM.isPending) {
+            setAssignmentM.mutate({ role: resetRole, llmModelId: null });
+          }
+        }}
+      >
+        {resetRole && (en
+          ? `“${getRoleLabel(resetRole)}” will use the default model again.`
+          : `Для роли «${getRoleLabel(resetRole)}» снова будет использоваться модель по умолчанию.`)}
+      </Modal>
     </div>
   );
 }

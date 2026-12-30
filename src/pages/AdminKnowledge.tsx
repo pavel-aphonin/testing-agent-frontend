@@ -1,3 +1,7 @@
+import { EditorDrawer } from "@/components/EditorDrawer";
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import { CompactCollection } from "@/components/CompactCollection";
+import "./admin-design.css";
 import {
   BookOutlined,
   CopyOutlined,
@@ -20,7 +24,7 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
+  Select,
   Skeleton,
   Space,
   Spin,
@@ -33,6 +37,8 @@ import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  renameKnowledgeDocument,
+  readKnowledgeChunk,
   createKnowledgeDocument,
   deleteKnowledgeDocument,
   getKnowledgeDocument,
@@ -109,6 +115,7 @@ export function AdminKnowledge() {
   const { token } = theme.useToken();
   const tagColorProps = useTagColorProps();
   const { t, i18n } = useTranslation();
+  const english = i18n.language.startsWith("en");
   const lang = i18n.resolvedLanguage || i18n.language || "ru";
   const queryClient = useQueryClient();
 
@@ -135,6 +142,14 @@ export function AdminKnowledge() {
         (me?.permissions ? me.permissions.includes(perm) : me?.role === "admin"),
     );
   const canCreate = hasPermission("knowledge.create");
+  const canRename = hasPermission("knowledge.edit");
+  const [draftName, setDraftName] = useState("");
+  const [fragment, setFragment] = useState(0);
+  const openDocument = (doc: KnowledgeDocumentSummary) => {
+    setDraftName(doc.title);
+    setFragment(0);
+    setViewingDoc(doc);
+  };
   const canDelete = hasPermission("knowledge.delete");
   const canReembed = hasPermission("knowledge.reembed");
 
@@ -152,6 +167,21 @@ export function AdminKnowledge() {
     enabled: Boolean(viewingDoc?.id),
   });
 
+  const part = useQuery({
+    queryKey: ["knowledge-fragment", viewingDoc?.id, fragment],
+    queryFn: () => readKnowledgeChunk(viewingDoc!.id, fragment),
+    enabled: Boolean(viewingDoc && fragment),
+  });
+  const rename = useMutation({
+    mutationFn: (doc: KnowledgeDocumentSummary) => renameKnowledgeDocument(doc.id, draftName.trim()),
+    onSuccess: (doc) => {
+      void queryClient.invalidateQueries({ queryKey: ["knowledge-documents"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge-document-detail", doc.id] });
+      setViewingDoc(null);
+      notify.success(english ? "Changes saved" : "Настройки сохранены");
+    },
+    onError: () => notify.error(english ? "Couldn’t save the title. Try again." : "Не удалось сохранить название. Повторите попытку."),
+  });
   const formatSourceType = (raw: string): string => {
     const key = (raw || "").trim().toLowerCase();
     return t(`knowledge.sourceTypes.${key}`, { defaultValue: raw });
@@ -206,6 +236,7 @@ export function AdminKnowledge() {
         }),
       );
       queryClient.invalidateQueries({ queryKey: ["knowledge-documents"] });
+      queryClient.invalidateQueries({queryKey: ["knowledge-fragment", doc.id]});
       queryClient.invalidateQueries({
         queryKey: ["knowledge-document-detail", doc.id],
       });
@@ -355,7 +386,7 @@ export function AdminKnowledge() {
         return (
           <button
             type="button"
-            onClick={() => setViewingDoc(doc)}
+            onClick={() => openDocument(doc)}
             title={label}
             aria-label={`${t("knowledge.viewDocument")}: ${label}`}
             style={{
@@ -485,7 +516,7 @@ export function AdminKnowledge() {
               icon={<EyeOutlined />}
               aria-label={`${t("knowledge.viewDocument")}: ${doc.title}`}
               style={{ minWidth: 28, minHeight: 28 }}
-              onClick={() => setViewingDoc(doc)}
+              onClick={() => openDocument(doc)}
             />
           </Tooltip>
           {canReembed && isFakeEmbedding(doc.embedding_model) && (
@@ -509,13 +540,13 @@ export function AdminKnowledge() {
             </Tooltip>
           )}
           {canDelete && (
-            <Popconfirm
+            <ConfirmRemoval
               title={t("knowledge.deleteConfirm")}
               description={t("knowledge.deleteDescription")}
               onConfirm={() => deleteMutation.mutateAsync(doc.id)}
               okText={t("common.delete")}
               cancelText={t("common.cancel")}
-              okButtonProps={{ danger: true }}
+              name={doc.title}
             >
               <Tooltip title={t("common.delete")}>
                 <Button
@@ -527,7 +558,7 @@ export function AdminKnowledge() {
                   style={{ minWidth: 28, minHeight: 28 }}
                 />
               </Tooltip>
-            </Popconfirm>
+            </ConfirmRemoval>
           )}
         </Space>
       ),
@@ -553,7 +584,10 @@ export function AdminKnowledge() {
   }
 
   return (
-    <>
+    <section className="admin-sheet">
+      <CompactCollection title={t("knowledge.title")}
+        subtitle={english?"Documents and requirements available to the agent.":"Документы и требования, доступные агенту."}
+        target="/dashboard" action={english?"Dashboard":"На дашборд"} filtered={Boolean(search)}>
       <PageHeader
         title={t("knowledge.title")}
         subtitle={t("knowledge.subtitle")}
@@ -622,7 +656,7 @@ export function AdminKnowledge() {
         onRetry={() => documentsQuery.refetch()}
         columns={columns}
         dataSource={filteredDocs}
-        pagination={{ pageSize: 20 }}
+        pagination={{ defaultPageSize: 20 }}
         size="small"
         leftToolbar={
           <Input.Search
@@ -679,12 +713,20 @@ export function AdminKnowledge() {
         }}
       />
 
+      </CompactCollection>
       {/* Document Viewer Drawer */}
       <Drawer
-        title={viewingDoc?.title ?? t("knowledge.viewerTitle")}
+        rootClassName="admin-editor"
+        title={english ? "Document and fragments" : "Документ и фрагменты"}
+        footer={canRename && viewingDoc && detailQuery.data && <Space style={{ display:"flex", justifyContent:"flex-end" }}>
+          <Button disabled={rename.isPending} onClick={() => setViewingDoc(null)}>{t("common.cancel")}</Button>
+          <Button className="mk-doc-save" type="primary" loading={rename.isPending}
+            disabled={!draftName.trim() || draftName.trim() === viewingDoc.title}
+            onClick={() => rename.mutate(viewingDoc)}>{t("common.save")}</Button>
+        </Space>}
         open={Boolean(viewingDoc)}
-        onClose={() => setViewingDoc(null)}
-        size="min(680px, 100vw)"
+        onClose={() => { if (!rename.isPending) setViewingDoc(null); }}
+        size="min(530px, 100vw)"
         styles={{
           wrapper: { maxWidth: "100vw" },
           body: { overflowX: "hidden", maxWidth: "100%", boxSizing: "border-box" },
@@ -700,7 +742,7 @@ export function AdminKnowledge() {
                   await navigator.clipboard.writeText(detailQuery.data.content);
                   notify.success(t("knowledge.copied"));
                 } catch {
-                  /* ignore clipboard permission errors */
+                  notify.error(english ? "Clipboard unavailable" : "Нет доступа к буферу обмена");
                 }
               }}
             >
@@ -718,8 +760,22 @@ export function AdminKnowledge() {
           />
         ) : detailQuery.data ? (
           <div>
+            <Form layout="vertical">
+              <Form.Item label={english ? "Title" : "Название"} htmlFor="mk-doc-title">
+                <Input id="mk-doc-title" value={draftName} maxLength={300} readOnly={!canRename || rename.isPending}
+                  onChange={e => setDraftName(e.target.value)} />
+              </Form.Item>
+              <Form.Item label={english ? "Section" : "Раздел"} htmlFor="mk-doc-section">
+                <Select id="mk-doc-section" value={fragment} onChange={setFragment} options={[
+                  { value: 0, label: english ? "Full document" : "Весь документ" },
+                  ...Array.from({length: detailQuery.data.chunk_count}, (_, n) => ({
+                    value: n + 1, label: (n + 1) + (english ? " of " : " из ") + detailQuery.data!.chunk_count,
+                  })),
+                ]} />
+              </Form.Item>
+            </Form>
             <Descriptions
-              column={2}
+              column={1}
               size="small"
               bordered
               style={{ marginBottom: 16 }}
@@ -801,28 +857,33 @@ export function AdminKnowledge() {
                 overflowY: "auto",
               }}
             >
-              {detailQuery.data.content}
+              {!fragment ? detailQuery.data.content : part.isLoading ? <Spin /> : part.isError
+                ? <QueryErrorAlert error={part.error} onRetry={() => part.refetch()} /> : part.data}
             </div>
           </div>
         ) : null}
       </Drawer>
 
-      {/* Upload modal */}
-      <Modal
-        open={uploadOpen}
-        title={t("knowledge.uploadModalTitle")}
+      <Modal open={createMutation.isPending || uploading} centered className="mk-record-modal mk-kb-upload"
+        title={english ? "Indexing document" : "Индексация документа"} width="min(580px, calc(100vw - 32px))"
+        keyboard={false} closable={false} mask={{closable:false}} footer={null}>
+        <div role="status" style={{paddingBlock:24}}>
+          <p>{english ? "Splitting the document into searchable fragments." : "Разбиваем документ на фрагменты и создаём поисковый индекс."}</p>
+          <progress style={{ width:"100%", accentColor:token.colorPrimary }} />
+        </div>
+      </Modal>
+      <EditorDrawer open={uploadOpen && !createMutation.isPending && !uploading}
+        title={english ? "Add document" : "Добавить документ"}
         onCancel={() => {
           setUploadOpen(false);
           setUploadedFileName(null);
           setIsDragging(false);
           uploadForm.resetFields();
         }}
-        onOk={() => uploadForm.submit()}
+        onOk={() => { if (!uploading && !createMutation.isPending) uploadForm.submit(); }}
         okText={t("knowledge.upload")}
         cancelText={t("common.cancel")}
         confirmLoading={createMutation.isPending || uploading}
-        width="min(680px, calc(100vw - 24px))"
-        destroyOnHidden
       >
         <input
           ref={fileInputRef}
@@ -962,7 +1023,7 @@ export function AdminKnowledge() {
               </span>
             }
             rules={[
-              { required: true, message: t("knowledge.titleRequired") },
+              { required: true, whitespace: true, max: 300, message: t("knowledge.titleRequired") },
             ]}
           >
             <Input placeholder={t("knowledge.documentTitlePlaceholder")} />
@@ -980,19 +1041,20 @@ export function AdminKnowledge() {
               </span>
             }
             rules={[
-              { required: true, message: t("knowledge.contentRequired") },
+              { required: true, whitespace: true, message: t("knowledge.contentRequired") },
             ]}
           >
             <Input.TextArea
-              rows={10}
+              rows={6}
               placeholder={t("knowledge.contentPlaceholder")}
             />
           </Form.Item>
         </Form>
-      </Modal>
+      </EditorDrawer>
 
       {/* Test query modal */}
       <Modal
+        rootClassName="admin-editor"
         open={searchOpen}
         title={t("knowledge.queryModalTitle")}
         onCancel={() => {
@@ -1152,6 +1214,6 @@ export function AdminKnowledge() {
           </div>
         )}
       </Modal>
-    </>
+    </section>
   );
 }

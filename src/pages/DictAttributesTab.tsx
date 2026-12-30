@@ -493,6 +493,10 @@ export function DictAttributesTab() {
       />
 
       <Drawer
+        rootClassName="mk-editor admin-editor"
+        keyboard={!createM.isPending && !updateM.isPending}
+        closable={!createM.isPending && !updateM.isPending}
+        mask={{closable: !createM.isPending && !updateM.isPending}}
         title={
           editing
             ? t("dictionaries.common.editTitle", { name: editing.name })
@@ -501,14 +505,14 @@ export function DictAttributesTab() {
               : t("dictionaries.attributesTab.newAttrTitle")
         }
         placement="right"
-        size={520}
+        size={530}
         open={drawerOpen}
         onClose={closeDrawer}
         destroyOnHidden
         styles={{ footer: { textAlign: "right" } }}
         footer={
           <Space>
-            <Button onClick={closeDrawer}>{t("common.cancel")}</Button>
+            <Button disabled={createM.isPending || updateM.isPending} onClick={closeDrawer}>{t("common.cancel")}</Button>
             <Button
               type="primary"
               loading={createM.isPending || updateM.isPending}
@@ -519,7 +523,7 @@ export function DictAttributesTab() {
           </Space>
         }
       >
-        <Form form={form} layout="vertical" onFinish={handleSubmit}>
+        <Form form={form} layout="vertical" onFinish={handleSubmit} scrollToFirstError={{focus:true}} disabled={createM.isPending || updateM.isPending}>
           {!editing && (
             <Form.Item
               name="code"
@@ -539,7 +543,7 @@ export function DictAttributesTab() {
           <Form.Item
             name="name"
             label={t("dictionaries.common.name")}
-            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+            rules={[{ required: true, whitespace: true, message: t("dictionaries.common.requiredMsg") }]}
           >
             <Input autoFocus={Boolean(editing)} />
           </Form.Item>

@@ -1,10 +1,12 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import { AdminRecord } from "./AdminRecord";
+import "./admin-design.css";
 /**
  * Admin page «Системные промпты» (PER-111).
  */
 
 import {
   EditOutlined,
-  ExclamationCircleOutlined,
   ReloadOutlined,
   SearchOutlined,
   UndoOutlined,
@@ -16,7 +18,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Space,
   Tag,
   Tooltip,
@@ -70,7 +71,7 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
   const { token } = theme.useToken();
   const [form] = Form.useForm<EditFormValues>();
   const [editing, setEditing] = useState<SystemPromptRead | null>(null);
-  const [search, setSearch] = useUrlParam("q", "", { replace: true });
+  const [search, setSearch] = useUrlParam(embedded ? "promptQuery" : "q", "", { replace: true });
 
   const promptsQuery = useQuery({
     queryKey: ["system-prompts"],
@@ -169,13 +170,11 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
           row.content.length > 360 ? `${row.content.slice(0, 360)}…` : row.content;
         return (
           <div style={{ minWidth: 0, maxWidth: "100%" }}>
-            <Typography.Text
-              strong
-              ellipsis={{ tooltip: val }}
-              style={{ display: "block", maxWidth: "100%" }}
-            >
-              {val}
-            </Typography.Text>
+            <AdminRecord title={val} section={isEn?"System prompts":"Системные промпты"} fields={[
+              [t("systemPrompts.columns.code"),row.code],
+              [isEn?"Variables":"Переменные",row.placeholders.length],
+              [isEn?"Updated":"Обновлено",formatDate(row.updated_at,isEn)],
+            ]}/>
             {row.description ? (
               <Typography.Paragraph
                 type="secondary"
@@ -326,13 +325,13 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
               style={{ minWidth: 28, minHeight: 28 }}
             />
           </Tooltip>
-          <Popconfirm
+          <ConfirmRemoval
+            name={row.name}
             title={t("systemPrompts.resetConfirmTitle")}
             description={t("systemPrompts.resetConfirmDesc")}
             okText={t("common.reset")}
             cancelText={t("common.cancel")}
-            okButtonProps={{ danger: true }}
-            onConfirm={() => resetMutation.mutate(row.code)}
+            onConfirm={() => resetMutation.mutateAsync(row.code)}
           >
             <Tooltip title={t("systemPrompts.resetTooltip")}>
               <Button
@@ -346,14 +345,14 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
                 style={{ minWidth: 28, minHeight: 28 }}
               />
             </Tooltip>
-          </Popconfirm>
+          </ConfirmRemoval>
         </Space>
       ),
     },
   ];
 
   const onSubmit = (values: EditFormValues) => {
-    if (!editing) return;
+    if (!editing || updateMutation.isPending) return;
     const patch: SystemPromptUpdate = {};
     if (values.name !== editing.name) patch.name = values.name;
     if ((values.description ?? "") !== (editing.description ?? "")) {
@@ -369,6 +368,7 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
   };
 
   const handleRequestClose = () => {
+    if (updateMutation.isPending) return;
     if (editing) {
       const vals = form.getFieldsValue(true) as Partial<EditFormValues>;
       const hasUnsaved =
@@ -406,7 +406,7 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
     queryClient.invalidateQueries({ queryKey: ["system-prompts"] });
 
   return (
-    <>
+    <section className={embedded ? "admin-embedded" : "admin-sheet"}>
       {!embedded && (
         <PageHeader
           title={t("systemPrompts.title")}
@@ -470,20 +470,27 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
       />
 
       <Modal
+        rootClassName="admin-editor mk-admin-form"
+        cancelButtonProps={{ disabled: updateMutation.isPending }}
+        closable={!updateMutation.isPending}
         open={editing !== null}
-        title={editing ? t("systemPrompts.modalTitle", { code: editing.code }) : ""}
+        title={isEn ? "Edit prompt" : "Редактирование промпта"}
+        centered
         onCancel={handleRequestClose}
         onOk={() => form.submit()}
         okText={t("common.save")}
         cancelText={t("common.cancel")}
         confirmLoading={updateMutation.isPending}
-        width="min(960px, calc(100vw - 24px))"
+        width="min(612px, calc(100vw - 24px))"
         destroyOnHidden
       >
         {editing && (
           <Form
             form={form}
             layout="vertical"
+            requiredMark={false}
+            disabled={updateMutation.isPending}
+            scrollToFirstError={{ focus: true }}
             onFinish={onSubmit}
             initialValues={{
               name: editing.name,
@@ -491,56 +498,56 @@ export function AdminSystemPrompts({ embedded = false }: { embedded?: boolean } 
               content: editing.content,
             }}
           >
-            <Form.Item label={t("systemPrompts.codeLabel")}>
-              <Input value={editing.code} disabled />
-            </Form.Item>
             <Form.Item
-              label={t("systemPrompts.nameLabel")}
+              label={isEn ? "Name" : "Название"}
               name="name"
-              rules={[{ required: true, message: t("systemPrompts.nameRequired") }]}
+              rules={[{ required: true, whitespace: true, message: t("systemPrompts.nameRequired") }]}
             >
               <Input autoFocus maxLength={160} />
             </Form.Item>
-            <Form.Item label={t("systemPrompts.descriptionLabel")} name="description">
-              <Input.TextArea rows={2} maxLength={2000} />
+            <Form.Item label={t("systemPrompts.codeLabel")} htmlFor="prompt-code">
+              <Input id="prompt-code" value={editing.code} readOnly />
+            </Form.Item>
+            <Form.Item
+              label={isEn ? "Instruction" : "Инструкция"}
+              name="content"
+              rules={[
+                { required: true, whitespace: true, message: t("systemPrompts.contentRequired") },
+                {
+                  validator: async (_, content: string) => {
+                    if (!content?.trim() || content === editing.content) return;
+                    const variables = new Set(
+                      Array.from(content.matchAll(/{{([^{}]+)}}/g), (m) => m[1].trim()),
+                    );
+                    const missing = editing.placeholders.filter((v) => !variables.has(v));
+                    if (missing.length) {
+                      const list = missing.map((v) => `{{${v}}}`).join(", ");
+                      throw new Error(isEn ? `Include the required variables — ${list}` : `Добавьте переменные — ${list}`);
+                    }
+                  },
+                  validateTrigger: "onBlur",
+                },
+              ]}
+            >
+              <Input.TextArea autoSize={{ minRows: 1, maxRows: 9 }} />
             </Form.Item>
             {editing.placeholders.length > 0 && (
-              <Form.Item
-                label={
-                  <span>
-                    <ExclamationCircleOutlined
-                      style={{ color: token.colorWarning, marginRight: 6 }}
-                    />
-                    {t("systemPrompts.requiredPlaceholders")}
-                  </span>
-                }
-              >
-                <Space size={[4, 4]} wrap>
-                  {editing.placeholders.map((p) => (
-                    <Tag key={p} style={{ fontFamily: "monospace", fontSize: 12 }}>
-                      {`{{${p}}}`}
-                    </Tag>
-                  ))}
-                </Space>
+              <Form.Item label={isEn ? "Variables" : "Переменные"} htmlFor="prompt-variables">
+                <Input.TextArea
+                  id="prompt-variables"
+                  aria-label={t("systemPrompts.requiredPlaceholders")}
+                  readOnly
+                  autoSize={{ minRows: 1, maxRows: 4 }}
+                  value={editing.placeholders.map((v) => `{{${v}}}`).join(", ")}
+                />
               </Form.Item>
             )}
-            <Form.Item
-              label={t("systemPrompts.contentLabel")}
-              name="content"
-              rules={[{ required: true, message: t("systemPrompts.contentRequired") }]}
-            >
-              <Input.TextArea
-                rows={20}
-                style={{
-                  fontFamily:
-                    "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                  fontSize: 12,
-                }}
-              />
+            <Form.Item label={isEn ? "Description" : "Описание"} name="description">
+              <Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} maxLength={2000} />
             </Form.Item>
           </Form>
         )}
       </Modal>
-    </>
+    </section>
   );
 }

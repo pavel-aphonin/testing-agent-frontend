@@ -626,9 +626,9 @@ export const track4Translations = {
       },
     },
     noAccess: {
-      title: "Нет доступа",
+      title: "Недостаточно прав",
       subTitle: "У вас нет прав на просмотр этой страницы. Обратитесь к администратору.",
-      toDashboard: "На дашборд",
+      toDashboard: "К рабочему пространству",
       toRuns: "К списку запусков",
     },
   },
@@ -1261,7 +1261,7 @@ export const track4Translations = {
     noAccess: {
       title: "Access Denied",
       subTitle: "You do not have permission to view this page. Contact your system administrator if you need access.",
-      toDashboard: "Go to Dashboard",
+      toDashboard: "Back to workspace",
       toRuns: "Go to Runs",
     },
   },

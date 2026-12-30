@@ -1,7 +1,7 @@
 export const v016RunnersTranslations = {
   ru: {
     nav: {
-      runners: "Узлы Mac",
+      runners: "Подключённые устройства",
     },
     commandPalette: {
       actions: {
@@ -40,9 +40,8 @@ export const v016RunnersTranslations = {
       switchToCodeOnlyBtn: "Выбрать «Только код»",
     },
     runners: {
-      title: "Узлы Mac",
-      subtitle:
-        "Подключите свой Mac, чтобы запускать тестирование мобильных приложений локально из облачного или корпоративного интерфейса без настройки серверов и Docker.",
+      title: "Подключённые компьютеры",
+      subtitle: "Подключайте Mac команды для локальной работы с симуляторами и эмуляторами.",
       headerOnlineCount: "В сети: {{online}} из {{total}}",
       connectBtn: "Подключить Mac",
       searchPlaceholder: "Поиск по названию, чипу или имени хоста…",
@@ -51,10 +50,10 @@ export const v016RunnersTranslations = {
       awaitingFirstConnect:
         "Характеристики появятся после первого подключения приложения Марков Агент",
       devicesSummary: "iOS: {{ios}} · Android: {{android}}",
-      deletedToast: "Узел Mac удалён, ключ отозван",
+      deletedToast: "Ключ отозван, Mac отключён",
       enabledToast: "Узел Mac включён",
       disabledToast: "Узел Mac отключён",
-      renamedToast: "Название узла обновлено",
+      renamedToast: "Название компьютера обновлено",
       tiers: {
         coreOnlyShort: "Только ядро · 16 ГБ",
         coreOnlyBadge: "Только ядро (16+ ГБ)",
@@ -75,7 +74,7 @@ export const v016RunnersTranslations = {
         disabled: "Отключён",
       },
       columns: {
-        node: "Узел",
+        node: "Компьютер",
         specs: "Характеристики Mac",
         tier: "Режим возможностей",
         devices: "Устройства",
@@ -88,12 +87,14 @@ export const v016RunnersTranslations = {
         disableAria: "Отключить узел {{name}}",
         rename: "Переименовать",
         renameAria: "Переименовать узел {{name}}",
-        revoke: "Удалить и отозвать ключ",
-        revokeAria: "Удалить узел {{name}} и отозвать ключ",
-        revokeBtn: "Отозвать и удалить",
-        deleteConfirmTitle: "Отключить и удалить «{{name}}»?",
+        ownerOnly: "Только владелец",
+        waitForRun: "Отозвать ключ можно после завершения текущего запуска",
+        revoke: "Отозвать ключ",
+        revokeAria: "Отозвать ключ подключения {{name}}",
+        revokeBtn: "Отозвать",
+        deleteConfirmTitle: "Отозвать ключ?",
         deleteConfirmDesc:
-          "Ключ подключения этого Mac будет немедленно отозван.",
+          "{{name}} потеряет доступ к новым заданиям и исчезнет из списка. Для повторного подключения понадобится новый ключ.",
       },
       archBanner: {
         heading: "Двухуровневая архитектура для Mac с Apple Silicon",
@@ -120,11 +121,12 @@ export const v016RunnersTranslations = {
         step1Intro:
           "Укажите понятное название компьютера. После создания ключа вы сможете подключить приложение «Марков Агент» одной кнопкой.",
         defaultNodeName: "Мой MacBook Pro",
-        nodeNameLabel: "Название узла",
-        nodeNameRequired: "Введите название узла Mac",
+        nodeNameLabel: "Имя компьютера",
+        safetyHint: "Ключ показывается один раз. Не отправляйте его в чат или по почте.",
+        nodeNameRequired: "Введите имя компьютера",
         nodeNameHint:
           "Например: Рабочий MacBook Pro или Mac Studio QA-стенд. Режим памяти определится автоматически.",
-        createKeyBtn: "Создать ключ подключения",
+        createKeyBtn: "Создать ключ",
         doneBtn: "Готово",
         createdToast: "Ключ подключения для Mac создан",
         createError: "Не удалось создать ключ подключения",
@@ -149,13 +151,13 @@ export const v016RunnersTranslations = {
         copyError: "Не удалось скопировать в буфер обмена",
       },
       renameModal: {
-        title: "Переименовать узел Mac",
+        title: "Сведения о компьютере",
       },
     },
   },
   en: {
     nav: {
-      runners: "Mac Nodes",
+      runners: "Connected devices",
     },
     commandPalette: {
       actions: {
@@ -194,9 +196,8 @@ export const v016RunnersTranslations = {
       switchToCodeOnlyBtn: 'Select "Code Only"',
     },
     runners: {
-      title: "Mac Nodes",
-      subtitle:
-        "Connect your Mac to run mobile app testing locally from your cloud or enterprise workspace without setting up servers or Docker.",
+      title: "Connected computers",
+      subtitle: "Connect your team’s Macs to work with simulators and emulators locally.",
       headerOnlineCount: "Online: {{online}} of {{total}}",
       connectBtn: "Connect Mac",
       searchPlaceholder: "Search by name, chip, or hostname…",
@@ -205,10 +206,10 @@ export const v016RunnersTranslations = {
       awaitingFirstConnect:
         "Hardware specs will appear after the first connection from Markov Agent",
       devicesSummary: "iOS: {{ios}} · Android: {{android}}",
-      deletedToast: "Mac node removed and key revoked",
+      deletedToast: "Key revoked and Mac disconnected",
       enabledToast: "Mac node enabled",
       disabledToast: "Mac node disabled",
-      renamedToast: "Node name updated",
+      renamedToast: "Computer renamed",
       tiers: {
         coreOnlyShort: "Core Only · 16 GB",
         coreOnlyBadge: "Core Only (16+ GB)",
@@ -229,7 +230,7 @@ export const v016RunnersTranslations = {
         disabled: "Disabled",
       },
       columns: {
-        node: "Node",
+        node: "Computer",
         specs: "Mac Specs",
         tier: "Capability Tier",
         devices: "Devices",
@@ -242,12 +243,14 @@ export const v016RunnersTranslations = {
         disableAria: "Disable node {{name}}",
         rename: "Rename",
         renameAria: "Rename node {{name}}",
-        revoke: "Delete & revoke key",
-        revokeAria: "Delete node {{name}} and revoke key",
-        revokeBtn: "Revoke & Delete",
-        deleteConfirmTitle: 'Disconnect and delete "{{name}}"?',
+        ownerOnly: "Owner only",
+        waitForRun: "Wait for the current run to finish before revoking the key",
+        revoke: "Revoke key",
+        revokeAria: "Revoke connection key for {{name}}",
+        revokeBtn: "Revoke",
+        deleteConfirmTitle: "Revoke key?",
         deleteConfirmDesc:
-          "The connection key for this Mac will be revoked immediately.",
+          "{{name}} will stop receiving new tasks and disappear from the list. You’ll need a new key to reconnect.",
       },
       archBanner: {
         heading: "Two-Tier Architecture for Apple Silicon Macs",
@@ -274,11 +277,12 @@ export const v016RunnersTranslations = {
         step1Intro:
           "Give your Mac a recognizable name. Once the key is created, you can pair the Markov Agent app with a single click.",
         defaultNodeName: "My MacBook Pro",
-        nodeNameLabel: "Node name",
-        nodeNameRequired: "Please enter a name for this Mac node",
+        nodeNameLabel: "Computer name",
+        safetyHint: "This key is shown only once. Do not share it in chat or by email.",
+        nodeNameRequired: "Enter a computer name",
         nodeNameHint:
           "For example: Work MacBook Pro or QA Lab Mac Studio. Hardware capability tier is detected automatically.",
-        createKeyBtn: "Create Connection Key",
+        createKeyBtn: "Create key",
         doneBtn: "Done",
         createdToast: "Mac connection key created",
         createError: "Failed to create connection key",
@@ -302,7 +306,7 @@ export const v016RunnersTranslations = {
         copyError: "Failed to copy to clipboard",
       },
       renameModal: {
-        title: "Rename Mac Node",
+        title: "Computer details",
       },
     },
   },

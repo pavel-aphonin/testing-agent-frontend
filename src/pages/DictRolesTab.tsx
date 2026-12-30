@@ -1,3 +1,4 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
 import {
   DeleteOutlined,
   EditOutlined,
@@ -6,6 +7,7 @@ import {
   PlusOutlined,
   ReloadOutlined,
   TagOutlined,
+  SearchOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,16 +17,14 @@ import {
   Drawer,
   Form,
   Input,
-  Popconfirm,
   Select,
   Space,
-  Table,
   Tag,
   Tooltip,
   Typography,
   theme,
 } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import { DataTable, type DataTableColumn } from "@/components/DataTable";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -91,6 +91,7 @@ export function DictRolesTab() {
     });
   }, [isEn, rolesQ.data]);
 
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const treeData = useMemo<RoleRow[]>(() => {
     if (localizedRoles.length === 0) return [];
     const tree = buildTree(localizedRoles);
@@ -101,8 +102,32 @@ export function DictRolesTab() {
         children: node.children.length > 0 ? node.children.map(toRow) : undefined,
       };
     }
-    return tree.map(toRow);
-  }, [localizedRoles]);
+    const rows = tree.map(toRow);
+    // Keep the new entry and its parent group visible even in long directories.
+    function bringToFront(siblings: RoleRow[]): boolean {
+      const index = siblings.findIndex((row) =>
+        row.id === createdId || (row.children && bringToFront(row.children)),
+      );
+      if (index > 0) siblings.unshift(...siblings.splice(index, 1));
+      return index !== -1;
+    }
+    if (createdId) bringToFront(rows);
+    return rows;
+  }, [localizedRoles, createdId]);
+
+  const [roleSearch, setRoleSearch] = useState("");
+  const matchedRoles = useMemo(() => {
+    const query = roleSearch.toLowerCase().trim();
+    if (!query) return treeData;
+    function filter(nodes: RoleRow[]): RoleRow[] {
+      return nodes.flatMap((row) => {
+        if ([row.name, row.description, row.code].some((part) => part?.toLowerCase().includes(query))) return [row];
+        const children = filter(row.children || []);
+        return children.length ? [{ ...row, children }] : [];
+      });
+    }
+    return filter(treeData);
+  }, [roleSearch, treeData]);
 
   const parentOptions = useMemo(() => {
     if (localizedRoles.length === 0) return [];
@@ -118,8 +143,10 @@ export function DictRolesTab() {
 
   const createM = useMutation({
     mutationFn: createRole,
-    onSuccess: () => {
-      notify.success(t("dictionaries.common.createdToast"));
+    onSuccess: (role) => {
+      setCreatedId(role.id);
+      setRoleSearch("");
+      notify.success(isEn ? "Role created" : "Роль создана");
       qc.invalidateQueries({ queryKey: ["roles"] });
       closeDrawer();
     },
@@ -130,6 +157,7 @@ export function DictRolesTab() {
     mutationFn: ({ id, ...rest }: { id: string } & Record<string, unknown>) =>
       updateRole(id, rest),
     onSuccess: () => {
+      setCreatedId(null);
       notify.success(t("dictionaries.common.savedToast"));
       qc.invalidateQueries({ queryKey: ["roles"] });
       closeDrawer();
@@ -214,20 +242,22 @@ export function DictRolesTab() {
       : "Системную запись нельзя удалить",
   });
 
-  const columns: ColumnsType<RoleRow> = [
+  const columns: DataTableColumn<RoleRow>[] = [
     {
       title: t("dictionaries.common.name"),
       dataIndex: "name",
       key: "name",
-      minWidth: 210,
-      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
-      render: (name: string, rec: RoleRow) => (
+      minWidth: 225,
+      toggleable: false,
+
+      render: (_value, rec) => (
         <span
           style={{
             display: "inline-flex",
             alignItems: "center",
-            flexWrap: "nowrap",
-            gap: 6,
+            flexWrap: "wrap",
+            maxWidth: "100%",
+            gap: "3px 6px",
             verticalAlign: "middle",
           }}
         >
@@ -236,9 +266,14 @@ export function DictRolesTab() {
           ) : (
             <TagOutlined style={{ color: token.colorTextSecondary, flexShrink: 0 }} />
           )}
-          <Typography.Text strong style={{ whiteSpace: "nowrap", lineHeight: 1.3 }}>
-            {name}
+          <Typography.Text strong style={{ whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: 1.3 }}>
+            {rec.name}
           </Typography.Text>
+          {rec.id === createdId && (
+            <Tag color="success" style={{ whiteSpace: "nowrap", flexShrink: 0, marginInlineEnd: 0 }}>
+              {isEn ? "Added" : "Добавлено"}
+            </Tag>
+          )}
           {rec.is_system && (
             <Tooltip title={sysRecordTooltip}>
               <Tag
@@ -263,8 +298,8 @@ export function DictRolesTab() {
       dataIndex: "code",
       key: "code",
       width: 120,
-      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
-      render: (v: string) => (
+
+      render: (_, rec) => (
         <Typography.Text
           code
           style={{
@@ -273,7 +308,7 @@ export function DictRolesTab() {
             fontSize: 12,
           }}
         >
-          {v}
+          {rec.code}
         </Typography.Text>
       ),
     },
@@ -281,22 +316,23 @@ export function DictRolesTab() {
       title: t("dictionaries.rolesTab.permissionsCol"),
       dataIndex: "permissions",
       key: "perm_count",
+      defaultVisible: false,
       width: 116,
-      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
-      render: (perms: string[], rec: RoleRow) => (rec.is_group ? "—" : perms.length),
+
+      render: (_, rec) => (rec.is_group ? "—" : rec.permissions.length),
     },
     {
       title: t("dictionaries.common.description"),
       dataIndex: "description",
       key: "description",
       minWidth: 220,
-      onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
-      render: (desc: string | null) =>
-        desc ? (
+
+      render: (_, rec) =>
+        rec.description ? (
           <Typography.Text
             style={{ display: "block", whiteSpace: "normal", lineHeight: 1.35, fontSize: 12 }}
           >
-            {desc}
+            {rec.description}
           </Typography.Text>
         ) : (
           <Typography.Text type="secondary">—</Typography.Text>
@@ -308,8 +344,8 @@ export function DictRolesTab() {
             title: t("common.actions"),
             key: "actions",
             width: 112,
-            fixed: "right" as const,
-            onHeaderCell: () => ({ style: { whiteSpace: "nowrap" } }),
+            toggleable: false,
+
             render: (_: unknown, rec: RoleRow) => (
               <Space size={4}>
                 {canCreate && rec.is_group && (
@@ -349,12 +385,12 @@ export function DictRolesTab() {
                       </span>
                     </Tooltip>
                   ) : (
-                    <Popconfirm
+                    <ConfirmRemoval
+                      name={rec.name}
                       title={t("dictionaries.common.deleteConfirm")}
-                      onConfirm={() => deleteM.mutate(rec.id)}
+                      onConfirm={() => deleteM.mutateAsync(rec.id)}
                       okText={t("common.delete")}
                       cancelText={t("common.cancel")}
-                      okButtonProps={{ danger: true }}
                     >
                       <Tooltip title={t("common.delete")}>
                         <Button
@@ -366,7 +402,7 @@ export function DictRolesTab() {
                           style={{ minWidth: 28, minHeight: 28 }}
                         />
                       </Tooltip>
-                    </Popconfirm>
+                    </ConfirmRemoval>
                   ))}
               </Space>
             ),
@@ -377,12 +413,16 @@ export function DictRolesTab() {
 
   return (
     <>
-      <Space wrap style={{ width: "100%", justifyContent: "flex-end", marginBottom: 16 }}>
+      <div className="admin-role-tools">
+        <h2 className="admin-section-name" style={{ margin: 0 }}>{t("dictionaries.tabs.roles")}</h2>
         <Space wrap>
           <Button
             icon={<ReloadOutlined />}
             loading={rolesQ.isFetching}
-            onClick={() => qc.invalidateQueries({ queryKey: ["roles"] })}
+            onClick={() => {
+              setCreatedId(null);
+              qc.invalidateQueries({ queryKey: ["roles"] });
+            }}
           >
             {t("common.refresh")}
           </Button>
@@ -392,24 +432,39 @@ export function DictRolesTab() {
                 {t("dictionaries.rolesTab.createGroup")}
               </Button>
               <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate(false)}>
-                {t("dictionaries.rolesTab.createRole")}
+                {isEn ? "Add" : "Добавить"}
               </Button>
             </>
           )}
         </Space>
-      </Space>
+      </div>
 
       <QueryErrorAlert error={rolesQ.error} onRetry={() => rolesQ.refetch()} />
 
-      <Table<RoleRow>
+      <DataTable<RoleRow>
+        tableKey="dict.roles"
+        leftToolbar={
+          <Input
+            className="admin-list-search"
+            type="search"
+            prefix={<SearchOutlined />}
+            allowClear
+            value={roleSearch}
+            onChange={(e) => setRoleSearch(e.target.value)}
+            placeholder={isEn ? "Name or code" : "Название или код"}
+            aria-label={isEn ? "Search roles" : "Поиск по ролям"}
+          />
+        }
         rowKey="key"
         size="small"
-        scroll={{ x: "max-content" }}
+        scroll={{ x: 720 }}
         columns={columns}
-        dataSource={treeData}
+        dataSource={matchedRoles}
         loading={rolesQ.isLoading}
         pagination={false}
-        expandable={{ defaultExpandAllRows: true }}
+        expandable={roleSearch.trim()
+          ? { expandedRowKeys: localizedRoles.filter((r) => r.is_group).map((r) => r.id), showExpandColumn: false }
+          : { defaultExpandAllRows: true }}
         locale={{
           emptyText: rolesQ.isLoading ? undefined : (
             <EmptyState compact title={t("dictionaries.emptyList")} />
@@ -418,6 +473,10 @@ export function DictRolesTab() {
       />
 
       <Drawer
+        rootClassName="mk-editor admin-editor"
+        keyboard={!createM.isPending && !updateM.isPending}
+        closable={!createM.isPending && !updateM.isPending}
+        mask={{closable: !createM.isPending && !updateM.isPending}}
         title={
           editingRole
             ? t("dictionaries.common.editTitle", { name: editingRole.name })
@@ -433,7 +492,7 @@ export function DictRolesTab() {
         styles={{ footer: { textAlign: "right" } }}
         footer={
           <Space>
-            <Button onClick={closeDrawer}>{t("common.cancel")}</Button>
+            <Button disabled={createM.isPending || updateM.isPending} onClick={closeDrawer}>{t("common.cancel")}</Button>
             <Button
               type="primary"
               loading={createM.isPending || updateM.isPending}
@@ -444,7 +503,7 @@ export function DictRolesTab() {
           </Space>
         }
       >
-        <Form form={form} layout="vertical" onFinish={handleSubmit}>
+        <Form form={form} layout="vertical" onFinish={handleSubmit} scrollToFirstError={{focus:true}} disabled={createM.isPending || updateM.isPending}>
           <Form.Item
             name="name"
             label={
@@ -452,7 +511,7 @@ export function DictRolesTab() {
                 ? t("dictionaries.rolesTab.groupNameLabel")
                 : t("dictionaries.rolesTab.roleNameLabel")
             }
-            rules={[{ required: true, message: t("dictionaries.common.requiredMsg") }]}
+            rules={[{ required: true, whitespace: true, message: t("dictionaries.common.requiredMsg") }]}
           >
             <Input
               autoFocus

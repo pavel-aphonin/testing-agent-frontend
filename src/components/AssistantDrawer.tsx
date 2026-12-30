@@ -1,13 +1,15 @@
+import { MarkovLogo } from "./MarkovLogo";
+import "./assistant-panel.css";
 import { PlusOutlined, SendOutlined } from "@ant-design/icons";
 import { useMutation } from "@tanstack/react-query";
-import { Button, Drawer, Input, Space, Spin, Tag, Tooltip, Typography, theme } from "antd";
+import { Button, Drawer, Input, Space, Spin, Tooltip, Typography, theme } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
 import type { TFunction } from "i18next";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import {
   chatWithAssistant,
@@ -15,8 +17,7 @@ import {
   type AssistantMessage,
 } from "@/api/assistant";
 import { useWorkspaceStore } from "@/store/workspace";
-import { notify } from "@/utils/notify";
-import { useTagColorProps } from "@/utils/tagColor";
+import { useAuthStore } from "@/store/auth";
 
 interface Props {
   open: boolean;
@@ -82,39 +83,6 @@ function saveStoredChat(storageKey: string, state: StoredAssistantChat): void {
   }
 }
 
-function BrandMark({
-  initial,
-  size = 28,
-  bg,
-}: {
-  initial: string;
-  size?: number;
-  bg: string;
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: 6,
-        background: bg,
-        color: "#ffffff",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontWeight: 700,
-        fontSize: size <= 24 ? 11.5 : 13.5,
-        lineHeight: 1,
-        flexShrink: 0,
-        userSelect: "none",
-      }}
-    >
-      {initial}
-    </span>
-  );
-}
-
 /**
  * Right-side drawer with the AI helper («ИИ-помощник» / "AI Assistant").
  * Persists conversation & draft per workspace in `sessionStorage` and renders
@@ -124,34 +92,24 @@ export function AssistantDrawer({ open, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
   const { token } = theme.useToken();
-  const tagProps = useTagColorProps();
   const location = useLocation();
   const workspaceId = useWorkspaceStore((s) => s.current?.id);
-  const storageKey = `ta-assistant-chat:${workspaceId ?? "global"}`;
+  const userId = useAuthStore(s=>s.user?.id);
+  const storageKey = `ta-assistant-chat:${userId}:${workspaceId ?? "global"}`;
+  const [failure,setFailure]=useState<"offline"|"failed"|null>(null);
 
   const [history, setHistory] = useState<ChatMessageItem[]>(
     () => loadStoredChat(storageKey).history,
   );
   const [draft, setDraft] = useState<string>(() => loadStoredChat(storageKey).draft);
-  const loadedKeyRef = useRef<string>(storageKey);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<TextAreaRef>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Hydrate per-workspace conversation when active workspace changes.
+  // The shell keys this component by user and workspace. Switching either
+  // unmounts outstanding requests before the new history is read.
   useEffect(() => {
-    if (loadedKeyRef.current === storageKey) return;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    loadedKeyRef.current = storageKey;
-    const next = loadStoredChat(storageKey);
-    setHistory(next.history);
-    setDraft(next.draft);
-  }, [storageKey]);
-
-  // Persist history & draft per workspace across drawer close/reopen.
-  useEffect(() => {
-    if (loadedKeyRef.current !== storageKey) return;
     saveStoredChat(storageKey, { history, draft });
   }, [storageKey, history, draft]);
 
@@ -230,13 +188,8 @@ export function AssistantDrawer({ open, onClose }: Props) {
       ) {
         return;
       }
-      const detail =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-        t("assistant.unavailableDetail", { defaultValue: "Не удалось получить ответ" });
-      notify.error(
-        t("assistant.unavailableTitle", { defaultValue: "ИИ-помощник недоступен" }),
-        detail,
-      );
+      const status = (err as { response?: {status?:number} })?.response?.status;
+      setFailure(status === 503 || status === 403 || !status ? "offline" : "failed");
       setHistory((prev) => prev.filter((m) => m.id !== vars.userMsgId));
       setDraft((prev) => prev || vars.userText);
     },
@@ -252,6 +205,7 @@ export function AssistantDrawer({ open, onClose }: Props) {
     (rawText: string) => {
       const text = rawText.trim();
       if (!text || send.isPending) return;
+      setFailure(null);
       const userMsg: ChatMessageItem = {
         id: makeMessageId(),
         role: "user",
@@ -284,6 +238,7 @@ export function AssistantDrawer({ open, onClose }: Props) {
     abortRef.current?.abort();
     abortRef.current = null;
     send.reset();
+    setFailure(null);
     setHistory([]);
     setDraft("");
     saveStoredChat(storageKey, { history: [], draft: "" });
@@ -293,9 +248,6 @@ export function AssistantDrawer({ open, onClose }: Props) {
   };
 
   const contextLabel = describeContext(ctx, t);
-  const botInitial = isEn
-    ? "M"
-    : t("assistant.botInitial", { defaultValue: "М" });
   const meInitial = t("assistant.meInitial", {
     defaultValue: isEn ? "Me" : "Я",
   });
@@ -313,15 +265,9 @@ export function AssistantDrawer({ open, onClose }: Props) {
             flexWrap: "wrap",
           }}
         >
-          <BrandMark initial={botInitial} size={28} bg={token.colorPrimary} />
           <span style={{ fontWeight: 600, minWidth: 0 }}>
             {t("assistant.title", { defaultValue: "ИИ-помощник" })}
           </span>
-          {contextLabel && (
-            <Tag {...tagProps("blue", { margin: 0, fontSize: 11 })}>
-              {contextLabel}
-            </Tag>
-          )}
         </div>
       }
       extra={
@@ -344,7 +290,7 @@ export function AssistantDrawer({ open, onClose }: Props) {
         </Tooltip>
       }
       placement="right"
-      size="min(420px, 100vw)"
+      rootClassName="mk-agent-panel" size="min(496px, 100vw)"
       open={open}
       onClose={onClose}
       keyboard={true}
@@ -389,7 +335,7 @@ export function AssistantDrawer({ open, onClose }: Props) {
                 }
               }}
               onPressEnter={(e) => {
-                if (!e.shiftKey) {
+                if (!e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   handleSend();
                 }
@@ -397,7 +343,7 @@ export function AssistantDrawer({ open, onClose }: Props) {
               placeholder={t("assistant.inputPlaceholder", {
                 defaultValue: "Задайте вопрос ИИ-помощнику…",
               })}
-              autoSize={{ minRows: 1, maxRows: 4 }}
+              autoSize={{ minRows: 3, maxRows: 6 }}
               disabled={send.isPending}
             />
             <Button
@@ -472,11 +418,20 @@ export function AssistantDrawer({ open, onClose }: Props) {
           overflowY: "auto",
           overflowX: "hidden",
           padding: 16,
-          background: token.colorFillQuaternary,
+          background: token.colorBgContainer,
           boxSizing: "border-box",
         }}
       >
-        {history.length === 0 ? (
+        {failure && <div role="alert" className={"mk-chat-problem "+failure}>
+          <p>{failure==="offline"
+            ? (isEn?"The assistant is unavailable. Check your connection and model settings.":"Помощник недоступен. Проверьте соединение и настройки модели.")
+            : (isEn?"Could not get a response. Your draft was saved.":"Не удалось получить ответ. Черновик сохранён.")}</p>
+          <Space wrap>
+            <Button onClick={handleSend} disabled={!draft.trim()}>{isEn?"Retry":"Повторить"}</Button>
+            {failure==="offline"&&<Link to="/help" onClick={onClose}>{isEn?"Open help":"Открыть справку"}</Link>}
+          </Space>
+        </div>}
+        {history.length === 0 && !failure ? (
           <div style={{ maxWidth: "100%", minWidth: 0 }}>
             <Typography.Paragraph
               type="secondary"
@@ -487,15 +442,9 @@ export function AssistantDrawer({ open, onClose }: Props) {
                 wordBreak: "break-word",
               }}
             >
-              {contextLabel
-                ? t("assistant.contextIntro", {
-                    context: contextLabel,
-                    defaultValue: `Контекст открытой страницы: ${contextLabel}. Чем помочь?`,
-                  })
-                : t("assistant.defaultIntro", {
-                    defaultValue: "Опишите, с чем нужна помощь. Быстрые подсказки:",
-                  })}
+              {contextLabel && <>{isEn ? "Context" : "Контекст"}　/　{contextLabel}</>}
             </Typography.Paragraph>
+            <h3>{isEn ? "Where should we start?" : "С чего начать?"}</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
               {suggestions.map((q) => (
                 <Button
@@ -505,7 +454,7 @@ export function AssistantDrawer({ open, onClose }: Props) {
                   style={{
                     whiteSpace: "normal",
                     height: "auto",
-                    minHeight: 32,
+                    minHeight: 44,
                     padding: "7px 10px",
                     textAlign: "left",
                     lineHeight: 1.4,
@@ -554,14 +503,13 @@ export function AssistantDrawer({ open, onClose }: Props) {
             <Message
               key={msg.id}
               message={msg}
-              botInitial={botInitial}
               meInitial={meInitial}
             />
           ))
         )}
         {send.isPending && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8 }}>
-            <BrandMark initial={botInitial} size={24} bg={token.colorPrimary} />
+            <MarkovLogo size={24} />
             <Spin size="small" />
             <Typography.Text type="secondary" style={{ fontSize: 13 }}>
               {t("assistant.thinking", { defaultValue: "Думаю…" })}
@@ -575,11 +523,9 @@ export function AssistantDrawer({ open, onClose }: Props) {
 
 function Message({
   message,
-  botInitial,
   meInitial,
 }: {
   message: ChatMessageItem;
-  botInitial: string;
   meInitial: string;
 }) {
   const isUser = message.role === "user";
@@ -633,7 +579,7 @@ function Message({
           {meInitial}
         </span>
       ) : (
-        <BrandMark initial={botInitial} size={24} bg={token.colorPrimary} />
+        <MarkovLogo size={24} />
       )}
       <div
         className={isUser ? undefined : "ta-assistant-md"}

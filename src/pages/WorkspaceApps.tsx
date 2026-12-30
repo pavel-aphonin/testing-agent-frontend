@@ -1,3 +1,6 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import "./installed-apps.css";
+import { SettingField } from "@/components/AppSettingField";
 import {
   AppstoreOutlined,
   CheckCircleOutlined,
@@ -6,9 +9,7 @@ import {
   DisconnectOutlined,
   EyeInvisibleOutlined,
   HistoryOutlined,
-  LinkOutlined,
   PoweroffOutlined,
-  QuestionCircleOutlined,
   SettingOutlined,
   ShopOutlined,
 } from "@ant-design/icons";
@@ -32,13 +33,10 @@ import {
   Empty,
   Form,
   Input,
-  InputNumber,
   Popconfirm,
   Row,
-  Select,
   Skeleton,
   Space,
-  Switch,
   Tabs,
   Tag,
   Tooltip,
@@ -58,6 +56,7 @@ import {
   updateInstallation,
   updateMyInstallationPrefs,
 } from "@/api/apps";
+import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryErrorAlert } from "@/components/QueryErrorAlert";
@@ -126,6 +125,7 @@ export function WorkspaceApps() {
   const ws = useWorkspaceStore((s) => s.current);
   const qc = useQueryClient();
 
+  const [appSearch, setAppSearch] = useUrlParam("q", "", { replace:true });
   const [rawTab, setTab] = useUrlParam("tab", "installed");
   const tab =
     rawTab === "updates" || rawTab === "history" ? rawTab : "installed";
@@ -276,12 +276,15 @@ export function WorkspaceApps() {
     );
   }
 
-  const installedList = installedQ.data ?? [];
+  const term = appSearch.trim().toLocaleLowerCase();
+  const installedList = (installedQ.data ?? []).filter(({package: pkg,version})=>
+    !term || [pkg?.name,pkg?.author,version?.version].some(v=>v?.toLocaleLowerCase().includes(term))
+  );
 
   return (
     <>
       <PageHeader
-        title={t("workspaceApps.title")}
+        title={isEn ? "My apps" : "Мои приложения"}
         subtitle={t("workspaceApps.subtitle", { name: ws.name })}
         onRefresh={() => {
           qc.invalidateQueries({ queryKey: ["ws-apps", ws.id] });
@@ -302,6 +305,16 @@ export function WorkspaceApps() {
       />
 
       <Tabs
+        className={
+          tab === "installed" && installedList.length && !installedQ.isError
+            ? "mk-installed has-columns"
+            : "mk-installed"
+        }
+        tabBarExtraContent={tab==="installed" && (
+          <Input allowClear value={appSearch} onChange={event=>setAppSearch(event.target.value)}
+            placeholder={isEn?"Name, author or version":"Название, автор или версия"}
+            aria-label={isEn?"Search installed apps":"Поиск установленных приложений"}/>
+        )}
         activeKey={tab}
         onChange={(next) => setTab(next)}
         items={[
@@ -323,6 +336,9 @@ export function WorkspaceApps() {
                 error={installedQ.error}
                 onRetry={() => installedQ.refetch()}
               />
+            ) : term && installedList.length === 0 ? (
+              <EmptyState icon={<AppstoreOutlined />} title={isEn?"No matching apps":"Приложения не найдены"}
+                primaryAction={<Button onClick={()=>setAppSearch("")}>{isEn?"Clear search":"Сбросить поиск"}</Button>}/>
             ) : installedList.length === 0 ? (
               <EmptyState
                 icon={<AppstoreOutlined />}
@@ -337,166 +353,136 @@ export function WorkspaceApps() {
                 }
               />
             ) : (
-              <Row gutter={[16, 16]}>
-                {installedList.map((inst) => {
-                  const appName = inst.package?.name ?? "?";
-                  return (
-                    <Col key={inst.id} xs={24} md={12} lg={8}>
-                      <Card
-                        size="small"
-                        title={
-                          <Space>
-                            <InstalledAppAvatar
-                              logoPath={inst.package?.logo_path}
-                              name={inst.package?.name}
-                              size={28}
+              <DataTable<AppInstallationRead>
+                tableKey="installed"
+                rowKey="id"
+                dataSource={installedList}
+                pagination={{ defaultPageSize: 20 }}
+                scroll={{ x: 745 }}
+                columns={[
+                  {
+                    key: "name", title: isEn ? "App" : "Приложение", toggleable: false,
+                    render: (_, inst) => (
+                      <Tooltip title={inst.package?.description}>
+                        <Link to={`/apps/${inst.app_package_id}`}>{inst.package?.name ?? "—"}</Link>
+                      </Tooltip>
+                    ),
+                    sorter: (a, b) => (a.package?.name ?? "").localeCompare(b.package?.name ?? ""),
+                  },
+                  { key: "version", title: isEn ? "Version" : "Версия", width: 110, render: (_, inst) => inst.version?.version ?? "—" },
+                  { key: "author", title: isEn ? "Author" : "Автор", width: 150, render: (_, inst) => inst.package?.author ?? "—" },
+                  {
+                    key: "status", title: isEn ? "Status" : "Состояние", width: 130,
+                    render: (_, inst) => inst.is_enabled ? (
+                      <Tag {...tagColorProps("green")}>{isEn ? "Active" : "Активно"}</Tag>
+                    ) : <Tag>{t("workspaceApps.disabledTag")}</Tag>,
+                  },
+                  {
+                    key: "installedAt", title: isEn ? "Installed on" : "Дата установки", width: 148, defaultVisible: false,
+                    render: (_, inst) => new Date(inst.installed_at).toLocaleDateString(dateLocale),
+                  },
+                  {
+                    key: "actions", title: isEn ? "Actions" : "Действия", width: 205, toggleable: false,
+                    render: (_, inst) => {
+                      const appName = inst.package?.name ?? "?";
+                      return (
+                        <Space size={2}>
+                          <Tooltip title={t("workspaceApps.settingsAction")}>
+                            <Button
+                              size="small"
+                              type="text"
+                              icon={<SettingOutlined />}
+                              aria-label={`${t("workspaceApps.settingsAction")}: ${appName}`}
+                              style={{ minWidth: 28, minHeight: 28 }}
+                              onClick={() => setSettingsFor(inst)}
                             />
-                            <span>{appName}</span>
-                            {!inst.is_enabled && (
-                              <Tag style={{ marginRight: 0 }}>
-                                {t("workspaceApps.disabledTag")}
-                              </Tag>
-                            )}
-                          </Space>
-                        }
-                        extra={
-                          <Space size={2}>
-                            <Tooltip title={t("workspaceApps.settingsAction")}>
-                              <Button
-                                size="small"
-                                type="text"
-                                icon={<SettingOutlined />}
-                                aria-label={`${t("workspaceApps.settingsAction")}: ${appName}`}
-                                style={{ minWidth: 28, minHeight: 28 }}
-                                onClick={() => setSettingsFor(inst)}
-                              />
-                            </Tooltip>
-                            <Tooltip
-                              title={t("workspaceApps.storeDetailsAction")}
-                            >
-                              <Link
-                                to={`/apps/${inst.app_package_id}`}
-                                aria-label={`${t("workspaceApps.storeDetailsAction")}: ${appName}`}
-                              >
-                                <Button
-                                  size="small"
-                                  type="text"
-                                  icon={<LinkOutlined />}
-                                  aria-label={`${t("workspaceApps.storeDetailsAction")}: ${appName}`}
-                                  style={{ minWidth: 28, minHeight: 28 }}
-                                />
-                              </Link>
-                            </Tooltip>
-                            {inst.is_enabled ? (
-                              <Popconfirm
-                                title={t("workspaceApps.disableConfirmTitle", {
-                                  name: appName,
-                                })}
-                                description={t(
-                                  "workspaceApps.disableConfirmDesc",
-                                )}
-                                okText={t("workspaceApps.disableConfirmOk")}
-                                cancelText={t("common.cancel")}
-                                onConfirm={() =>
-                                  updateM.mutateAsync({
-                                    instId: inst.id,
-                                    payload: { is_enabled: false },
-                                    toastKey: "workspaceApps.disabledToast",
-                                  })
-                                }
-                              >
-                                <Tooltip
-                                  title={t("workspaceApps.disableAction")}
-                                >
-                                  <Button
-                                    size="small"
-                                    type="text"
-                                    icon={<DisconnectOutlined />}
-                                    aria-label={`${t("workspaceApps.disableAction")}: ${appName}`}
-                                    style={{ minWidth: 28, minHeight: 28 }}
-                                  />
-                                </Tooltip>
-                              </Popconfirm>
-                            ) : (
-                              <Tooltip title={t("workspaceApps.enableAction")}>
-                                <Button
-                                  size="small"
-                                  type="text"
-                                  icon={<PoweroffOutlined />}
-                                  aria-label={`${t("workspaceApps.enableAction")}: ${appName}`}
-                                  style={{
-                                    minWidth: 28,
-                                    minHeight: 28,
-                                    color: token.colorSuccess,
-                                  }}
-                                  loading={
-                                    updateM.isPending &&
-                                    updateM.variables?.instId === inst.id
-                                  }
-                                  onClick={() =>
-                                    updateM.mutate({
-                                      instId: inst.id,
-                                      payload: { is_enabled: true },
-                                      toastKey: "workspaceApps.enabledToast",
-                                    })
-                                  }
-                                />
-                              </Tooltip>
-                            )}
+                          </Tooltip>
+                          <Link to={`/apps/${inst.app_package_id}`} aria-label={`${t("workspaceApps.storeDetailsAction")}: ${appName}`}>
+                            {isEn ? "Open" : "Открыть"} ›
+                          </Link>
+                          {inst.is_enabled ? (
                             <Popconfirm
-                              title={t("workspaceApps.uninstallConfirm", {
+                              title={t("workspaceApps.disableConfirmTitle", {
                                 name: appName,
                               })}
-                              onConfirm={() => uninstallM.mutateAsync(inst.id)}
-                              okText={t("common.delete")}
+                              description={t(
+                                "workspaceApps.disableConfirmDesc",
+                              )}
+                              okText={t("workspaceApps.disableConfirmOk")}
                               cancelText={t("common.cancel")}
-                              okButtonProps={{ danger: true }}
+                              onConfirm={() =>
+                                updateM.mutateAsync({
+                                  instId: inst.id,
+                                  payload: { is_enabled: false },
+                                  toastKey: "workspaceApps.disabledToast",
+                                })
+                              }
                             >
                               <Tooltip
-                                title={t("workspaceApps.uninstallAction")}
+                                title={t("workspaceApps.disableAction")}
                               >
                                 <Button
                                   size="small"
                                   type="text"
-                                  danger
-                                  icon={<DeleteOutlined />}
-                                  aria-label={`${t("workspaceApps.uninstallAction")}: ${appName}`}
+                                  icon={<DisconnectOutlined />}
+                                  aria-label={`${t("workspaceApps.disableAction")}: ${appName}`}
                                   style={{ minWidth: 28, minHeight: 28 }}
                                 />
                               </Tooltip>
                             </Popconfirm>
-                          </Space>
-                        }
-                      >
-                        <Typography.Paragraph
-                          style={{
-                            fontSize: 12,
-                            color: token.colorTextSecondary,
-                            marginBottom: 4,
-                          }}
-                          ellipsis={{ rows: 2 }}
-                        >
-                          {inst.package?.description ||
-                            t("workspaceApps.noDescription")}
-                        </Typography.Paragraph>
-                        <div
-                          style={{
-                            fontSize: 11,
-                            color: token.colorTextTertiary,
-                          }}
-                        >
-                          {t("workspaceApps.installedMeta", {
-                            version: inst.version?.version ?? "?",
-                            date: new Date(
-                              inst.installed_at,
-                            ).toLocaleDateString(dateLocale),
-                          })}
-                        </div>
-                      </Card>
-                    </Col>
-                  );
-                })}
-              </Row>
+                          ) : (
+                            <Tooltip title={t("workspaceApps.enableAction")}>
+                              <Button
+                                size="small"
+                                type="text"
+                                icon={<PoweroffOutlined />}
+                                aria-label={`${t("workspaceApps.enableAction")}: ${appName}`}
+                                style={{
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                  color: token.colorSuccess,
+                                }}
+                                loading={
+                                  updateM.isPending &&
+                                  updateM.variables?.instId === inst.id
+                                }
+                                onClick={() =>
+                                  updateM.mutate({
+                                    instId: inst.id,
+                                    payload: { is_enabled: true },
+                                    toastKey: "workspaceApps.enabledToast",
+                                  })
+                                }
+                              />
+                            </Tooltip>
+                          )}
+                          <ConfirmRemoval
+                            title={t("workspaceApps.uninstallConfirm", {
+                              name: appName,
+                            })}
+                            onConfirm={() => uninstallM.mutateAsync(inst.id)}
+                            okText={t("common.delete")}
+                            cancelText={t("common.cancel")}
+                          >
+                            <Tooltip
+                              title={t("workspaceApps.uninstallAction")}
+                            >
+                              <Button
+                                size="small"
+                                type="text"
+                                danger
+                                icon={<DeleteOutlined />}
+                                aria-label={`${t("workspaceApps.uninstallAction")}: ${appName}`}
+                                style={{ minWidth: 28, minHeight: 28 }}
+                              />
+                            </Tooltip>
+                          </ConfirmRemoval>
+                        </Space>
+                      );
+                    },
+                  },
+                ]}
+              />
             ),
           },
           {
@@ -508,6 +494,8 @@ export function WorkspaceApps() {
             ),
             children: installedQ.isLoading ? (
               <Skeleton active paragraph={{ rows: 3 }} />
+            ) : installedQ.isError ? (
+              <QueryErrorAlert error={installedQ.error} onRetry={()=>installedQ.refetch()}/>
             ) : updatesAvailable.length === 0 ? (
               <EmptyState
                 icon={<CheckCircleOutlined />}
@@ -600,7 +588,8 @@ export function WorkspaceApps() {
             setSettingsFor(null);
           }
         }}
-        size={480}
+        size={530}
+        rootClassName="mk-editor admin-editor"
         destroyOnHidden
         footer={
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -637,7 +626,7 @@ export function WorkspaceApps() {
               form={form}
               layout="vertical"
               onFinish={(values) => {
-                if (!settingsFor) return;
+                if (!settingsFor || updateM.isPending) return;
                 updateM.mutate(
                   {
                     instId: settingsFor.id,
@@ -730,104 +719,6 @@ function GroupedSettings({ fields }: { fields: AppManifestSetting[] }) {
         />
       )}
     </>
-  );
-}
-
-function SettingField({ field }: { field: AppManifestSetting }) {
-  const { t } = useTranslation();
-  const rules = field.required
-    ? [
-        {
-          required: true,
-          message: t("workspaceApps.fieldRequired", { name: field.name }),
-        },
-      ]
-    : undefined;
-
-  const label = (
-    <Space size={4}>
-      <span>{field.name}</span>
-      {field.description && (
-        <Tooltip title={field.description}>
-          <QuestionCircleOutlined style={{ opacity: 0.6, cursor: "help" }} />
-        </Tooltip>
-      )}
-    </Space>
-  );
-
-  if (field.type === "boolean") {
-    return (
-      <Form.Item
-        name={field.code}
-        label={label}
-        valuePropName="checked"
-        initialValue={field.default ?? false}
-      >
-        <Switch aria-label={field.name} />
-      </Form.Item>
-    );
-  }
-  if (field.type === "number") {
-    return (
-      <Form.Item
-        name={field.code}
-        label={label}
-        rules={rules}
-        initialValue={field.default}
-      >
-        <InputNumber style={{ width: "100%" }} aria-label={field.name} />
-      </Form.Item>
-    );
-  }
-  if (field.type === "enum") {
-    return (
-      <Form.Item
-        name={field.code}
-        label={label}
-        rules={rules}
-        initialValue={field.default}
-      >
-        <Select
-          aria-label={field.name}
-          options={(field.enum_values ?? []).map((v) => ({
-            value: v,
-            label: v,
-          }))}
-        />
-      </Form.Item>
-    );
-  }
-  if (field.type === "secret") {
-    return (
-      <Form.Item name={field.code} label={label} rules={rules}>
-        <Input.Password autoComplete="off" aria-label={field.name} />
-      </Form.Item>
-    );
-  }
-  if (field.type === "text") {
-    return (
-      <Form.Item
-        name={field.code}
-        label={label}
-        rules={rules}
-        initialValue={field.default}
-      >
-        <Input.TextArea
-          autoSize={{ minRows: 3, maxRows: 10 }}
-          aria-label={field.name}
-        />
-      </Form.Item>
-    );
-  }
-  return (
-    <Form.Item
-      name={field.code}
-      label={label}
-      rules={rules}
-      initialValue={field.default}
-    >
-      <Input aria-label={field.name} />
-    </Form.Item>
   );
 }
 

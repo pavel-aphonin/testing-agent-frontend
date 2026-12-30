@@ -6,6 +6,8 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
 import App from "@/App";
+import { useAuthStore } from "@/store/auth";
+import { useWorkspaceStore } from "@/store/workspace";
 import { tryReloadOnceOnStaleChunk } from "@/utils/chunks";
 import "@/i18n";
 import { initSentry } from "@/observability/sentry";
@@ -32,6 +34,15 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// Invalidate account-specific data on exit or account replacement, not token refresh.
+const stopSessionWatch = useAuthStore.subscribe((next, previous) => {
+  if (previous.user && next.user?.id !== previous.user.id) {
+    queryClient.clear();
+    useWorkspaceStore.getState().setCurrent(null);
+  }
+});
+if (import.meta.hot) import.meta.hot.dispose(stopSessionWatch);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

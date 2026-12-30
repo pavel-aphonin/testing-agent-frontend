@@ -1,6 +1,5 @@
 import {
   ApiOutlined,
-  AppstoreAddOutlined,
   AppstoreOutlined,
   BookOutlined,
   CodeOutlined,
@@ -11,14 +10,14 @@ import {
   ExperimentOutlined,
   FileTextOutlined,
   InboxOutlined,
-  LaptopOutlined,
+
   PlayCircleOutlined,
   QuestionCircleOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
   ShopOutlined,
   TeamOutlined,
-  UsergroupAddOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import type { ComponentType } from "react";
 
@@ -114,24 +113,17 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     permission: "knowledge.view",
   },
   {
-    key: "/runners",
-    label: "Узлы Mac",
-    i18nKey: "nav.runners",
-    icon: LaptopOutlined,
-    group: "ws",
-  },
-  {
     key: "/workspace/members",
     label: "Участники",
     i18nKey: "nav.workspaceMembers",
-    icon: UsergroupAddOutlined,
+    icon: TeamOutlined,
     group: "ws",
   },
   {
     key: "/workspace/apps",
     label: "Мои приложения",
     i18nKey: "nav.workspaceApps",
-    icon: AppstoreAddOutlined,
+    icon: AppstoreOutlined,
     group: "ws",
   },
   {
@@ -180,7 +172,7 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     key: "/admin/users",
     label: "Пользователи",
     i18nKey: "nav.users",
-    icon: TeamOutlined,
+    icon: UserOutlined,
     group: "sys",
     permission: "users.view",
   },
@@ -209,6 +201,14 @@ export const NAV_ITEMS: readonly NavItemConfig[] = [
     permission: "settings.view",
   },
 
+  {
+    key: "/admin/byok",
+    label: "Доступ к ключам",
+    i18nKey: "nav.byok",
+    icon: SafetyCertificateOutlined,
+    group: "sys",
+    permission: "byok.system",
+  },
   // ── Отдельный верхнеуровневый пункт ────────────────────────────────────
   {
     key: "/help",
@@ -226,6 +226,7 @@ export function canViewNavItem(
   if (!permission) return true;
   if (!user) return false;
   if (user.is_superuser) return true;
+  if (permission === "byok.system") return false;
   const perms = user.permissions;
   if (Array.isArray(perms) && perms.length > 0) {
     return perms.includes(permission);
@@ -249,6 +250,10 @@ export function resolveActiveNavKey(
   pathname: string,
   visibleKeys: ReadonlySet<string>,
 ): string | null {
+  if (pathname === "/widget-templates" || pathname === "/widget-packages") {
+    return visibleKeys.has("/dashboard") ? "/dashboard" : null;
+  }
+
   // Runs ("/" or "/runs" or "/runs/*") — NEVER match arbitrary "/" prefixes!
   if (pathname === "/" || pathname === "/runs" || pathname.startsWith("/runs/")) {
     if (visibleKeys.has("/runs")) return "/runs";

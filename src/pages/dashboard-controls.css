@@ -1,0 +1,7 @@
+.mk-widget-catalog .ant-drawer-header-title,.mk-widget-settings .ant-drawer-header-title{flex-direction:row-reverse}
+.mk-widget-catalog .ant-drawer-title,.mk-widget-settings .ant-drawer-title{font-size:20px;letter-spacing:-.4px}
+.mk-widget-picker .ta-widget-pick-btn{min-height:46px;border-radius:12px!important}
+.mk-widget-picker .ta-widget-pick-btn:after{content:"+";margin-inline-start:auto;font-size:20px}
+.mk-moving .react-grid-item{outline:1px dashed var(--mk-link);outline-offset:1px;border-radius:15px;cursor:grab}
+.mk-moving .react-draggable-dragging{cursor:grabbing;box-shadow:0 15px 40px #0002}
+.mk-readonly{margin:6px 0 16px;max-width:760px}

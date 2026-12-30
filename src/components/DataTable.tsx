@@ -1,9 +1,19 @@
-import { ReloadOutlined, SettingOutlined } from "@ant-design/icons";
+import {
+  ColumnChooser,
+  normalizeColumns,
+  type ColumnLayout,
+} from "./ColumnChooser";
+import { useAuthStore } from "@/store/auth";
+import { TableOutlined, AppstoreOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Dropdown, Space, Table } from "antd";
-import type { ColumnsType, TablePaginationConfig, TableProps } from "antd/es/table";
+import { Button, Grid, Space, Table } from "antd";
+import type {
+  ColumnsType,
+  TablePaginationConfig,
+  TableProps,
+} from "antd/es/table";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { getTablePrefs, setTablePrefs } from "@/api/tablePrefs";
@@ -66,11 +76,16 @@ export function DataTable<T extends object>({
   pagination,
   ...rest
 }: Props<T>) {
+  const [asTable, setAsTable] = useState(false);
   const { t, i18n } = useTranslation();
-  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith("en");
+  const isEn = (i18n.resolvedLanguage || i18n.language || "ru").startsWith(
+    "en",
+  );
   const qc = useQueryClient();
+  const userId = useAuthStore((s) => s.user?.id);
+  const queryKey = ["table-prefs", tableKey, userId];
   const prefsQ = useQuery({
-    queryKey: ["table-prefs", tableKey],
+    queryKey,
     queryFn: () => getTablePrefs(tableKey),
     staleTime: 5 * 60_000,
   });
@@ -80,21 +95,12 @@ export function DataTable<T extends object>({
     [columns],
   );
 
-  const [visibleCols, setVisibleCols] = useState<string[] | null>(null);
-
-  useEffect(() => {
-    if (prefsQ.data) {
-      const saved = prefsQ.data.visible_columns;
-      setVisibleCols(saved && saved.length > 0 ? saved : defaultVisible);
-    } else if (!prefsQ.isLoading) {
-      setVisibleCols(defaultVisible);
-    }
-  }, [prefsQ.data, prefsQ.isLoading, defaultVisible]);
-
+  const layout = normalizeColumns(columns, defaultVisible, prefsQ.data ?? {});
   const setPrefsM = useMutation({
-    mutationFn: (cols: string[]) =>
-      setTablePrefs(tableKey, { ...prefsQ.data, visible_columns: cols }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["table-prefs", tableKey] }),
+    mutationFn: (next: ColumnLayout) =>
+      setTablePrefs(tableKey, { ...prefsQ.data, ...next }),
+    onSuccess: (_, next) =>
+      qc.setQueryData(queryKey, { ...prefsQ.data, ...next }),
     onError: () =>
       notify.error(
         t("dataTable.savePrefsError", {
@@ -105,10 +111,11 @@ export function DataTable<T extends object>({
       ),
   });
 
-  const rawVisible = visibleCols && visibleCols.length > 0 ? visibleCols : defaultVisible;
-  const visibleSet = new Set(rawVisible);
-  const visibleColumns = columns.filter((c) => visibleSet.has(c.key));
-  const safeVisibleColumns = visibleColumns.length > 0 ? visibleColumns : columns;
+  const visibleColumns = layout.visible_columns.flatMap(
+    (k) => columns.find((c) => c.key === k) ?? [],
+  );
+  const safeVisibleColumns =
+    visibleColumns.length > 0 ? visibleColumns : columns;
 
   const rawFitSum = safeVisibleColumns.reduce(
     (acc, c) => acc + (typeof c.width === "number" ? c.width : 150),
@@ -145,65 +152,15 @@ export function DataTable<T extends object>({
           ...(useMinWidth ? { minWidth: c.minWidth } : {}),
         },
       }),
-      ...(useMinWidth
-        ? {
-            onCell: () => ({
-              style: { minWidth: c.minWidth },
-            }),
-          }
-        : {}),
+      onCell: () => ({
+        "data-column": c.title,
+        "data-key": c.key,
+        style: useMinWidth ? { minWidth: c.minWidth } : {},
+      }),
     };
   }) as ColumnsType<T>;
 
   const toggleableCols = columns.filter((c) => c.toggleable !== false);
-  const checkedToggleableCount = toggleableCols.filter((c) => visibleSet.has(c.key)).length;
-
-  function toggleColumn(key: string, checked: boolean) {
-    if (!checked && checkedToggleableCount <= 1) {
-      return;
-    }
-    const next = checked
-      ? [...rawVisible, key]
-      : rawVisible.filter((k) => k !== key);
-    if (next.length === 0) return;
-    setVisibleCols(next);
-    setPrefsM.mutate(next);
-  }
-
-  function resetColumns() {
-    setVisibleCols(defaultVisible);
-    setPrefsM.mutate(defaultVisible);
-  }
-
-  const settingsItems = [
-    ...toggleableCols.map((c) => {
-      const isChecked = visibleSet.has(c.key);
-      const isLastVisible = isChecked && checkedToggleableCount <= 1;
-      return {
-        key: c.key,
-        label: (
-          <Checkbox
-            checked={isChecked}
-            disabled={isLastVisible}
-            onChange={(e) => toggleColumn(c.key, e.target.checked)}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {c.title}
-          </Checkbox>
-        ),
-      };
-    }),
-    { type: "divider" as const },
-    {
-      key: "__reset__",
-      icon: <ReloadOutlined />,
-      label: t("dataTable.resetDefault", {
-        defaultValue: isEn ? "Reset to default" : "Сбросить по умолчанию",
-      }),
-      onClick: () => resetColumns(),
-    },
-  ];
-
   const resolvedPagination: false | TablePaginationConfig = useMemo(() => {
     if (pagination === false) return false;
     const base: TablePaginationConfig = {
@@ -221,16 +178,32 @@ export function DataTable<T extends object>({
     return pagination ? { ...base, ...pagination } : base;
   }, [isEn, pagination, t]);
 
-  const hasHeaderBar = Boolean(leftToolbar) || Boolean(toolbar) || showColumnSettings;
+  const hasData = Boolean(rest.dataSource?.length);
+  const hasHeaderBar =
+    Boolean(leftToolbar) || Boolean(toolbar) || showColumnSettings;
+  const cards =
+    hasHeaderBar &&
+    !asTable &&
+    !rest.virtual &&
+    !rest.expandable &&
+    !rest.rowSelection &&
+    !scroll?.y;
+  const { md } = Grid.useBreakpoint();
   const columnsBtnLabel = t("dataTable.columns", {
     defaultValue: isEn ? "Columns" : "Колонки",
   });
 
   return (
-    <div style={{ width: "100%", minWidth: 0 }}>
+    <div
+      className="mk-data-table"
+      data-table={tableKey}
+      data-cards={cards}
+      style={{ width: "100%", minWidth: 0 }}
+    >
       <QueryErrorAlert error={error} onRetry={onRetry} />
       {hasHeaderBar && (
         <div
+          className="mk-table-tools"
           style={{
             display: "flex",
             alignItems: "center",
@@ -240,32 +213,76 @@ export function DataTable<T extends object>({
             marginBottom: 12,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, flex: "1 1 auto", minWidth: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+              flex: "1 1 auto",
+              minWidth: 0,
+            }}
+          >
             {leftToolbar}
           </div>
           <Space wrap size={8} style={{ justifyContent: "flex-end" }}>
             {toolbar}
-            {showColumnSettings && toggleableCols.length > 0 && (
-              <Dropdown
-                menu={{ items: settingsItems }}
-                trigger={["click"]}
-                placement="bottomRight"
-              >
-                <Button icon={<SettingOutlined />} aria-label={columnsBtnLabel}>
-                  {columnsBtnLabel}
+            {!rest.virtual &&
+              !rest.expandable &&
+              !rest.rowSelection &&
+              !scroll?.y && (
+                <Button
+                  className="mk-view-toggle"
+                  aria-pressed={asTable}
+                  icon={asTable ? <AppstoreOutlined /> : <TableOutlined />}
+                  onClick={() => setAsTable((value) => !value)}
+                >
+                  {asTable
+                    ? isEn
+                      ? "Cards"
+                      : "Карточки"
+                    : isEn
+                      ? "Table"
+                      : "Таблица"}
                 </Button>
-              </Dropdown>
+              )}
+            {showColumnSettings && toggleableCols.length > 0 && (
+              <ColumnChooser
+                key={tableKey + "-" + userId}
+                fields={columns}
+                label={columnsBtnLabel}
+                en={isEn}
+                layout={layout}
+                defaults={defaultVisible}
+                busy={prefsQ.isLoading || setPrefsM.isPending}
+                save={setPrefsM.mutateAsync}
+              />
             )}
           </Space>
         </div>
       )}
-      <Table<T>
-        columns={filteredColumns}
-        tableLayout={tableLayout ?? (fitContainer ? "fixed" : undefined)}
-        scroll={effectiveScroll}
-        pagination={resolvedPagination}
-        {...rest}
-      />
+      {(!error || hasData) && (
+        <Table<T>
+          columns={filteredColumns}
+          tableLayout={tableLayout ?? (fitContainer ? "fixed" : undefined)}
+          scroll={effectiveScroll}
+          pagination={resolvedPagination}
+          {...rest}
+          showSorterTooltip={
+            cards && md === false ? false : (rest.showSorterTooltip ?? true)
+          }
+          locale={
+            rest.loading && !hasData
+              ? {
+                  ...rest.locale,
+                  emptyText: (
+                    <div style={{ minHeight: 112 }} aria-busy="true" />
+                  ),
+                }
+              : rest.locale
+          }
+        />
+      )}
     </div>
   );
 }

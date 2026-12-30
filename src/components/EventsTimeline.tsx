@@ -1,4 +1,9 @@
-import { SearchOutlined } from "@ant-design/icons";
+import {
+  SearchOutlined,
+  CheckCircleOutlined,
+  WarningOutlined,
+  ClockCircleOutlined,
+} from "@ant-design/icons";
 import { Button, Tag, Typography, theme } from "antd";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -82,10 +87,12 @@ function normalizeActionDetail(
   const code = (actionType ?? "").trim().toLowerCase();
   const el =
     (typeof details.label === "string" && details.label.trim()) ||
-    (typeof details.element_label === "string" && details.element_label.trim()) ||
+    (typeof details.element_label === "string" &&
+      details.element_label.trim()) ||
     (typeof details.element === "string" && details.element.trim()) ||
     (typeof details.target_label === "string" && details.target_label.trim()) ||
-    (typeof details.target_test_id === "string" && details.target_test_id.trim()) ||
+    (typeof details.target_test_id === "string" &&
+      details.target_test_id.trim()) ||
     (typeof details.target === "string" && details.target.trim()) ||
     "";
   const val =
@@ -105,7 +112,8 @@ function humanizeLogHashes(
   isEn = false,
 ): string {
   return text.replace(RAW_SHA_RE, (hash) => {
-    const known = screenNames?.get(hash) ?? screenNames?.get(hash.toLowerCase());
+    const known =
+      screenNames?.get(hash) ?? screenNames?.get(hash.toLowerCase());
     if (!known) return hash.slice(0, 8);
     return isEn ? `"${known}"` : `«${known}»`;
   });
@@ -123,7 +131,10 @@ function renderTextWithoutMagnifierEmoji(text: string): React.ReactNode {
 }
 
 function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
     return false;
   }
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -166,21 +177,25 @@ export function EventsTimeline({
     if (showAll || renderableEvents.length <= DEFAULT_MAX_RENDERED) {
       return renderableEvents;
     }
-    return renderableEvents.slice(renderableEvents.length - DEFAULT_MAX_RENDERED);
+    return renderableEvents.slice(
+      renderableEvents.length - DEFAULT_MAX_RENDERED,
+    );
   }, [renderableEvents, showAll]);
 
+  const newestFirst = useMemo(
+    () => visibleEvents.slice().reverse(),
+    [visibleEvents],
+  );
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
-  const atBottomRef = useRef(true);
-
+  const atTopRef = useRef(true);
   useEffect(() => {
-    if (!autoScroll) return;
-    if (atBottomRef.current && visibleEvents.length > 0) {
+    if (autoScroll && atTopRef.current && newestFirst.length > 0) {
       virtuosoRef.current?.scrollToIndex({
-        index: visibleEvents.length - 1,
+        index: 0,
         behavior: prefersReducedMotion() ? "auto" : "smooth",
       });
     }
-  }, [visibleEvents.length, autoScroll]);
+  }, [newestFirst, autoScroll]);
 
   if (renderableEvents.length === 0) {
     return (
@@ -205,28 +220,24 @@ export function EventsTimeline({
             textAlign: "center",
           }}
         >
-          <Button
-            size="small"
-            type="link"
-            onClick={() => setShowAll(true)}
-          >
+          <Button size="small" type="link" onClick={() => setShowAll(true)}>
             {t("events.showAll", { count: renderableEvents.length })}
           </Button>
         </div>
       )}
       <Virtuoso
         ref={virtuosoRef}
-        data={visibleEvents}
-        atBottomStateChange={(atBottom) => {
-          atBottomRef.current = atBottom;
+        data={newestFirst}
+        atTopStateChange={(atTop) => {
+          atTopRef.current = atTop;
         }}
-        itemContent={(_, e) => (
+        itemContent={(index, e) => (
           <EventRow
             event={e}
+            active={autoScroll && index === 0}
             language={language}
             isEn={isEn}
             t={t}
-            borderColor={token.colorSplit}
             errorColor={token.colorError}
             statusesByCode={statusesDict.byCode}
             tagColorProps={tagColorProps}
@@ -245,7 +256,7 @@ function EventRow({
   language,
   isEn,
   t,
-  borderColor,
+  active,
   errorColor,
   statusesByCode,
   tagColorProps,
@@ -256,7 +267,7 @@ function EventRow({
   language: string;
   isEn: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
-  borderColor: string;
+  active: boolean;
   errorColor: string;
   statusesByCode: Map<string, { name: string; color?: string | null }>;
   tagColorProps: ReturnType<typeof useTagColorProps>;
@@ -264,31 +275,47 @@ function EventRow({
   screenNames?: Map<string, string>;
 }) {
   const time = fmtTime(event.timestamp, language);
+  const failed =
+    event.type === "error" ||
+    event.type === "scenario.step_failed" ||
+    event.new_status === "failed" ||
+    event.new_status === "cancelled";
   return (
-    <div
-      style={{
-        padding: "8px 14px",
-        borderBottom: `1px solid ${borderColor}`,
-      }}
-    >
-      <div style={{ width: "100%" }}>
-        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          {time ? `${time} · ` : ""}
-          {t("events.stepLabel", { idx: event.step_idx ?? 0 })}
-        </Typography.Text>
-        <div style={{ marginTop: 2, fontSize: 13 }}>
-          <EventLine
-            event={event}
-            isEn={isEn}
-            t={t}
-            errorColor={errorColor}
-            statusesByCode={statusesByCode}
-            tagColorProps={tagColorProps}
-            formatAction={formatAction}
-            screenNames={screenNames}
-          />
-        </div>
+    <div className="mk-event">
+      {failed ? (
+        <WarningOutlined className="mk-event-bad" />
+      ) : active ? (
+        <ClockCircleOutlined />
+      ) : (
+        <CheckCircleOutlined className="mk-event-ok" />
+      )}
+      <div>
+        {event.step_idx != null && (
+          <div className="mk-compact">
+            {t("events.stepLabel", { idx: event.step_idx })}
+          </div>
+        )}
+        <EventLine
+          event={event}
+          isEn={isEn}
+          t={t}
+          errorColor={errorColor}
+          statusesByCode={statusesByCode}
+          tagColorProps={tagColorProps}
+          formatAction={formatAction}
+          screenNames={screenNames}
+        />
       </div>
+      <time
+        className="mk-wide"
+        title={
+          event.step_idx != null
+            ? t("events.stepLabel", { idx: event.step_idx })
+            : undefined
+        }
+      >
+        {time}
+      </time>
     </div>
   );
 }
@@ -365,12 +392,18 @@ function EventLine({
         (event.screen_id_hash
           ? event.screen_id_hash.slice(0, 8)
           : t("events.screenFallback"));
-      const rawText = t("events.screenDiscovered", { name: displayName }).replace(
-        /^🔍\s*/,
-        "",
-      );
+      const rawText = t("events.screenDiscovered", {
+        name: displayName,
+      }).replace(/^🔍\s*/, "");
       return (
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            flexWrap: "wrap",
+          }}
+        >
           <SearchOutlined style={{ flexShrink: 0 }} />
           <span>{rawText}</span>
         </span>
@@ -409,8 +442,8 @@ function EventLine({
         event.source_screen_hash !== event.target_screen_hash;
       const targetName =
         moved && event.target_screen_hash
-          ? screenNames?.get(event.target_screen_hash) ??
-            event.target_screen_hash.slice(0, 8)
+          ? (screenNames?.get(event.target_screen_hash) ??
+            event.target_screen_hash.slice(0, 8))
           : null;
 
       return (

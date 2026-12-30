@@ -43,6 +43,7 @@
     "passwordPlaceholder": "Your password"
   },
   "nav": {
+    "byok": "API key access",
     "groupWorkspace": "Workspace",
     "groupAdmin": "Administration",
     "dashboard": "Dashboard",
@@ -53,7 +54,7 @@
     "moduleAssignments": "Module assignments",
     "systemPrompts": "System prompts",
     "knowledgeBase": "Knowledge base",
-    "runners": "Mac Nodes",
+    "runners": "Connected devices",
     "scenarios": "Scenarios",
     "users": "Users",
     "testData": "Test data",

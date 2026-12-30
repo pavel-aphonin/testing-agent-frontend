@@ -4,6 +4,8 @@ import {
   Button,
   Card,
   Select,
+  Input,
+  Skeleton,
   Space,
   Statistic,
   Tag,
@@ -16,22 +18,18 @@ import { useTranslation } from "react-i18next";
 
 import {
   getRunDiff,
+  getRunResults,
   listRuns,
   type DiffPriorityField,
   type RunDiffPayload,
 } from "@/api/runs";
 import { useActionLabel, useSystemDict } from "@/hooks/useSystemDictionaries";
-import { useUrlParam } from "@/hooks/useUrlState";
+import { listRunDefects } from "@/api/defects";
+import { useRunCopy } from "./runs/RunDesign";
 import type { Run } from "@/types";
 import { humanizeAppDisplayName } from "@/utils/humanize";
 import { useTagColorProps } from "@/utils/tagColor";
 
-interface Props {
-  runId: string;
-  workspaceId?: string | null;
-  currentBundleId?: string | null;
-  screenNames?: Map<string, string>;
-}
 
 function resolveDiffPriority(
   p: DiffPriorityField,
@@ -53,125 +51,107 @@ function resolveDiffPriority(
   };
 }
 
-export function RunDiff({
-  runId,
-  workspaceId,
-  currentBundleId,
-  screenNames,
-}: Props) {
-  const { t, i18n } = useTranslation();
-  const lang = i18n.resolvedLanguage || i18n.language || "ru";
-  const isEn = lang.startsWith("en");
-  const locale = isEn ? "en-US" : "ru-RU";
-
-  const [againstParam, setAgainstParam] = useUrlParam("against", "", {
-    replace: true,
+function when(run: Run, locale: string, time = false) {
+  return new Date(run.started_at ?? run.created_at).toLocaleString(locale, {
+    day:"numeric",month:"long",...(time ? {hour:"2-digit",minute:"2-digit"} : {}),
   });
-  const [draftBaseline, setDraftBaseline] = useState<string | undefined>(
-    againstParam || undefined,
-  );
-  const baseline = draftBaseline ?? (againstParam || undefined);
+}
 
+export function RunComparisonPicker({run,workspaceId,against,submit,cancel}:{
+  run:Run;
+  workspaceId?:string|null;
+  against?:string;
+  submit:(id:string)=>void;
+  cancel:()=>void;
+}) {
+  const { t, i18n } = useTranslation();
+  const tr=useRunCopy();
+  const isEn = (i18n.resolvedLanguage || i18n.language).startsWith("en");
+  const locale = isEn ? "en-US" : "ru-RU";
+  const [draft, setDraft] = useState<string>();
   const statusesDict = useSystemDict("run-statuses");
-  const prioritiesDict = useSystemDict("defect-priorities");
-
   const candidatesQ = useQuery({
     queryKey: ["run-diff-candidates", workspaceId ?? "none"],
     queryFn: () => listRuns({ workspaceId: workspaceId ?? undefined, perPage: 50 }),
     enabled: Boolean(workspaceId),
     staleTime: 60_000,
   });
-
-  const diffQ = useQuery({
-    queryKey: ["run-diff-compare", runId, againstParam],
-    queryFn: () => getRunDiff(runId, againstParam),
-    enabled: Boolean(runId && againstParam),
-    staleTime: 30_000,
-  });
-
-  const allCandidates = (candidatesQ.data?.items ?? []).filter(
-    (r: Run) =>
-      r.id !== runId && r.status !== "pending" && r.status !== "running",
-  );
-  const sameBundle = currentBundleId
-    ? allCandidates.filter((r: Run) => r.bundle_id === currentBundleId)
-    : allCandidates;
-  const candidatePool = sameBundle.length > 0 ? sameBundle : allCandidates;
-
-  const options = candidatePool.slice(0, 20).map((r: Run) => {
-    const statusLabel =
-      statusesDict.byCode.get(r.status)?.name ??
-      t(`runStatus.${r.status}`, {
-        defaultValue: r.status,
-      });
-    const titlePrefix = r.title ? `${r.title} · ` : "";
-    const appLabel = humanizeAppDisplayName({
-      bundleId: r.bundle_id,
-      appFilePath: r.app_file_path,
-      isEn,
-    }).title;
-    return {
-      value: r.id,
-      label: `${titlePrefix}${new Date(r.started_at ?? r.created_at).toLocaleDateString(locale)} · ${appLabel} · ${statusLabel}`,
-    };
-  });
-
+  const allowed = (candidatesQ.data?.items ?? []).filter(r => r.id!==run.id&&["completed","failed","cancelled"].includes(r.status));
+  const same = run.bundle_id ? allowed.filter(r=>r.bundle_id===run.bundle_id) : [];
+  const label=(r:Run)=>when(r,locale,true)+" · "+(r.title || humanizeAppDisplayName({bundleId:r.bundle_id,appFilePath:r.app_file_path,isEn}).title);
+  const options=(same.length?same:allowed).map(r=>({
+    value:r.id,
+    label:label(r)+" · "+(statusesDict.byCode.get(r.status)?.name ?? t("runStatus."+r.status,{defaultValue:r.status})),
+  }));
+  const baseline=draft??options.find(o=>o.value===against)?.value??options[0]?.value;
   return (
-    <Space orientation="vertical" style={{ width: "100%" }} size="middle">
-      <Space wrap>
-        <Typography.Text>{t("runDiff.compareWith")}</Typography.Text>
-        <Select
-          allowClear
-          style={{ width: 480, maxWidth: "100%" }}
-          aria-label={t("runDiff.compareWith")}
-          placeholder={t("runDiff.selectPlaceholder")}
-          notFoundContent={t("runDiff.noCompletedRuns")}
-          options={options}
-          loading={candidatesQ.isLoading}
-          value={baseline}
-          onChange={(val) => {
-            setDraftBaseline(val);
-            if (!val) {
-              setAgainstParam("");
-            }
-          }}
-          showSearch={{
-            filterOption: (input, opt) =>
-              String(opt?.label ?? "").toLowerCase().includes(input.toLowerCase()),
-          }}
-        />
-        <Button
-          type="primary"
-          disabled={!baseline}
-          loading={diffQ.isFetching}
-          onClick={() => {
-            if (!baseline) return;
-            if (baseline === againstParam) {
-              diffQ.refetch();
-            } else {
-              setAgainstParam(baseline);
-            }
-          }}
-        >
-          {t("runDiff.compareBtn")}
-        </Button>
-      </Space>
-
-      {diffQ.error && (
-        <Alert type="error" title={(diffQ.error as Error).message} showIcon />
-      )}
-      {diffQ.data?.error && (
-        <Alert type="error" title={diffQ.data.error} showIcon />
-      )}
-      {diffQ.data && !diffQ.data.error && (
-        <DiffView
-          data={diffQ.data}
-          prioritiesByCode={prioritiesDict.byCode}
-          screenNames={screenNames}
-        />
-      )}
-    </Space>
+    <div className="mk-compare-form">
+     <label htmlFor="mk-compare-current">{tr("Текущий запуск","Current run")}</label>
+     <Input id="mk-compare-current" value={label(run)} readOnly/>
+     <label htmlFor="mk-compare-base">{t("runDiff.compareWith")}</label>
+     <Select id="mk-compare-base" style={{width:"100%"}} value={baseline} onChange={setDraft}
+       showSearch={{optionFilterProp:"label"}} placeholder={t("runDiff.selectPlaceholder")}
+       notFoundContent={t("runDiff.noCompletedRuns")} loading={candidatesQ.isLoading} options={options}/>
+     {candidatesQ.isError?<Alert type="error" title={tr("Не удалось загрузить запуски","Could not load runs")}
+        action={<Button onClick={()=>void candidatesQ.refetch()}>{tr("Повторить","Retry")}</Button>}/>:
+        !candidatesQ.isLoading&&!options.length?<p role="status">{t("runDiff.noCompletedRuns")}</p>:null}
+     <footer><Button onClick={cancel}>{t("common.cancel")}</Button>
+       <Button type="primary" disabled={!baseline||!options.some(o=>o.value===baseline)} onClick={()=>baseline&&submit(baseline)}>
+         {t("runDiff.compareBtn")}
+       </Button>
+     </footer>
+    </div>
   );
+}
+
+export function RunDiff({run,against,counts,screenNames,timeline,close}:{
+  run:Run;
+  against:string;
+  counts:[number,number,number|undefined];
+  screenNames:Map<string,string>;
+  timeline:React.ReactNode;
+  close:()=>void;
+}){
+ const tr=useRunCopy();
+ const {i18n}=useTranslation();
+ const locale=(i18n.resolvedLanguage || i18n.language).startsWith("en")?"en-US":"ru-RU";
+ const [expanded,setExpanded]=useState(false);
+ const prioritiesDict=useSystemDict("defect-priorities");
+ // The diff endpoint deduplicates transitions. Totals must use the original
+ // run records, including repeated actions, just like the overview.
+ const base=useQuery({queryKey:["run-results",against],queryFn:()=>getRunResults(against),retry:1,staleTime:60_000});
+ const defects=useQuery({queryKey:["run-defects",against],queryFn:()=>listRunDefects(against),retry:1,staleTime:15_000});
+ const diff=useQuery({queryKey:["run-diff-compare",run.id,against],queryFn:()=>getRunDiff(run.id,against),enabled:expanded,staleTime:60_000});
+ const captions=[tr("Экраны","Screens"),tr("Действия","Actions"),tr("Дефекты","Defects")];
+ const before=[base.data?.screens.length,base.data?.edges.length,defects.data?.length];
+ const sameDate=base.data && when(base.data.run,locale)===when(run,locale);
+ const baseDate=base.data?when(base.data.run,locale,sameDate):tr("Базовый запуск","Baseline");
+ return (
+  <div className="mk-comparison">
+   <header><h2>{tr("Сравнение с ","Compared with ")}{baseDate}</h2>{timeline}</header>
+   {(base.isError||defects.isError)&&<Alert type="error" title={tr("Не удалось получить все показатели","Some metrics are unavailable")}
+      action={<Button onClick={()=>{if(base.isError)void base.refetch();if(defects.isError)void defects.refetch()}}>{tr("Повторить","Retry")}</Button>}/>}
+   {base.isLoading||defects.isLoading?<Skeleton active/>:
+    <table aria-label={tr("Сравнение запусков","Run comparison")}>
+     <thead><tr><th>{tr("Метрика","Metric")}</th><th>{baseDate}</th><th>{when(run,locale,sameDate)}</th><th>{tr("Изменение","Change")}</th></tr></thead>
+     <tbody>{captions.map((name,i)=>{
+        const old=before[i],current=counts[i];
+        const delta=old==null||current==null?undefined:current-old;
+        return <tr key={name}><th scope="row">{name}</th><td>{old??"—"}</td><td>{current??"—"}</td>
+         <td>{delta==null?"—":delta>0?"+"+delta:delta}</td></tr>
+     })}</tbody>
+    </table>}
+   <div className="mk-compare-actions">
+    <Button type="link" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>
+      {expanded?tr("Скрыть подробности","Hide details"):tr("Подробные изменения","Show details")}
+    </Button>
+    <Button type="text" onClick={close}>{tr("Завершить сравнение","Close comparison")}</Button>
+   </div>
+   {expanded&&(diff.isError||diff.data?.error?<Alert type="error" title={diff.data?.error||tr("Сравнение недоступно","Comparison unavailable")}
+      action={<Button onClick={()=>void diff.refetch()}>{tr("Повторить","Retry")}</Button>}/>:
+      diff.data?<DiffView data={diff.data} prioritiesByCode={prioritiesDict.byCode} screenNames={screenNames}/>:<Skeleton active/>)}
+  </div>
+ );
 }
 
 function disambiguateScreenItems(

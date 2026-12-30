@@ -1,6 +1,10 @@
+import { ConfirmRemoval } from "@/components/ConfirmRemoval";
+import { AdminRecord } from "./AdminRecord";
+import { AdminTableControls, AdminStatus } from "./AdminTableControls";
+import "./admin-design.css";
 import {
   DeleteOutlined,
-  EditOutlined,
+  RightOutlined,
   PlusOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
@@ -15,13 +19,11 @@ import {
   Drawer,
   Form,
   Input,
-  Popconfirm,
   Select,
   Space,
   Switch,
   Tag,
   Tooltip,
-  Typography,
 } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -84,6 +86,8 @@ export function AdminUsers() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
+  const [status, setStatus] = useState("all");
+  const resetFilters = () => { setSearch(""); setStatus("all"); };
   const [search, setSearch] = useUrlParam("q", "", { replace: true });
   const [editForm] = Form.useForm<EditUserFormValues>();
 
@@ -201,7 +205,7 @@ export function AdminUsers() {
   });
 
   const filteredUsers = useMemo(() => {
-    const rows = data ?? [];
+    const rows = (data ?? []).filter((u) => status === "all" || u.is_active === (status === "active"));
     const needle = search.trim().toLowerCase();
     if (!needle) return rows;
     return rows.filter((u) => {
@@ -213,7 +217,7 @@ export function AdminUsers() {
         code.includes(needle)
       );
     });
-  }, [data, search, roleNameByCode, t]);
+  }, [data, search, status, roleNameByCode, t]);
 
   const roleFilters = selectableRoles.map((r) => ({
     text: formatRoleLabel(r.code, r.name),
@@ -227,11 +231,12 @@ export function AdminUsers() {
       key: "email",
       minWidth: 220,
       sorter: (a, b) => a.email.localeCompare(b.email),
-      render: (val: unknown, rec: AdminUser) => (
+      render: (_: unknown, rec: AdminUser) => (
         <Space size={6} wrap>
-          <Typography.Text strong={rec.id === me?.id}>
-            {String(val ?? "")}
-          </Typography.Text>
+          <AdminRecord title={rec.email} section={isEn?"Users":"Пользователи"} fields={[
+            [t("adminUsers.columns.role"),resolveRoleLabel(rec)],
+            [isEn?"Status":"Статус",rec.is_active ? (isEn?"Active":"Активен") : (isEn?"Inactive":"Неактивен")],
+          ]} />
           {rec.must_change_password && (
             <Tag {...tagColorProps("orange", { marginRight: 0, fontSize: 11 })}>
               {t("adminUsers.mustChangePasswordTag")}
@@ -265,31 +270,19 @@ export function AdminUsers() {
       ),
     },
     {
-      title: t("adminUsers.columns.active"),
+      title: isEn ? "Status" : "Статус",
       dataIndex: "is_active",
       key: "is_active",
-      width: 110,
-      filters: [
-        { text: t("common.yes"), value: true },
-        { text: t("common.no"), value: false },
-      ],
-      onFilter: (v, r) => r.is_active === v,
-      render: (v) =>
-        v ? (
-          <Tag {...tagColorProps("green", { marginRight: 0 })}>
-            {t("common.yes")}
-          </Tag>
-        ) : (
-          <Tag style={{ marginRight: 0 }}>{t("common.no")}</Tag>
-        ),
+      width: 144,
+      sorter: (a, b) => Number(a.is_active) - Number(b.is_active),
+      render: (_value, record) => <AdminStatus active={record.is_active} />,
     },
     ...(canEdit || canDelete
       ? [
           {
             title: t("common.actions"),
             key: "actions",
-            width: 100,
-            fixed: "right" as const,
+            width: 166,
             toggleable: false,
             render: (_: unknown, record: AdminUser) => {
               const isSelf = record.id === me?.id;
@@ -298,24 +291,23 @@ export function AdminUsers() {
                   {canEdit && (
                     <Tooltip title={t("common.edit")}>
                       <Button
-                        type="text"
-                        size="small"
-                        icon={<EditOutlined />}
+                        type="link"
+                        className="admin-open"
                         aria-label={`${t("adminUsers.editUser")}: ${record.email}`}
-                        style={{ minWidth: 28, minHeight: 28 }}
                         onClick={() => setEditingUser(record)}
-                      />
+                      >
+                        {isEn ? "Open" : "Открыть"} <RightOutlined />
+                      </Button>
                     </Tooltip>
                   )}
                   {canDelete && (
-                    <Popconfirm
+                    <ConfirmRemoval
                       title={t("adminUsers.deleteConfirm", {
                         email: record.email,
                       })}
                       onConfirm={() => deleteMutation.mutateAsync(record.id)}
                       okText={t("common.delete")}
                       cancelText={t("common.cancel")}
-                      okButtonProps={{ danger: true }}
                       disabled={isSelf}
                     >
                       <Tooltip
@@ -335,7 +327,7 @@ export function AdminUsers() {
                           style={{ minWidth: 28, minHeight: 28 }}
                         />
                       </Tooltip>
-                    </Popconfirm>
+                    </ConfirmRemoval>
                   )}
                 </Space>
               );
@@ -362,7 +354,7 @@ export function AdminUsers() {
   };
 
   return (
-    <>
+    <section className="admin-sheet">
       <PageHeader
         title={t("adminUsers.title")}
         subtitle={t("adminUsers.subtitle")}
@@ -395,17 +387,15 @@ export function AdminUsers() {
         loading={isLoading}
         error={error}
         onRetry={() => refetch()}
-        pagination={{ pageSize: 20 }}
-        scroll={{ x: "max-content" }}
+        pagination={{ defaultPageSize: 20 }}
+        scroll={{ x: 748 }}
         leftToolbar={
-          <Input.Search
-            allowClear
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onSearch={(val) => setSearch(val)}
+          <AdminTableControls
+            status={status}
+            setStatus={setStatus}
+            search={search}
+            setSearch={setSearch}
             placeholder={t("adminUsers.searchPlaceholder")}
-            aria-label={t("adminUsers.searchPlaceholder")}
-            style={{ width: 300, maxWidth: "100%" }}
           />
         }
         locale={{
@@ -414,13 +404,13 @@ export function AdminUsers() {
               icon={<TeamOutlined />}
               title={t("adminUsers.emptyTitle")}
               description={
-                search.trim()
+                search.trim() || status !== "all"
                   ? t("adminUsers.emptyFilteredDesc")
                   : t("adminUsers.emptyDesc")
               }
               primaryAction={
-                search.trim() ? (
-                  <Button onClick={() => setSearch("")}>
+                search.trim() || status !== "all" ? (
+                  <Button onClick={resetFilters}>
                     {t("adminUsers.resetSearch")}
                   </Button>
                 ) : canCreate ? (
@@ -441,6 +431,7 @@ export function AdminUsers() {
       <NewUserModal open={modalOpen} onClose={() => setModalOpen(false)} />
 
       <Drawer
+        rootClassName="admin-editor"
         title={
           editingUser
             ? t("adminUsers.editTitle", { email: editingUser.email })
@@ -590,6 +581,6 @@ export function AdminUsers() {
           </div>
         )}
       </Drawer>
-    </>
+    </section>
   );
 }
