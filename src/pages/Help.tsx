@@ -1,3 +1,4 @@
+import { HelpEditor } from "./HelpEditor";
 import {
   ApiOutlined,
   AppstoreAddOutlined,
@@ -91,7 +92,7 @@ function HelpThemeStyles() {
   const { token } = theme.useToken();
   return (
     <style>{`
-      .help-page { max-width: 1100px; margin: 0 auto; color: ${token.colorText}; }
+      .help-page { width: 100%; min-width: 0; margin: 0; color: ${token.colorText}; }
       .help-hero {
         text-align: center;
         padding: 40px 24px 32px;
@@ -252,7 +253,7 @@ function HelpThemeStyles() {
       .row-grid-3 { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
       .row-grid-4 { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 
-      .help-article { max-width: 760px; margin: 0 auto; padding: 0 4px; color: ${token.colorText}; }
+      .help-article { width: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; color: ${token.colorText}; }
       .help-article h1 {
         font-size: 28px;
         font-weight: 600;
@@ -367,6 +368,13 @@ function HelpLanding() {
     ]}
   ];
   const selectedGuide=guides.find(g=>g.key===searchParams.get("guide"))??guides[0];
+  const guideSlug = "guide-" + selectedGuide.key;
+  const guideQuery = useQuery({
+    queryKey: ["help-article", guideSlug, i18n.language],
+    queryFn: () => getHelpArticle(guideSlug),
+    enabled: guide,
+    staleTime: 60_000,
+  });
   const q = searchParams.get("q") ?? "";
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackFailed, setFeedbackFailed] = useState(false);
@@ -463,9 +471,12 @@ function HelpLanding() {
       <HelpThemeStyles />
 
       <div className="help-page">
-        <header className="mk-help-heading">
+        <header className="mk-help-heading mk-help-row">
+          <div>
           <h1>{isEn ? "Help" : "Справка"}</h1>
           <p>{isEn ? "Guides to the agent, scenarios and reports." : "Руководства по работе с агентом, сценариями и отчётами."}</p>
+          </div>
+          <HelpEditor section={selectedSectionKey ?? undefined} />
         </header>
         <div className="mk-help-layout">
         <aside>
@@ -476,28 +487,27 @@ function HelpLanding() {
                 <SearchOutlined style={{ color: token.colorTextTertiary }} />
               }
               aria-label={t("help.searchAriaLabel")}
-              placeholder={
-                selectedSectionLabel
-                  ? t("help.searchInSectionPlaceholder", {
-                      section: selectedSectionLabel,
-                    })
-                  : t("help.searchPlaceholder")
-              }
+              placeholder={isEn ? "Search articles" : "Найти статью"}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               allowClear
             />
           </div>
           <nav aria-label={t("help.sectionsTitle")}>
-            {guides.map(g=><button type="button" key={g.key} data-guide={g.key} aria-current={guide&&selectedGuide===g} onClick={()=>setSearchParams(g.key==="first"?{}:{guide:g.key})}>{g.label}</button>)}
+            {guides.map(g=><button type="button" key={g.key} data-guide={g.key} aria-current={guide&&selectedGuide===g} onClick={()=>setSearchParams(g.key==="first"?{}:{guide:g.key})}>{articlesQ.data?.find(a => a.slug === "guide-" + g.key)?.title ?? g.label}</button>)}
             {(sectionsQ.data??[]).map((section)=><button type="button" key={section.key} aria-current={selectedSectionKey===section.key}
               onClick={()=>setSection(section.key)}>{resolveSectionLabel(section.key,section.label)}</button>)}
             <button type="button" aria-current={searchParams.has("all") && !selectedSectionKey} onClick={()=>setSearchParams({all:"1"})}>{isEn?"All articles":"Все статьи"}</button>
           </nav>
         </aside>
         {guide ? <section className="mk-help-guide">
-          <h2>{selectedGuide.heading}</h2>
-          {selectedGuide.steps.map(([title,description])=><article key={title}><h3>{title}</h3><p>{description}</p></article>)}
+          <div className="mk-help-row">
+            <h2>{guideQuery.data?.title ?? selectedGuide.heading}</h2>
+            <HelpEditor key={guideSlug} slug={guideSlug} />
+          </div>
+          {guideQuery.data ? guideQuery.data.body_md.split(/(?=^## )/m).filter(text => text.trim()).map((text,index) =>
+            <article key={index}><ReactMarkdown remarkPlugins={[remarkGfm]} components={{h2:"h3"}}>{text}</ReactMarkdown></article>
+          ) : selectedGuide.steps.map(([title,description])=><article key={title}><h3>{title}</h3><p>{description}</p></article>)}
           <Button type="primary" icon={<SendOutlined/>} onClick={() => { setFeedbackFailed(false); setFeedbackOpen(true); }}>
             {isEn ? "Contact support" : "Написать в поддержку"}
           </Button>
@@ -811,7 +821,7 @@ function ArticleView({ slug }: { slug: string }) {
 
   if (articleQ.isLoading) {
     return (
-      <div style={{ maxWidth: 760, margin: "0 auto" }}>
+      <div style={{ width:"100%" }}>
         <Card loading style={{ minHeight: 360 }} />
       </div>
     );
@@ -867,6 +877,7 @@ function ArticleView({ slug }: { slug: string }) {
               {sectionLabel}
             </Button>
           )}
+          <HelpEditor key={a.slug} slug={a.slug} />
         </Space>
         <h1>{a.title}</h1>
         <div className="article-meta">

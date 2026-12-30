@@ -15,3 +15,32 @@
 .mk-inline-preview .mk-logo-preview div{min-width:0}
 .mk-inline-preview .mk-logo-preview img{max-width:95%}
 .mk-logo-slot{min-width:0}
+
+.mk-help-row, .mk-editor-tools, .mk-editor-actions {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+}
+.mk-editor-actions { justify-content:flex-end; gap:8px; }
+.mk-help-guide .mk-help-row { margin-bottom:20px }
+.mk-help-guide .mk-help-row h2, .mk-help-guide .mk-help-row .ant-btn { margin:0 }
+.mk-help-guide .mk-help-row .ant-btn { padding-inline:16px }
+.mk-help-guide, .mk-help-layout aside, .mk-help-row > *, .mk-help-preview {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.mk-help-guide article, .mk-help-preview, .help-article .md { overflow-x:auto }
+.mk-help-guide img, .mk-help-preview img, .help-article img { max-width:100%; height:auto }
+.mk-help-layout aside button[aria-current="true"] { font-weight:600; box-shadow:inset 3px 0 var(--ant-color-primary,currentColor) }
+.mk-help-editor { display:grid;grid-template-columns:minmax(0,1fr); gap:14px; border:0; padding:4px 0 12px; margin:0; min-width:0 }
+.mk-help-editor label { display:grid;grid-template-columns:minmax(0,1fr); gap:5px;font-weight:500 }
+.mk-help-editor small { font-size:13px }
+.mk-help-editor .ant-segmented-item-label { min-height:36px; line-height:36px }
+.mk-help-row .ant-btn,.mk-editor-actions .ant-btn { min-height:40px; height:auto; white-space:normal }
+@media (max-width:520px) {
+  .mk-help-heading .ant-btn, .mk-editor-actions .ant-btn { width:100% }
+  .mk-editor-actions { flex-wrap:nowrap }
+  .mk-help-editor input,.mk-help-editor textarea { font-size:16px }
+}

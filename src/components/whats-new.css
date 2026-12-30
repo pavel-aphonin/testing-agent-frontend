@@ -1,0 +1,35 @@
+.mk-release-modal .ant-modal-title { padding-inline-end:36px; font-size:20px; line-height:1.3 }
+.mk-release-modal .ant-modal-close { min-width:40px; min-height:40px; top:12px; inset-inline-end:12px }
+.mk-release-toolbar, .mk-release-dates, .mk-release-actions {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px;
+}
+.mk-release-toolbar { justify-content:space-between; padding:10px 0 18px }
+.mk-release-toolbar .ant-btn, .mk-release-toolbar .ant-picker {
+  min-height:40px; height:auto; border-radius:10px; white-space:normal;
+}
+.mk-release-dates .ant-picker { width:155px; min-width:0 }
+.mk-release-card { padding:16px 20px; overflow-wrap:anywhere }
+.mk-release-card img { max-width:100%; height:auto }
+.mk-release-card .ant-btn { height:auto; min-height:40px; white-space:normal }
+.mk-release-card .ant-btn-icon-only { width:40px }
+.mk-release-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap }
+.mk-release-meta .ant-tag { font-size:12px; margin:0 }
+.mk-release-modal .rn-body { overflow-x:auto }
+.mk-release-modal .rn-body > :first-child { margin-top:0 }
+.mk-release-modal .ant-picker input::placeholder { color:inherit; opacity:.75 }
+@media(max-width:920px){
+  .mk-release-actions {width:100%}
+  .mk-release-actions .ant-btn {flex:1 1 auto}
+}
+@media(max-width:620px){
+  .mk-release-modal .ant-modal-container { padding:16px }
+  .mk-release-modal .ant-modal-title { font-size:18px }
+  .mk-release-dates {width:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr))}
+  .mk-release-dates .ant-picker {width:100%}
+  .mk-release-actions {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr))}
+  .mk-release-card {padding:12px}
+  .mk-release-meta > .ant-space:first-child {flex-basis:100%!important}
+  .mk-release-meta > .ant-space + .ant-space {margin-left:auto}
+  .mk-release-modal .ant-btn, .mk-release-modal .ant-picker {min-height:44px}
+  .mk-release-modal .ant-btn-icon-only {width:44px}
+}

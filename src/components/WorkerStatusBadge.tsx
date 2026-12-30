@@ -98,8 +98,9 @@ export function WorkerStatusBadge({ quiet = false, compact = false, showNodeName
   const offlineLabel = en ? "Offline" : "Не в сети";
   const single = onlineNodes.length === 1;
   const namedBadge = compact && showNodeName;
+  const showOnline = single && (!compact || showNodeName) && !nodeNameOnly;
   const visibleLabel = single && (!compact || showNodeName)
-    ? (nodeNameOnly ? labelText : labelText + " · " + onlineLabel)
+    ? labelText
     : compact ? (isProcessing ? onlineLabel : offlineLabel) : labelText;
 
   return (
@@ -157,6 +158,7 @@ export function WorkerStatusBadge({ quiet = false, compact = false, showNodeName
         >
           {visibleLabel}
         </span>
+        {showOnline && <span style={{flexShrink:0}}>· {onlineLabel}</span>}
       </button>
     </Tooltip>
   );

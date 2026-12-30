@@ -525,6 +525,7 @@ body[data-theme] .admin-editor.mk-admin-form .ant-modal-mask { background: rgb(1
 }
 
 .mk-feedback-filters {
+  flex: 1 1 560px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -533,7 +534,8 @@ body[data-theme] .admin-editor.mk-admin-form .ant-modal-mask { background: rgb(1
   min-width: 0;
 }
 .mk-feedback-filters .mk-feedback-search {
-  width: min(280px, 100%);
+  width: 280px;
+  max-width: 100%;
   min-height: 40px;
   gap: 6px;
 }
@@ -547,5 +549,11 @@ body[data-theme] .admin-editor.mk-admin-form .ant-modal-mask { background: rgb(1
   }
   .mk-feedback-filters .ant-segmented-group {
     flex-wrap: wrap;
+  }
+}
+@media (max-width: 380px) {
+  .mk-feedback-filters .ant-segmented-item-label {
+    padding-inline: 6px;
+    font-size: 13px;
   }
 }

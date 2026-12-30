@@ -1,10 +1,11 @@
+import "./whats-new.css";
+import { releaseBody } from "@/utils/releaseBody";
 import {
   BellOutlined,
-  CloseOutlined,
+  CheckOutlined,
   DeleteOutlined,
   DownOutlined,
   EditOutlined,
-  FilterOutlined,
   HistoryOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -250,21 +251,11 @@ function WhatsNewModal({ open, onClose }: { open: boolean; onClose: () => void }
     .toLowerCase()
     .startsWith("en");
   const dateLocale = isEn ? "en-US" : "ru-RU";
-
-  const params = useMemo(() => {
-    const out: { date_from?: string; date_to?: string; include_drafts?: boolean } = {};
-    if (canManageReleases) out.include_drafts = true;
-    if (range) {
-      const [from, to] = range;
-      if (from) out.date_from = from.startOf("day").toISOString();
-      if (to) out.date_to = to.endOf("day").toISOString();
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
-  }, [range, canManageReleases]);
+  const historyPage = /^\/whats-?new(?:\/|$)/.test(useLocation().pathname);
 
   const listQ = useQuery({
-    queryKey: ["whats-new-list", params ?? "all"],
-    queryFn: () => listReleaseNotes(params),
+    queryKey: ["whats-new-list", canManageReleases ? "with-drafts" : "all", i18n.language],
+    queryFn: () => listReleaseNotes(canManageReleases ? {include_drafts:true} : undefined),
     enabled: open,
     refetchOnMount: "always",
     retry: 2,
@@ -276,11 +267,14 @@ function WhatsNewModal({ open, onClose }: { open: boolean; onClose: () => void }
     qc.invalidateQueries({ queryKey: ["release-note"] });
   };
 
+  const readError = () => notify.error(isEn ? "Could not update read status. Please try again." : "Не удалось отметить прочитанным. Повторите попытку.");
   const dismissM = useMutation({
+    onError: readError,
     mutationFn: dismissReleaseNote,
     onSuccess: invalidateAll,
   });
   const dismissAllM = useMutation({
+    onError: readError,
     mutationFn: dismissAllReleaseNotes,
     onSuccess: invalidateAll,
   });
@@ -339,8 +333,20 @@ function WhatsNewModal({ open, onClose }: { open: boolean; onClose: () => void }
     },
   });
 
-  const notes = Array.isArray(listQ.data) ? listQ.data : [];
-  const latestId = notes.find((n) => n.is_published)?.id ?? (notes[0]?.id ?? null);
+  const allNotes = listQ.data ?? [];
+  const latestId = allNotes.find(n => n.is_published)?.id;
+  const from = range?.[0]?.startOf("day").valueOf() ?? -Infinity;
+  const to = range?.[1]?.endOf("day").valueOf() ?? Infinity;
+  const notes = allNotes.filter(n => {
+    const date = Date.parse(n.released_at);
+    return date >= from && date <= to;
+  });
+  const unread = allNotes.filter(n => n.is_published && !n.dismissed).length;
+  const changeDate = (index: 0 | 1, value: Dayjs | null) => {
+    const next: [Dayjs | null, Dayjs | null] = [range?.[0] ?? null, range?.[1] ?? null];
+    next[index] = value;
+    setRange(next[0] || next[1] ? next : null);
+  };
 
   function openCreateEditor() {
     setEditingNote(null);
@@ -374,16 +380,16 @@ function WhatsNewModal({ open, onClose }: { open: boolean; onClose: () => void }
         onCancel={onClose}
         destroyOnHidden
         footer={null}
-        width="min(1020px, 95vw)"
-        style={{ top: 20 }}
-        styles={{ body: { padding: 0 } }}
+        width={1020}
+        centered
+        className="mk-release-modal"
+        afterClose={() => setRange(null)}
+        styles={{ body: { maxHeight: "calc(100dvh - 160px)", overflowY:"auto", overscrollBehavior:"contain" } }}
         title={
           <Space size={10} wrap>
             <RocketOutlined style={{ color: token.colorPrimary }} />
             <span>
-              {t("whatsNew.modalTitle", {
-                defaultValue: "Что нового — История версий",
-              })}
+              {isEn ? "What’s new" : "Что нового"}
             </span>
             {notes.length > 0 && (
               <Tag color="default" style={{ margin: 0, whiteSpace: "nowrap" }}>
@@ -424,66 +430,33 @@ function WhatsNewModal({ open, onClose }: { open: boolean; onClose: () => void }
           .rn-body strong { color: ${token.colorText}; }
         `}</style>
 
-        <div style={{ padding: "12px 24px 18px", maxHeight: "84vh", overflowY: "auto" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              flexWrap: "wrap",
-              marginBottom: 16,
-            }}
-          >
-            <Space size={8} wrap>
-              <FilterOutlined style={{ color: token.colorTextTertiary }} />
-              <DatePicker.RangePicker
-                size="small"
-                style={{ minWidth: 260 }}
-                value={range}
-                onChange={(v) => setRange(v as [Dayjs | null, Dayjs | null] | null)}
-                placeholder={[
-                  t("whatsNew.dateFrom", { defaultValue: "Дата с" }),
-                  t("whatsNew.dateTo", { defaultValue: "Дата по" }),
-                ]}
-                allowClear
-                format="DD.MM.YYYY"
-              />
-              <Button
-                size="small"
-                icon={<HistoryOutlined />}
-                onClick={() => {
-                  onClose();
-                  nav("/whats-new");
-                }}
-              >
-                {t("whatsNew.openFullPage", {
-                  defaultValue: "Открыть полную страницу истории",
-                })}
-              </Button>
-            </Space>
-            <Space size={6} wrap>
+        <div>
+          <div className="mk-release-toolbar">
+            <div className="mk-release-dates">
+              {([0,1] as const).map(index => {
+                const label = t(index === 0 ? "whatsNew.dateFrom" : "whatsNew.dateTo");
+                return <DatePicker key={index} aria-label={label} placeholder={label} value={range?.[index] ?? null}
+                  format="DD.MM.YYYY" inputReadOnly={window.matchMedia("(pointer: coarse)").matches}
+                  minDate={index === 1 ? range?.[0] ?? undefined : undefined}
+                  maxDate={index === 0 ? range?.[1] ?? undefined : undefined}
+                  onChange={v => changeDate(index,v)} />;
+              })}
+            </div>
+            <div className="mk-release-actions">
+              {!historyPage && <Button icon={<HistoryOutlined />} onClick={() => {onClose(); nav("/whats-new");}}>
+                {isEn ? "Release history" : "История версий"}
+              </Button>}
               {canManageReleases && (
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={openCreateEditor}
-                >
-                  {t("whatsNew.addVersion", { defaultValue: "Добавить версию" })}
+                <Button type="primary" icon={<PlusOutlined />} onClick={openCreateEditor}>
+                  {t("whatsNew.addVersion")}
                 </Button>
               )}
-              <Button
-                size="small"
-                onClick={() => dismissAllM.mutate()}
-                loading={dismissAllM.isPending}
-                disabled={notes.length === 0 || notes.every((n) => n.dismissed)}
-              >
-                {t("whatsNew.markAllRead", {
-                  defaultValue: "Отметить всё прочитанным",
-                })}
-              </Button>
-            </Space>
+              {!range && <Button icon={<CheckOutlined />} onClick={() => dismissAllM.mutate()}
+                loading={dismissAllM.isPending} disabled={!unread || dismissM.isPending}>
+                {t("whatsNew.markAllRead")}
+              </Button>}
+              {range && <Button onClick={() => setRange(null)}>{isEn?"Clear dates":"Сбросить даты"}</Button>}
+            </div>
           </div>
 
           {listQ.isLoading ? (
@@ -527,18 +500,18 @@ function WhatsNewModal({ open, onClose }: { open: boolean; onClose: () => void }
             </Empty>
           ) : (
             <div>
-              {notes.map((note, idx) => (
+              {notes.map((note) => (
                 <NoteCard
                   key={note.id}
                   note={note}
                   dateLocale={dateLocale}
                   isLatest={note.id === latestId}
-                  defaultExpanded={idx < 2}
+                  defaultExpanded={note.id === latestId}
                   canManage={canManageReleases}
                   onEdit={() => openEditEditor(note)}
                   onDelete={() => deleteM.mutate(note.id)}
                   onDismiss={() => dismissM.mutate(note.id)}
-                  dismissing={dismissM.isPending && dismissM.variables === note.id}
+                  dismissing={dismissAllM.isPending || (dismissM.isPending && dismissM.variables === note.id)}
                   onNavigate={onClose}
                 />
               ))}
@@ -705,13 +678,13 @@ function NoteCard({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const tagColor = isLatest ? "green" : "blue";
 
-  const hasActions = canManage || !note.dismissed;
+  const unread = note.is_published && !note.dismissed;
+  const hasActions = canManage || unread;
 
   return (
-    <div
+    <div className="mk-release-card"
       style={{
         position: "relative",
-        padding: "16px 20px",
         border: `1px solid ${isLatest ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
         borderRadius: 12,
         marginBottom: 12,
@@ -719,41 +692,25 @@ function NoteCard({
         transition: "background .15s, border-color .15s",
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: 12,
-          marginBottom: 6,
-        }}
-      >
+      <div className="mk-release-meta">
         <Space align="center" wrap style={{ minWidth: 0, flex: 1 }}>
-          <Tag {...tagProps(tagColor)}>v{note.version}</Tag>
-          {isLatest ? (
-            <Tag {...tagProps("green", { fontSize: 11 })}>
-              {t("whatsNew.tagLatest", { defaultValue: "актуальная" })}
-            </Tag>
-          ) : (
-            <Tag {...tagProps("default", { fontSize: 11 })}>
-              {t("whatsNew.tagArchive", { defaultValue: "архив релиза" })}
-            </Tag>
-          )}
+          <Tag {...tagProps(tagColor, {color: isLatest ? token.colorSuccessText : token.colorLink})}>v{note.version}</Tag>
+          {isLatest && <Tag {...tagProps("green",{color:token.colorSuccessText})}>{t("whatsNew.tagLatest")}</Tag>}
           {!note.is_published && (
             <Tag {...tagProps("warning", { fontSize: 11 })}>
               {t("whatsNew.tagDraft", { defaultValue: "черновик" })}
             </Tag>
           )}
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text style={{ fontSize: 13, color: token.colorTextSecondary }}>
             {new Date(note.released_at).toLocaleDateString(dateLocale, {
               day: "2-digit",
               month: "long",
               year: "numeric",
             })}
           </Typography.Text>
-          {!note.dismissed && (
-            <Tag {...tagProps("processing", { fontSize: 11 })}>
-              {t("whatsNew.tagNew", { defaultValue: "новое" })}
+          {unread && (
+            <Tag {...tagProps("processing", { fontSize: 12, color: token.colorLink })}>
+              {dateLocale === "en-US" ? "Unread" : "Не прочитано"}
             </Tag>
           )}
         </Space>
@@ -769,7 +726,7 @@ function NoteCard({
                   })}
                 >
                   <Button
-                    size="small"
+                    size="middle"
                     type="text"
                     icon={<EditOutlined />}
                     aria-label={t("whatsNew.editAria", {
@@ -777,7 +734,7 @@ function NoteCard({
                       defaultValue: `Редактировать версию v${note.version}`,
                     })}
                     onClick={onEdit}
-                    style={{ minWidth: 32, minHeight: 32 }}
+                    style={{ minWidth: 40, minHeight: 40 }}
                   />
                 </Tooltip>
                 <Popconfirm
@@ -796,7 +753,7 @@ function NoteCard({
                     })}
                   >
                     <Button
-                      size="small"
+                      size="middle"
                       type="text"
                       danger
                       icon={<DeleteOutlined />}
@@ -804,22 +761,22 @@ function NoteCard({
                         version: note.version,
                         defaultValue: `Удалить версию v${note.version}`,
                       })}
-                      style={{ minWidth: 32, minHeight: 32 }}
+                      style={{ minWidth: 40, minHeight: 40 }}
                     />
                   </Tooltip>
                 </Popconfirm>
               </>
             )}
-            {!note.dismissed && (
+            {unread && (
               <Tooltip
                 title={t("whatsNew.dismissTooltip", {
                   defaultValue: "Отметить прочитанным",
                 })}
               >
                 <Button
-                  size="small"
+                  size="middle"
                   type="text"
-                  icon={<CloseOutlined />}
+                  icon={<CheckOutlined />}
                   loading={dismissing}
                   aria-label={t("whatsNew.dismissAria", {
                     version: note.version,
@@ -829,7 +786,7 @@ function NoteCard({
                     e.stopPropagation();
                     onDismiss();
                   }}
-                  style={{ minWidth: 32, minHeight: 32 }}
+                  style={{ minWidth: 40, minHeight: 40 }}
                 />
               </Tooltip>
             )}
@@ -838,7 +795,7 @@ function NoteCard({
       </div>
 
       <Link
-        to={`/whatsnew/${encodeURIComponent(note.version)}`}
+        to={`/whats-new/${encodeURIComponent(note.version)}`}
         onClick={onNavigate}
         style={{ display: "block", color: "inherit" }}
       >
@@ -864,20 +821,20 @@ function NoteCard({
                 borderTop: `1px solid ${token.colorBorderSecondary}`,
               }}
             >
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{note.body_md}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{releaseBody(note.body_md,note.version)}</ReactMarkdown>
             </div>
           )}
           <Button
             type="link"
-            size="small"
+            size="middle"
             icon={expanded ? <UpOutlined /> : <DownOutlined />}
             aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
-            style={{ padding: "4px 0 0", height: "auto", minHeight: 32 }}
+            style={{ padding: "4px 0 0", height: "auto", minHeight: 40 }}
           >
             {expanded
-              ? t("whatsNew.collapseDetails", { defaultValue: "Свернуть подробности" })
-              : t("whatsNew.expandDetails", { defaultValue: "Показать список изменений" })}
+              ? (dateLocale === "en-US" ? "Hide details" : "Свернуть")
+              : (dateLocale === "en-US" ? "Show details" : "Подробнее")}
           </Button>
         </div>
       )}

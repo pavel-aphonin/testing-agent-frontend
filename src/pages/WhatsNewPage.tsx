@@ -1,3 +1,6 @@
+import { useWhatsNew } from "@/components/WhatsNew";
+import { useAuthStore } from "@/store/auth";
+import { releaseBody } from "@/utils/releaseBody";
 import {
   BookOutlined,
   CalendarOutlined,
@@ -70,6 +73,9 @@ export function WhatsNewPage() {
     .toLowerCase()
     .startsWith("en");
   const tr = (ru: string, eng: string) => (en ? eng : ru);
+  const { open } = useWhatsNew();
+  const user = useAuthStore(s => s.user);
+  const canManage = user?.is_superuser || user?.permissions?.includes("users.view");
   const { version } = useParams<{ version?: string }>();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -175,7 +181,10 @@ export function WhatsNewPage() {
   return (
     <section className="mk-news">
       <header>
-        <h1>{tr("Что нового", "What’s new")}</h1>
+        <div style={{display:"flex", gap:12, flexWrap:"wrap", justifyContent:"space-between"}}>
+          <h1>{tr("Что нового", "What’s new")}</h1>
+          {canManage && <Button style={{minHeight:40}} onClick={open}>{tr("Управление версиями","Manage releases")}</Button>}
+        </div>
         <p>
           {tr(
             "Изменения в веб-приложении и агенте для Mac.",
@@ -343,7 +352,7 @@ export function WhatsNewPage() {
                 <h3>{note.title}</h3>
                 {note.excerpt && <p>{note.excerpt}</p>}
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {note.body_md}
+                  {releaseBody(note.body_md,note.version)}
                 </ReactMarkdown>
               </details>
               <Modal
