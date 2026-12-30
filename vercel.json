@@ -3,7 +3,14 @@
   "buildCommand": "npm run build && npm run check:production",
   "headers": [
     {
-      "source": "/((?!markov-release\\.json|assets/|landing/|downloads/|markov\\.svg|favicon\\.ico|robots\\.txt).*)",
+      "source": "/(login|dashboard)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=60, must-revalidate" },
+        { "key": "Vercel-CDN-Cache-Control", "value": "public, s-maxage=60" }
+      ]
+    },
+    {
+      "source": "/((?!login$|dashboard$|markov-release\\.json|assets/|landing/|downloads/|markov\\.svg|favicon\\.ico|robots\\.txt).*)",
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     },
     {
