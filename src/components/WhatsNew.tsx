@@ -31,11 +31,9 @@ import {
   Typography,
 } from "antd";
 import type { Dayjs } from "dayjs";
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown from "react-markdown";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import remarkGfm from "remark-gfm";
 
 import {
   createReleaseNote,
@@ -50,6 +48,8 @@ import { useAuthStore } from "@/store/auth";
 import type { ReleaseNoteSummary } from "@/types";
 import { notify } from "@/utils/notify";
 import { useTagColorProps } from "@/utils/tagColor";
+
+const ReleaseMarkdown = lazy(() => import("./ReleaseMarkdown"));
 
 interface WhatsNewCtx {
   open: () => void;
@@ -821,7 +821,9 @@ function NoteCard({
                 borderTop: `1px solid ${token.colorBorderSecondary}`,
               }}
             >
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{releaseBody(note.body_md,note.version)}</ReactMarkdown>
+              <Suspense fallback={<Skeleton active title={false} paragraph={{ rows: 3 }} />}>
+                <ReleaseMarkdown>{releaseBody(note.body_md, note.version)}</ReleaseMarkdown>
+              </Suspense>
             </div>
           )}
           <Button

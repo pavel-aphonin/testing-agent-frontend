@@ -46,6 +46,15 @@ for (const name of fs.readdirSync(artDir)) {
 
 export default defineConfig({
   plugins: [react(), {
+    name: "release-manifest",
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "markov-release.json",
+        source: JSON.stringify({ version: pkg.version }),
+      });
+    },
+  }, {
     name: "landing-art",
     generateBundle() {
       for (const [fileName, source] of orbits) {

@@ -11,7 +11,7 @@ import {
   SettingOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Button, Dropdown, Skeleton, Tooltip } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -41,6 +41,22 @@ interface Overview {
     created_at: string;
   }[];
 }
+export function overviewOptions(userId: string | undefined, workspace: string, days: number) {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  return queryOptions({
+    queryKey: ["workspace-overview", userId, workspace, days, tz],
+    queryFn: async ({ signal }) =>
+      (
+        await apiClient.get<Overview>(
+          "/api/workspaces/" + workspace + "/overview",
+          { params: { days, timezone: tz }, signal },
+        )
+      ).data,
+    staleTime: 10_000,
+    retry: 1,
+  });
+}
+
 export function WorkspaceOverview({
   workspace,
   name,
@@ -57,19 +73,10 @@ export function WorkspaceOverview({
   const tr = (ru: string, english: string) => (en ? english : ru);
   const [tools, setTools] = useState(false);
   const [days, range] = useState(7);
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const user = useAuthStore((s) => s.user);
   const query = useQuery({
-    queryKey: ["workspace-overview", user?.id, workspace, days, tz],
-    queryFn: async ({ signal }) =>
-      (
-        await apiClient.get<Overview>(
-          "/api/workspaces/" + workspace + "/overview",
-          { params: { days, timezone: tz }, signal },
-        )
-      ).data,
-    refetchInterval: 60000,
-    retry: 1,
+    ...overviewOptions(user?.id, workspace, days),
+    refetchInterval: 60_000,
   });
   const o = query.data;
   if (query.isError && !o)

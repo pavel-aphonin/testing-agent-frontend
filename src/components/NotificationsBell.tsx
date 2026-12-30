@@ -153,14 +153,14 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
   const listQ = useQuery({
     queryKey: ["notifications"],
     queryFn: () => listNotifications(false),
-    enabled: Boolean(token) && (!quiet || open),
-    staleTime: 10_000,
+    enabled: Boolean(token) && open,
+    staleTime: 0,
   });
 
   const notifTypesQ = useQuery({
     queryKey: ["notification-types"],
     queryFn: listNotificationTypes,
-    enabled: Boolean(token),
+    enabled: Boolean(token) && open,
     staleTime: 60_000,
     retry: false,
   });
@@ -366,7 +366,6 @@ export function NotificationsBell({ quiet = false }: { quiet?: boolean }) {
         if (!declineId) {
           setOpen(next);
           if (!next) setShowRead(false);
-          else void listQ.refetch();
         }
       }}
       popupRender={() => dropdownContent}

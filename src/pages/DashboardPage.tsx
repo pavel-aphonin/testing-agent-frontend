@@ -2,7 +2,7 @@ import { ConfirmRemoval } from "@/components/ConfirmRemoval";
 import "./dashboard-controls.css";
 import { useRunCopy } from "@/components/runs/RunDesign";
 import { EditorDrawer } from "@/components/EditorDrawer";
-import {WorkspaceOverview} from "./WorkspaceOverview";
+import { overviewOptions, WorkspaceOverview } from "./WorkspaceOverview";
 import {
   AlignLeftOutlined,
   AppstoreOutlined,
@@ -116,6 +116,13 @@ export function DashboardPage() {
     queryFn: () => (ws ? listDashboards(ws.id) : Promise.resolve([])),
     enabled: Boolean(ws),
   });
+
+  // Start the standard overview while the server resolves the default dashboard.
+  useEffect(() => {
+    if (!id && ws && me && !listQ.data) {
+      void qc.prefetchQuery(overviewOptions(me.id, ws.id, 7));
+    }
+  }, [id, ws, me, qc, listQ.data]);
 
   const list = listQ.data ?? [];
   const systemDash = list.find((d) => d.is_system);

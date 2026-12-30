@@ -30,7 +30,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 
 import { listInstallations } from "@/api/apps";
 import { avatarAssetUrl } from "@/api/profile";
-import { listReleaseNotes } from "@/api/releaseNotes";
+import { getUnreadReleaseNotes } from "@/api/releaseNotes";
 import { getMySettings } from "@/api/settings";
 import { AppSlots } from "@/components/AppSlots";
 import { CommandPalette, CommandPaletteTrigger } from "@/components/CommandPalette";
@@ -1130,13 +1130,13 @@ function VersionFooter({ productName }: { productName: string }) {
   const { open } = useWhatsNew();
   const isAuthed = useAuthStore((s) => Boolean(s.token));
   const notesQ = useQuery({
-    queryKey: ["whats-new-list", "all"],
-    queryFn: () => listReleaseNotes(),
+    queryKey: ["whats-new-unread"],
+    queryFn: getUnreadReleaseNotes,
     enabled: isAuthed,
     staleTime: 60_000,
   });
-  const latest = notesQ.data?.[0];
-  const displayVersion = (latest?.version ?? APP_VERSION).replace(/^v/i, "");
+  const displayVersion = APP_VERSION.replace(/^v/i, "");
+  const latest = notesQ.data?.latest?.version === displayVersion ? notesQ.data.latest : undefined;
   const formattedDate = useMemo(() => {
     if (latest?.released_at) {
       const d = new Date(latest.released_at);

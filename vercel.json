@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build && npm run check:production",
   "headers": [
+    {
+      "source": "/markov-release.json",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    },
     {
       "source": "/assets/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
@@ -8,7 +13,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|landing/|downloads/|markov\\.svg|favicon\\.ico|robots\\.txt).*)",
+      "source": "/((?!markov-release\\.json|assets/|landing/|downloads/|markov\\.svg|favicon\\.ico|robots\\.txt).*)",
       "destination": "/index.html"
     }
   ]

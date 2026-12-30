@@ -43,7 +43,8 @@ function lazyNamed<M extends Record<string, unknown>, K extends keyof M>(
 const Runs = lazyNamed(() => import("@/pages/Runs"), "Runs");
 const RunProgress = lazyNamed(() => import("@/pages/RunProgress"), "RunProgress");
 const RunResults = lazyNamed(() => import("@/pages/RunResults"), "RunResults");
-const DashboardPage = lazyNamed(() => import("@/pages/DashboardPage"), "DashboardPage");
+const loadDashboard = () => import("@/pages/DashboardPage");
+const DashboardPage = lazyNamed(loadDashboard, "DashboardPage");
 const WidgetTemplatesPage = lazyNamed(() => import("@/pages/WidgetTemplatesPage"), "WidgetTemplatesPage");
 const WidgetPackagesPage = lazyNamed(() => import("@/pages/WidgetPackagesPage"), "WidgetPackagesPage");
 const Settings = lazyNamed(() => import("@/pages/Settings"), "Settings");
@@ -96,6 +97,13 @@ export default function App() {
   const { i18n } = useTranslation();
   const token = useAuthStore((s) => s.token);
   const isAuthed = Boolean(token && token.trim());
+
+  // Download the route while WorkspaceGate checks access. Rendering stays gated.
+  useEffect(() => {
+    if (isAuthed && /^\/dashboard(?:\/|$)/.test(location.pathname)) {
+      void loadDashboard().catch(() => {}); // lazyNamed handles failed chunks on render.
+    }
+  }, [isAuthed]);
 
   // Refresh user data (permissions, role) on page load ONLY when a token exists.
   const setUser = useAuthStore((s) => s.setUser);

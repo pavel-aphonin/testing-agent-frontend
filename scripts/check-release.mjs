@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { validatePackage } from "./production-release.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const { version } = JSON.parse(read("package.json"));
 const lock = JSON.parse(read("package-lock.json"));
-assert.equal(lock.version, version, "package-lock.json has a different version");
-assert.equal(lock.packages[""].version, version, "Lockfile root version differs");
+validatePackage(version, lock);
 
 const backend = read("../testing-agent-backend/pyproject.toml");
 assert.equal(backend.match(/^version\s*=\s*"([^"]+)"/m)?.[1], version, "API version differs");
