@@ -863,8 +863,10 @@ export function AppLayout() {
             <NotificationsBell quiet={quiet} />
             <LanguageSwitcher compact={isCompactHeader} />
             <ThemeSwitcher compact={isCompactHeader} />
+            {/* Do not let a delayed hover portal consume Escape over the dialog. */}
             {canUseAssistant && (
               <Tooltip
+                open={assistantOpen ? false : undefined}
                 title={t("shell.openAssistant", { defaultValue: "Открыть ИИ-помощник" })}
                 placement="bottom"
               >
@@ -903,7 +905,7 @@ export function AppLayout() {
                 </button>
               </Tooltip>
             )}
-            <Tooltip title={t("auth.signOut", { defaultValue: "Выйти" })} placement="bottom">
+            <Tooltip open={confirmExit ? false : undefined} title={t("auth.signOut", { defaultValue: "Выйти" })} placement="bottom">
               <button
                 type="button"
                 className="ta-shell-btn"
