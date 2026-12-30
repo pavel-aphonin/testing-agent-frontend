@@ -1,3 +1,4 @@
+import { tracedFetch } from "@/observability/http";
 import { CloseOutlined } from "@ant-design/icons";
 import { useMutation } from "@tanstack/react-query";
 import { Alert, Modal, Skeleton } from "antd";
@@ -90,7 +91,7 @@ export function AppRunner({ installation, slotPath, onClose, contextData, inline
         if (operation !== "ping" && operation !== "chat") throw new Error();
         const chat = operation === "chat";
         const query = new URLSearchParams({ installation_id: id });
-        const response = await fetch(
+        const response = await tracedFetch(
           `${resolveApiBaseUrl()}/api/apps/builtins/genai/${operation}?${query}`,
           {
             method: chat ? "POST" : "GET",

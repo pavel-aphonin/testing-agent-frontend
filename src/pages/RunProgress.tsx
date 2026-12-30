@@ -1,3 +1,4 @@
+import { watchSocket, track as socketEvent } from "@/observability/product";
 import {
   ReloadOutlined,
   BarChartOutlined,
@@ -255,6 +256,7 @@ export function RunProgress() {
       setConnState("connecting");
       const url = buildWebSocketUrl(runId, token);
       const ws = new WebSocket(url);
+      watchSocket(ws);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -305,6 +307,7 @@ export function RunProgress() {
           return;
         }
         if (!terminalRef.current) {
+          socketEvent("ws_retry");
           reconnectTimer = setTimeout(connectWs, 1500);
         }
       };

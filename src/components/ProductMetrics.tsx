@@ -20,6 +20,7 @@ type Timing = {
 };
 type Summary = {
   enabled: boolean; since_utc: string; counts: Counter[]; performance: Timing[];
+  audience?: {dau:number;wau:number;mau:number;cohorts:{n:number;eligible:number;returned:number}[]};
   traffic: { day: string; requests: number; errors: number }[];
 };
 
@@ -37,6 +38,8 @@ const sections: Record<string,[string,string]> = {
 };
 
 const names: Record<string, [string, string]> = {
+  ws_connected:["Соединение открыто","Socket opened"],ws_closed:["Соединение закрыто","Socket closed"],
+  ws_error:["Ошибка WebSocket","WebSocket error"],ws_retry:["Переподключение","Reconnect"],
   client_error:["Ошибка браузера","Browser error"],
   client_rejection:["Необработанная ошибка промиса","Unhandled promise rejection"],
   api_network_error:["Ошибка связи с API","API network error"],
@@ -144,6 +147,9 @@ export default function ProductMetrics() {
   const api = measurements.filter(m=>m.source==="api").sort((a,b)=>b.max-a.max);
   const browser = measurements.filter(m=>m.source==="web");
   const labels: Record<string,string> = {
+    long_task:tr("Долгая задача браузера","Browser long task"),
+    ws_connect_ms:tr("Подключение WebSocket","WebSocket handshake"),
+    ws_duration_ms:tr("Длительность WebSocket","WebSocket lifetime"),
     ready: tr("Исчезновение заставки","Splash removed"),
     FCP: tr("FCP · первый контент","FCP · first content"),
     LCP: tr("LCP · основной контент","LCP · largest content"),
@@ -206,9 +212,20 @@ export default function ProductMetrics() {
     </Card>;
   };
   const stack = {display:"grid",gap:16,gridTemplateColumns:"minmax(0, 1fr)"};
+  const audience = data?.audience;
   const journey = <div style={stack}>
     {kpis([[tr("Входы","Sign-ins"),total("login_succeeded")],[tr("Создано запусков","Runs created"),total("run_created","ok")],
       [tr("Завершено","Completed"),total("run_completed")],[tr("С ошибкой","Failed"),total("run_failed")]])}
+    {audience && <Card size="small" title={tr("Активные аккаунты и возвраты","Active accounts and retention")}>
+      <div style={stack}>
+        {kpis([[tr("Сегодня · DAU","Today · DAU"),audience.dau],[tr("7 дней · WAU","7 days · WAU"),audience.wau],[tr("30 дней · MAU","30 days · MAU"),audience.mau]])}
+        <Space wrap size="large">{audience.cohorts.map(({n,returned,eligible})=>
+          <span key={n}><strong>D{n}</strong>　{eligible ? Math.round(100*returned/eligible)+"% ("+returned+"/"+eligible+")" : tr("Недостаточно данных","Insufficient data")}</span>)}</Space>
+        <Typography.Text type="secondary">{tr(
+          "Учитываем активность авторизованных аккаунтов. D1, D7 и D30 показывают долю вернувшихся в соответствующий день после первой активности за 90 дней. Только полные дни UTC. Эти показатели не зависят от фильтра периода.",
+          "Signed-in accounts. D1, D7 and D30 measure returns on that exact day after first activity within the last 90 days. Only full UTC days count. These windows are independent of the period filter.")}</Typography.Text>
+      </div>
+    </Card>}
     {trend(tr("Запуски по дням","Daily runs"),["run_created","run_completed","run_failed"].map((event,i)=>({
       name:[tr("Созданы","Created"),tr("Завершены","Completed"),tr("С ошибкой","Failed")][i],
       data:dates.map(d=>total(event,"ok",d))})))}

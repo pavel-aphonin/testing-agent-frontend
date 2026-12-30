@@ -1,3 +1,4 @@
+import { watchSocket } from "@/observability/product";
 import { ArrowLeftOutlined, DownloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -410,6 +411,7 @@ function DownloadStep({
     let finished = false;
     const connect = window.setTimeout(() => {
       ws = new WebSocket(url);
+      watchSocket(ws);
 
       ws.onmessage = (msg) => {
         try {

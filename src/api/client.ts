@@ -1,3 +1,4 @@
+import { traceRequest } from "@/observability/http";
 import { measure, track } from "@/observability/product";
 import { captureException } from "@/observability/sentry";
 import axios from "axios";
@@ -83,8 +84,11 @@ async function maybeRefreshToken(): Promise<void> {
 // Attach JWT to every outgoing request, refreshing first if it's close
 // to expiring.
 const started = new WeakMap<object, number>();
-function finish(config?: object) {
+const traces = new WeakMap<object, (code:number)=>void>();
+function finish(config?: object, code=0) {
   if (!config) return;
+  traces.get(config)?.(code);
+  traces.delete(config);
   const start = started.get(config);
   if (start !== undefined) {
     started.delete(config);
@@ -108,6 +112,8 @@ apiClient.interceptors.request.use(async (config) => {
     ? "en"
     : "ru";
   if (!config.url?.startsWith("/api/telemetry/")) started.set(config, performance.now());
+  const done = traceRequest(apiClient.getUri(config), config.method??"get",(k,v)=>config.headers.set(k,v));
+  if (done) traces.set(config,done);
   config.headers["X-Lang"] = lang;
   config.headers["Accept-Language"] = lang === "en" ? "en-US,en;q=0.9" : "ru-RU,ru;q=0.9";
   return config;
@@ -118,10 +124,11 @@ apiClient.interceptors.request.use(async (config) => {
 // for tokens that died unexpectedly (laptop sleeping over a weekend,
 // admin force-logout, clock skew).
 apiClient.interceptors.response.use(
-  (response) => { finish(response.config); return response; },
+  (response) => { finish(response.config,response.status); return response; },
   (error) => {
+    if (axios.isCancel(error)) finish(error.config,499);
     if (axios.isAxiosError(error) && !axios.isCancel(error)) {
-      finish(error.config);
+      finish(error.config,error.response?.status);
       if ((error.response?.status ?? 0) >= 500) {
         track("api_server_error");
         captureException(new Error(), "server");

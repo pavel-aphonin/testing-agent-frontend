@@ -1,3 +1,4 @@
+import { tracedFetch } from "@/observability/http";
 import { FocusMark } from "@/components/BrandMark";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { resolveApiBaseUrl } from "@/api/base";
@@ -38,7 +39,7 @@ export function Access({ copy, en, close, theme }: { theme: Palette; copy: Copy;
     const timeout = window.setTimeout(() => ctrl.abort(), 15000);
     setStatus("sending");
     try {
-      const response = await fetch(resolveApiBaseUrl().replace(/\/$/, "") + "/api/help/access-requests", {
+      const response = await tracedFetch(resolveApiBaseUrl().replace(/\/$/, "") + "/api/help/access-requests", {
         method: "POST", signal: ctrl.signal, credentials: "omit",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

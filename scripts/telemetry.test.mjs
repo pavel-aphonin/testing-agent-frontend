@@ -22,3 +22,16 @@ test("keep source position but no free text, credentials or path IDs", () => {
   assert.equal(safeEvent({message:"CANARY"}), null);
   delete globalThis.location;
 });
+
+test("Sentry screen labels discard user-defined segments", () => {
+  for (const [pathname, label] of [
+    ["/runs/CANARY/results","results"], ["/admin/byok/CANARY","admin_byok"],
+    ["/profile/CANARY","profile"], ["/CANARY","other"],
+  ]) {
+    globalThis.location = { pathname };
+    const result = safeEvent({exception:{values:[{type:"Error",value:"CANARY"}]}});
+    assert.equal(result.tags.screen, label);
+    assert(!JSON.stringify(result).includes("CANARY"));
+  }
+  delete globalThis.location;
+});

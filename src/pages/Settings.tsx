@@ -1,3 +1,4 @@
+import { tracedFetch } from "@/observability/http";
 import {
   ApiOutlined,
   BarChartOutlined,
@@ -442,7 +443,7 @@ export function Settings() {
     queryFn:async({signal})=>{
       // Browsers fire iframe load even on an HTTP error. Check the public
       // documentation response first, without forwarding any user token.
-      const response=await fetch(swaggerIframeSrc,{signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]),credentials:"omit"});
+      const response=await tracedFetch(swaggerIframeSrc,{signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]),credentials:"omit"});
       await response.body?.cancel();
       if(!response.ok || !response.headers.get("content-type")?.includes("text/html"))throw new Error("Documentation unavailable");
       return true;

@@ -1,3 +1,4 @@
+import { traceEvent } from "./sentry";
 import { useEffect, useRef } from "react";
 import { resolveApiBaseUrl } from "@/api/base";
 
@@ -30,9 +31,9 @@ function section(path: string): Section {
 export function useSection(path: string, enabled: boolean) {
   useView(`view_${section(path)}`, enabled && !["/", "/login", "/welcome"].includes(path), path);
 }
-type Measurement = "TTFB" | "LCP" | "INP" | "FCP" | "CLS" | "ready" | "api_ms" | "login_ms" | "run_submit_ms";
+type Measurement = "ws_connect_ms" | "ws_duration_ms" | "long_task" | "TTFB" | "LCP" | "INP" | "FCP" | "CLS" | "ready" | "api_ms" | "login_ms" | "run_submit_ms";
 
-type ProductEvent =
+type ProductEvent = "ws_connected" | "ws_closed" | "ws_retry" | "ws_error"
   | `view_${Section}` | "client_error" | "client_rejection" | "api_network_error" | "api_server_error" | "api_timeout"
   | "landing_viewed" | "login_clicked" | "access_opened" | "agent_download_clicked"
   | "login_viewed" | "login_submitted" | "login_succeeded" | "login_failed" | "login_offline"
@@ -60,6 +61,9 @@ function flush() {
 
 function queue(event: string) {
   if (!enabled) return;
+  const [name,value] = event.split(":");
+  if (name !== "api_ms") traceEvent(value ? "ui.vital" : name.startsWith("view_") ? "ui.view" :
+    name.startsWith("ws_") ? "websocket" : "ui.action", name, value ? Number(value) : undefined);
   pending.push(event);
   if (pending.length >= 12 || event === "boot_retry" || event === "boot_failed") flush();
   else timer ??= window.setTimeout(flush, 800);
@@ -76,6 +80,28 @@ export function measure(name: Measurement, value: number) {
 }
 
 if (enabled) {
+  document.addEventListener("click", e => {
+    if (!(e.target instanceof Element)) return;
+    const control=e.target.closest('button, a, [role="tab"], [role="menuitem"], [role="switch"]');
+    if (!control) return;
+    traceEvent("ui.interaction",control.matches("a")?"link":control.matches('[role="tab"]')?"tab":
+      control.matches('[role="menuitem"]')?"menu":control.matches('[role="switch"]')?"switch":"button");
+  },{capture:true,passive:true});
+  if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {
+    new PerformanceObserver(list=>list.getEntries().forEach(e=>measure("long_task",e.duration)))
+      .observe({type:"longtask",buffered:true});
+  }
+  if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")) {
+    // Frame-level profile. No script names, arguments or DOM nodes leave this page.
+    new PerformanceObserver(list=> {
+      for (const frame of list.getEntries() as PerformanceLongAnimationFrameTiming[]) {
+        traceEvent("ui.vital","long_frame",frame.duration);
+        traceEvent("ui.vital","frame_blocking",frame.blockingDuration);
+        const scripts = frame.scripts.reduce((total,script)=>total+script.duration,0);
+        if (scripts) traceEvent("ui.vital","frame_script",scripts);
+      }
+    }).observe({type:"long-animation-frame",buffered:true});
+  }
   // This module is shared by main.tsx and the standalone landing build.
   // The fallback splash is removed once the first page becomes usable.
   const splash = document.getElementById("ta-boot-splash");
@@ -111,4 +137,17 @@ export function useView(event: ProductEvent, visible = true, key = "") {
     if (last.current !== key) track(event);
     last.current = key;
   }, [event, visible, key]);
+}
+
+export function watchSocket(socket: WebSocket) {
+  const start = performance.now();
+  let opened: number | undefined;
+  socket.addEventListener("open",()=>{
+    opened=performance.now(); track("ws_connected"); measure("ws_connect_ms",opened-start);
+  });
+  socket.addEventListener("error",()=>track("ws_error"));
+  socket.addEventListener("close",()=>{
+    track("ws_closed");
+    if (opened!=null) measure("ws_duration_ms",performance.now()-opened);
+  });
 }

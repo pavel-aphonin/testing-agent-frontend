@@ -1,3 +1,4 @@
+import { tracedFetch } from "@/observability/http";
 import { initSentry } from "@/observability/sentry";
 import "antd/dist/reset.css";
 import "@/polish.css";
@@ -23,7 +24,7 @@ function PublicSite() {
   useEffect(() => {
     // Paint the default brand immediately. Custom branding is public and optional.
     const controller = new AbortController();
-    fetch(resolveApiBaseUrl().replace(/\/$/, "") + "/api/branding", {
+    tracedFetch(resolveApiBaseUrl().replace(/\/$/, "") + "/api/branding", {
       credentials: "omit", signal: controller.signal, priority: "low",
     }).then(async response => {
       if (!response.ok) return;
