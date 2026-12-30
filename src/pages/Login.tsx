@@ -22,6 +22,7 @@ import { MarkovLogo } from "@/components/MarkovLogo";
 import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
 import { useAuthStore } from "@/store/auth";
 import { resolveLandingHref, withPreferences } from "@/utils/domainRouting";
+import { useResolvedTheme } from "@/hooks/useResolvedTheme";
 import { useThemeStore } from "@/store/theme";
 import { Access } from "./landing/Access";
 import { Stars } from "./landing/Stars";
@@ -103,7 +104,7 @@ export function Login({ themeControl, expiredControls }: { themeControl: ReactNo
   const branding = useBranding();
   const { currentLang, isEn, toggleLanguage } = useSwitchLanguage();
   const mode = useThemeStore((s) => s.mode);
-  const palette = useThemeStore((s) => s.resolved);
+  const palette = useResolvedTheme();
   const home = withPreferences(resolveLandingHref().href, currentLang, mode);
   const copy = content[currentLang];
   const isDefaultBrand =

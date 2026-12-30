@@ -24,3 +24,10 @@ export function tryReloadOnceOnStaleChunk(err: unknown): boolean {
   }
   return false;
 }
+
+/** Only for the two outer route bundles, before a route error boundary mounts. */
+export function recoverRoute(error: unknown): never {
+  window.dispatchEvent(new Event("ta:boot-error"));
+  tryReloadOnceOnStaleChunk(error);
+  throw error;
+}

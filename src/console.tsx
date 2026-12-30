@@ -11,13 +11,10 @@ import { LoginTheme } from "@/components/LoginTheme";
 import { isAppSubdomainHost } from "@/utils/domainRouting";
 import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
-import { tryReloadOnceOnStaleChunk } from "@/utils/chunks";
+import { recoverRoute } from "@/utils/chunks";
 import "@/i18n/initial";
 
-const App = lazy(() => import("@/App").catch(error => {
-  window.dispatchEvent(new Event("ta:boot-error"));
-  throw error;
-}));
+const App = lazy(() => import("@/App").catch(recoverRoute));
 function Shell() {
   const location = useLocation();
   const signedIn = useAuthStore(s => !!s.user && !!s.token);
@@ -33,15 +30,8 @@ function Shell() {
   </Suspense>;
 }
 
-if (typeof window !== "undefined") {
-  window.addEventListener("vite:preloadError", (event) => {
-    const payload = event.payload ?? new Error("Failed to fetch dynamically imported module");
-    if (tryReloadOnceOnStaleChunk(payload)) {
-      event.preventDefault();
-    }
-  });
-}
-
+// Only critical imports can trigger a reload. Vite also emits preloadError
+// for cancelled background imports (including Sentry during WebKit navigation).
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

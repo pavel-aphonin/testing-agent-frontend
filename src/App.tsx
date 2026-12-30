@@ -20,7 +20,9 @@ import { Login } from "@/pages/Login";
 import { useAuthStore } from "@/store/auth";
 import { isAppSubdomainHost } from "@/utils/domainRouting";
 
-const AppRoutes = lazy(() => import("./AppRoutes"));
+import { recoverRoute } from "@/utils/chunks";
+
+const AppRoutes = lazy(() => import("./AppRoutes").catch(recoverRoute));
 
 type UserThemeOverridesValue = ReturnType<typeof useUserThemeOverrides>;
 

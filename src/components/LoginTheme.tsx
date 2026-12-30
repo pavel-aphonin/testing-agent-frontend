@@ -4,7 +4,18 @@ import { useTranslation } from "react-i18next";
 import { MoonGlyph, SunGlyph } from "./ThemeGlyph";
 import { useThemeStore } from "@/store/theme";
 
-const Menu = lazy(() => import("./LoginThemeMenu"));
+// A blocked optional menu must never unmount the form or clear typed credentials.
+function OfflineTheme() {
+  const { t } = useTranslation();
+  const { mode, setMode } = useThemeStore();
+  return <select aria-label={t("shell.theme.switchAria", {current:t("shell.theme." + mode + "Full")})}
+    value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+    {(["light", "dark", "system"] as const).map(key =>
+      <option key={key} value={key}>{t("shell.theme." + key + "Full")}</option>)}
+  </select>;
+}
+
+const Menu = lazy(() => import("./LoginThemeMenu").catch(() => ({ default: OfflineTheme })));
 
 // Render the same trigger without loading Ant Design until the menu is requested.
 export function LoginTheme() {

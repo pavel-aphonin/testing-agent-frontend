@@ -52,10 +52,12 @@ export async function retain(previous, dist = "dist", get = download) {
 
 export async function carryProductionAssets(version) {
   const live = JSON.parse(await download("markov-release.json"));
-  // The last deployment before the inventory was introduced.
-  const previous = live.version === "0.17.11"
-    ? JSON.parse(await readFile(new URL("./assets-0.17.11.json", import.meta.url)))
-    : live.assets;
+  // Keep tabs opened before the two back-to-back rollout builds working.
+  // Subsequent releases use only the published inventory of their predecessor.
+  const bootstrap = ["0.17.11", "0.17.12"].includes(live.version)
+    ? JSON.parse(await readFile(new URL("./assets-0.17.11.json", import.meta.url))) : {};
+  if (live.version !== "0.17.11") assert(live.assets && Object.keys(live.assets).length);
+  const previous = { ...bootstrap, ...live.assets };
   const assets = await retain(previous);
   await writeFile("dist/markov-release.json", JSON.stringify({version, assets}));
   console.log("Verified previous static files:", Object.keys(previous).length);
