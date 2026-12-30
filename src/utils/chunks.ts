@@ -12,11 +12,10 @@ export function isStaleChunkError(err: unknown): boolean {
 export function tryReloadOnceOnStaleChunk(err: unknown): boolean {
   if (typeof window === "undefined" || !isStaleChunkError(err)) return false;
   try {
-    const key = "ta-chunk-reload-ts";
-    const last = Number(sessionStorage.getItem(key) || "0");
-    const now = Date.now();
-    if (now - last > 10_000) {
-      sessionStorage.setItem(key, String(now));
+    // One automatic retry per deployed build, even on very slow networks.
+    const key = "ta-chunk-reload-version";
+    if (sessionStorage.getItem(key) !== __APP_VERSION__) {
+      sessionStorage.setItem(key, __APP_VERSION__);
       window.location.reload();
       return true;
     }

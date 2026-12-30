@@ -13,14 +13,7 @@ const entry = landing && !useAuthStore.getState().token
 entry.catch((error) => {
   if (tryReloadOnceOnStaleChunk(error)) return;
   console.error("Page startup failed", error);
-  const splash = document.getElementById("ta-boot-splash");
-  if (splash) {
-    const retry = document.createElement("button");
-    retry.textContent = navigator.language.startsWith("ru") ? "Обновить страницу" : "Reload page";
-    retry.onclick = () => location.reload();
-    splash.replaceChildren(retry);
-    splash.style.pointerEvents = "auto";
-  }
+  window.dispatchEvent(new Event("ta:boot-error"));
 });
 
 if (import.meta.env.PROD && landing && isMarkovPrimaryDomain()) {

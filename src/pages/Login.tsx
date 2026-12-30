@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { fetchMe, login } from "@/api/auth";
-import { ThemeSwitcher } from "@/components/AppLayout";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { LanguageSwitcher, useSwitchLanguage } from "@/components/LanguageSwitcher";
 import { MarkovLogo } from "@/components/MarkovLogo";
 import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
@@ -159,11 +159,14 @@ export function Login() {
     setNotice(null);
     setSubmitting(true);
     show(false);
+    // Bound both requests together, including a stalled WebView connection.
+    const controller = new AbortController();
+    const deadline = window.setTimeout(() => controller.abort(), 15_000);
     try {
-      const tokenResp = await login(address, password.current.value);
+      const tokenResp = await login(address, password.current.value, controller.signal);
       // fetchMe uses the shared client's Authorization interceptor.
       useAuthStore.setState({ token: tokenResp.access_token });
-      const me = await fetchMe();
+      const me = await fetchMe(controller.signal);
       setSession(tokenResp.access_token, me);
       const from = (location.state as LocationState | null)?.from;
       navigate(
@@ -175,9 +178,10 @@ export function Login() {
         { replace: true },
       );
     } catch (error) {
-      setNotice(loginError(error));
+      setNotice(controller.signal.aborted ? "offline" : loginError(error));
       useAuthStore.getState().logout();
     } finally {
+      window.clearTimeout(deadline);
       submittingRef.current = false;
       setSubmitting(false);
     }

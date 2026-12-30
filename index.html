@@ -33,7 +33,8 @@
               window.matchMedia("(prefers-color-scheme: dark)").matches);
           document.documentElement.setAttribute("data-boot-theme", dark ? "dark" : "light");
         } catch (e) {
-          document.documentElement.setAttribute("data-boot-theme", "light");
+          dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          document.documentElement.setAttribute("data-boot-theme", dark ? "dark" : "light");
         }
         try {
           var savedPrimary = (localStorage.getItem("ta-brand-primary") || "").trim();
@@ -108,6 +109,22 @@
         border-radius: 50%;
         animation: ta-boot-spin 0.8s linear infinite;
       }
+      #ta-boot-splash button {
+        background: var(--ta-color-primary);
+        color: white;
+        padding: 12px 20px;
+        border: 0;
+        border-radius: 10px;
+        font: inherit;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+      #ta-boot-splash p {
+        margin: 0 24px;
+        max-width: 360px;
+        text-align: center;
+        line-height: 1.45;
+      }
       @keyframes ta-boot-spin {
         to {
           transform: rotate(360deg);
@@ -128,6 +145,35 @@
       <svg class="logo" aria-hidden="true" viewBox="0 0 1024 1024"><path d="M143.36 245.76Q143.36 225.28 159.744 239.616L368.64 417.792L307.2 512L387.072 634.88L291.84 784.384Q286.72 793.6 271.36 793.6L158.72 793.6Q143.36 793.6 143.36 778.24Z" fill-rule="evenodd" fill="var(--focus-0,#ff4b32)"/><path d="M880.64 245.76Q880.64 225.28 864.256 239.616L655.36 417.792L716.8 512L636.928 634.88L732.16 784.384Q737.28 793.6 752.64 793.6L865.28 793.6Q880.64 793.6 880.64 778.24Z" fill-rule="evenodd" fill="var(--focus-1,#d21e42)"/><path d="M143.36 256L307.2 512L143.36 778.24Z" fill-rule="evenodd" fill="var(--focus-2,#f03230)"/><path d="M880.64 256L716.8 512L880.64 778.24Z" fill-rule="evenodd" fill="var(--focus-3,#ae123a)"/><path d="M512 296.96L650.24 512L512 727.04L373.76 512Z" fill-rule="evenodd" fill="var(--focus-4,#1c263f)"/></svg>
       <div class="ring"></div>
     </div>
+    <script>
+      // Run before any modules. A stalled modulepreload in a WebView can
+      // prevent even the application's own error handler from running.
+      (function () {
+        var splash = document.getElementById("ta-boot-splash");
+        function recover() {
+          if (!splash.isConnected || splash.querySelector("button")) return;
+          var lang = navigator.language;
+          try { lang = localStorage.getItem("ta-language") || lang; } catch (_) {}
+          var ru = /^ru/i.test(lang);
+          var note = document.createElement("p");
+          note.setAttribute("role", "status");
+          note.textContent = ru
+            ? "Не удалось загрузить страницу вовремя. Проверьте соединение. В Telegram можно открыть ссылку во внешнем браузере через меню ⋯."
+            : "The page is taking too long to load. Check your connection. In Telegram, use the ⋯ menu to open the link in your browser.";
+          var retry = document.createElement("button");
+          retry.type = "button";
+          retry.textContent = ru ? "Повторить" : "Try again";
+          retry.onclick = function () { location.reload(); };
+          splash.removeAttribute("aria-hidden");
+          splash.querySelector(".ring").replaceWith(note, retry);
+        }
+        window.addEventListener("ta:boot-error", recover, { once: true });
+        window.addEventListener("error", function (event) {
+          if (event.target instanceof HTMLScriptElement && event.target.type === "module") recover();
+        }, true);
+        setTimeout(recover, 8000);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

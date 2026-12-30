@@ -55,13 +55,24 @@ export default defineConfig({
         chunk => chunk.type === "chunk" && chunk.name === "console",
       );
       if (!entry || entry.type !== "chunk") return;
+      const routes = Object.values(bundle).find(
+        chunk => chunk.type === "chunk" && chunk.name === "AppRoutes",
+      );
       const files = [entry.fileName, ...entry.imports].filter(file => file.endsWith(".js"));
       return [{
         tag: "script",
         injectTo: "head",
         children: `if (location.pathname !== "/welcome" && (location.pathname !== "/" ||
           /^(app|console|cloud)\\./.test(location.hostname))) {
-          for (const file of ${JSON.stringify(files)}) {
+          const files = ${JSON.stringify(files)};
+          if (!/^[/]login[/]?$/i.test(location.pathname)) {
+            try {
+              if (JSON.parse(localStorage.getItem("ta-auth") || "{}").state?.token) {
+                files.push(...${JSON.stringify(routes ? [routes.fileName] : [])});
+              }
+            } catch {}
+          }
+          for (const file of files) {
             const href = "/" + file;
             if (document.querySelector('link[rel="modulepreload"][href="' + href + '"]')) continue;
             const link = document.createElement("link");
@@ -155,14 +166,8 @@ export default defineConfig({
           ) {
             return "vendor-markdown";
           }
-          if (
-            norm.includes("/node_modules/antd/") ||
-            norm.includes("/node_modules/@ant-design/") ||
-            norm.includes("/node_modules/@rc-component/") ||
-            norm.includes("/node_modules/rc-")
-          ) {
-            return "vendor-antd";
-          }
+          // Keep Ant components with their consumers. A single Ant chunk makes
+          // the public login download every table, editor and administration widget.
           if (
             norm.includes("/node_modules/react/") ||
             norm.includes("/node_modules/react-dom/") ||

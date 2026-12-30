@@ -4,6 +4,7 @@ import type { CurrentUser, LoginResponse } from "@/types";
 export async function login(
   email: string,
   password: string,
+  signal?: AbortSignal,
 ): Promise<LoginResponse> {
   // fastapi-users uses x-www-form-urlencoded for the JWT login endpoint
   // (OAuth2PasswordRequestForm under the hood). The "username" field is
@@ -16,14 +17,15 @@ export async function login(
     "/auth/jwt/login",
     params,
     {
+      signal,
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
     },
   );
   return response.data;
 }
 
-export async function fetchMe(): Promise<CurrentUser> {
-  const response = await apiClient.get<CurrentUser>("/users/me");
+export async function fetchMe(signal?: AbortSignal): Promise<CurrentUser> {
+  const response = await apiClient.get<CurrentUser>("/users/me", { signal });
   return response.data;
 }
 
