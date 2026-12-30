@@ -4,6 +4,7 @@ import enUS from "antd/locale/en_US";
 import ruRU from "antd/locale/ru_RU";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSection } from "@/observability/product";
 import { Navigate, useLocation } from "react-router-dom";
 
 import { fetchMe } from "@/api/auth";
@@ -43,6 +44,7 @@ export default function App() {
 
   const location = useLocation();
   const { pathname } = location;
+  useSection(pathname, isAuthed);
   const loginPage = /^\/login\/?$/i.test(pathname);
   const needsLogin = !isAuthed && (pathname === "/dashboard" || (pathname === "/" && isAppSubdomainHost()));
   // Refresh user data (permissions, role) on page load ONLY when a token exists.

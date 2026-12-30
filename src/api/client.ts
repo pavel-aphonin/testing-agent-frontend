@@ -1,3 +1,4 @@
+import { measure, track } from "@/observability/product";
 import { captureException } from "@/observability/sentry";
 import axios from "axios";
 
@@ -81,6 +82,15 @@ async function maybeRefreshToken(): Promise<void> {
 
 // Attach JWT to every outgoing request, refreshing first if it's close
 // to expiring.
+const started = new WeakMap<object, number>();
+function finish(config?: object) {
+  if (!config) return;
+  const start = started.get(config);
+  if (start !== undefined) {
+    started.delete(config);
+    measure("api_ms", performance.now() - start);
+  }
+}
 apiClient.interceptors.request.use(async (config) => {
   // Guard: don't refresh-before-refresh (would recurse / deadlock).
   if (
@@ -97,6 +107,7 @@ apiClient.interceptors.request.use(async (config) => {
   const lang = (i18n.resolvedLanguage || i18n.language || "ru").toLowerCase().startsWith("en")
     ? "en"
     : "ru";
+  if (!config.url?.startsWith("/api/telemetry/")) started.set(config, performance.now());
   config.headers["X-Lang"] = lang;
   config.headers["Accept-Language"] = lang === "en" ? "en-US,en;q=0.9" : "ru-RU,ru;q=0.9";
   return config;
@@ -107,11 +118,17 @@ apiClient.interceptors.request.use(async (config) => {
 // for tokens that died unexpectedly (laptop sleeping over a weekend,
 // admin force-logout, clock skew).
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => { finish(response.config); return response; },
   (error) => {
     if (axios.isAxiosError(error) && !axios.isCancel(error)) {
-      if ((error.response?.status ?? 0) >= 500) captureException(new Error(), "server");
-      else if (!error.response && error.request) captureException(new Error(), "network");
+      finish(error.config);
+      if ((error.response?.status ?? 0) >= 500) {
+        track("api_server_error");
+        captureException(new Error(), "server");
+      } else if (!error.response && error.request) {
+        track(["ECONNABORTED","ETIMEDOUT"].includes(error.code ?? "") ? "api_timeout" : "api_network_error");
+        captureException(new Error(), "network");
+      }
     }
     if (error?.response?.status === 401) {
       useAuthStore.getState().logout();

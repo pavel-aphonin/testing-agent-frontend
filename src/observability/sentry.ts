@@ -21,7 +21,7 @@ export function safeEvent(event: ErrorEvent): ErrorEvent | null {
         ? source : "browser",
     },
     exception: { values: values.map(({type, stacktrace}) => ({
-      type: type && /^(?:Type|Syntax|Reference|Range|URI|Eval|Aggregate|ChunkLoad|Axios)?Error$/.test(type) ? type : "Error",
+      type: type && /^(?:MarkovWebVerification|(?:Type|Syntax|Reference|Range|URI|Eval|Aggregate|ChunkLoad|Axios)?Error)$/.test(type) ? type : "Error",
       stacktrace: { frames: stacktrace?.frames?.flatMap(frame => {
         const file = frame.filename?.split(/[?#]/)[0].match(/\/assets\/([\w.-]+\.js)$/);
         return file ? [{ filename: "/assets/" + file[1], lineno: frame.lineno, colno: frame.colno, in_app: true }] : [];

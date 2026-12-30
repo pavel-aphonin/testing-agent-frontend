@@ -975,9 +975,10 @@ function UserAvatar({ size }: { size: number }) {
         .map((part) => Array.from(part)[0]).join("")
     : user?.email?.charAt(0) || "M";
   return (
-    <Avatar size={size} src={url || undefined} className="mk-sider-avatar">
-      {initials.toUpperCase()}
-    </Avatar>
+    // Fixed-size initials avoid Ant's text ResizeObserver loop on mobile WebKit.
+    <Avatar size={size} src={url || undefined} className="mk-sider-avatar"
+      icon={<span style={{fontSize: 14, lineHeight: 1}}>{initials.toUpperCase()}</span>}
+    />
   );
 }
 

@@ -1,4 +1,4 @@
-import { track, useView } from "@/observability/product";
+import { measure, track, useView } from "@/observability/product";
 import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
@@ -158,6 +158,7 @@ export function Login() {
       password.current.focus();
       return;
     }
+    const submittedAt = performance.now();
     track("login_submitted");
     submittingRef.current = true;
     setNotice(null);
@@ -188,6 +189,7 @@ export function Login() {
       setNotice(reason);
       useAuthStore.getState().logout();
     } finally {
+      measure("login_ms", performance.now() - submittedAt);
       window.clearTimeout(deadline);
       submittingRef.current = false;
       setSubmitting(false);

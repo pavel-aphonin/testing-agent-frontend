@@ -1,4 +1,4 @@
-import { track, useView } from "@/observability/product";
+import { measure, track, useView } from "@/observability/product";
 import { DeviceStart } from "./runs/DeviceStart";
 import { RunConsent } from "@/pages/access/RunConsent";
 import { useRunCopy } from "@/components/runs/RunDesign";
@@ -617,7 +617,11 @@ export function NewRunModal({
   });
 
   const submitMutation = useMutation({
-    mutationFn: createRunV2,
+    mutationFn: async (input: RunCreateV2) => {
+      const start = performance.now();
+      try { return await createRunV2(input); }
+      finally { measure("run_submit_ms", performance.now() - start); }
+    },
     onMutate: () => track("run_submitted"),
     onSuccess: async (run) => {
       if (localBuild) {
