@@ -1,11 +1,11 @@
 {
   "name": "testing-agent-frontend",
-  "version": "0.17.11",
+  "version": "0.17.12",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "check:production": "node --test scripts/production-release.test.mjs && node scripts/check-production.mjs",
+    "check:production": "node --test scripts/production-release.test.mjs scripts/retain-assets.test.mjs && node scripts/check-production.mjs",
     "check:release": "node scripts/check-release.mjs",
     "build": "tsc -b && vite build",
     "build:landing": "tsc -b && vite build --mode landing --config vite.landing.config.ts",

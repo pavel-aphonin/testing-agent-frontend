@@ -16,8 +16,8 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { fetchMe, login } from "@/api/auth";
-import { ThemeSwitcher } from "@/components/ThemeSwitcher";
-import { LanguageSwitcher, useSwitchLanguage } from "@/components/LanguageSwitcher";
+import { useSwitchLanguage } from "@/hooks/useSwitchLanguage";
+import type { ReactNode } from "react";
 import { MarkovLogo } from "@/components/MarkovLogo";
 import { DEFAULT_BRANDING, useBranding } from "@/hooks/useBranding";
 import { useAuthStore } from "@/store/auth";
@@ -79,7 +79,7 @@ function loginError(error: unknown): Notice {
   return "failed";
 }
 
-export function Login() {
+export function Login({ themeControl, expiredControls }: { themeControl: ReactNode; expiredControls?: ReactNode }) {
   const { t } = useTranslation();
   const page = useRef<HTMLElement>(null);
   const email = useRef<HTMLInputElement>(null);
@@ -200,7 +200,7 @@ export function Login() {
     return (
       <main className="mk-expired" lang={currentLang}>
         <div className="mk-expired-brand"><MarkovLogo size={26} />{displayProductName}</div>
-        <header><LanguageSwitcher /><ThemeSwitcher compact={false} /></header>
+        <header>{expiredControls}</header>
         <section className="mk-workspace-status" role="status">
           <span className="mk-access-icon"><LockOutlined /></span>
           <h1>{isEn ? "Session ended" : "Сессия завершена"}</h1>
@@ -236,7 +236,7 @@ export function Login() {
           >
             {isEn ? "RU" : "EN"}
           </button>
-          <ThemeSwitcher compact />
+          {themeControl}
         </div>
       </header>
       {access && (

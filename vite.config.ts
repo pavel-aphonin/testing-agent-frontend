@@ -79,25 +79,41 @@ export default defineConfig({
       const routes = Object.values(bundle).find(
         chunk => chunk.type === "chunk" && chunk.name === "AppRoutes",
       );
-      const files = [entry.fileName, ...entry.imports].filter(file => file.endsWith(".js"));
+      const app = Object.values(bundle).find(
+        chunk => chunk.type === "chunk" && chunk.name === "App",
+      );
+      function importsFor(file: string, seen = new Set<string>()) {
+        if (seen.has(file)) return seen;
+        const chunk = bundle?.[file];
+        if (chunk?.type === "chunk") {
+          seen.add(file);
+          for (const dep of chunk.imports) importsFor(dep, seen);
+          for (const css of chunk.viteMetadata?.importedCss ?? []) seen.add(css);
+        }
+        return seen;
+      }
+      const files = importsFor(entry.fileName);
+      const signedIn = app ? Array.from(importsFor(app.fileName)).filter(file => !files.has(file)) : [];
+      if (routes) signedIn.push(routes.fileName);
       return [{
         tag: "script",
         injectTo: "head",
         children: `if (location.pathname !== "/welcome" && (location.pathname !== "/" ||
           /^(app|console|cloud)\\./.test(location.hostname))) {
-          const files = ${JSON.stringify(files)};
-          if (!/^[/]login[/]?$/i.test(location.pathname)) {
-            try {
-              if (JSON.parse(localStorage.getItem("ta-auth") || "{}").state?.token) {
-                files.push(...${JSON.stringify(routes ? [routes.fileName] : [])});
-              }
-            } catch {}
-          }
+          const files = ${JSON.stringify([...files])};
+          try {
+            if (JSON.parse(localStorage.getItem("ta-auth") || "{}").state?.token) {
+              files.push(...${JSON.stringify(signedIn)});
+            }
+          } catch {}
           for (const file of files) {
             const href = "/" + file;
             if (document.querySelector('link[rel="modulepreload"][href="' + href + '"]')) continue;
             const link = document.createElement("link");
-            link.rel = "modulepreload";
+            if (file.endsWith(".css")) {
+              link.rel = "preload";
+              link.as = "style";
+            } else link.rel = "modulepreload";
             link.crossOrigin = "anonymous";
             link.href = href;
             document.head.appendChild(link);

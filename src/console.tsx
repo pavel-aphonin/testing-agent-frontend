@@ -1,15 +1,37 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "antd/dist/reset.css";
 import "@/polish.css";
-import { StrictMode } from "react";
+import { StrictMode, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter, Navigate, useLocation } from "react-router-dom";
 
-import App from "@/App";
+import { Login } from "@/pages/Login";
+import { BrandingSync } from "@/components/BrandingSync";
+import { LoginTheme } from "@/components/LoginTheme";
+import { isAppSubdomainHost } from "@/utils/domainRouting";
 import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
 import { tryReloadOnceOnStaleChunk } from "@/utils/chunks";
-import "@/i18n";
+import "@/i18n/initial";
+
+const App = lazy(() => import("@/App").catch(error => {
+  window.dispatchEvent(new Event("ta:boot-error"));
+  throw error;
+}));
+function Shell() {
+  const location = useLocation();
+  const signedIn = useAuthStore(s => !!s.user && !!s.token);
+  const { pathname, search } = location;
+  if (!signedIn && (pathname === "/dashboard" || (pathname === "/" && isAppSubdomainHost()))) {
+    return <Navigate to="/login" state={pathname === "/" ? null : {from: location}} replace />;
+  }
+  if (!signedIn && /^\/login\/?$/i.test(pathname) && new URLSearchParams(search).get("expired") !== "1") {
+    return <><BrandingSync /><Login themeControl={<LoginTheme />} /></>;
+  }
+  return <Suspense fallback={<div className="ta-entry-loading" role="status"><div className="ring" /></div>}>
+    <App />
+  </Suspense>;
+}
 
 if (typeof window !== "undefined") {
   window.addEventListener("vite:preloadError", (event) => {
@@ -42,7 +64,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <Shell />
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

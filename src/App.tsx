@@ -1,3 +1,4 @@
+import "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { ConfigProvider, Skeleton, theme as antdTheme } from "antd";
 import enUS from "antd/locale/en_US";
@@ -13,6 +14,8 @@ import { BrandingSync } from "@/components/BrandingSync";
 import { NotifyHost } from "@/components/NotifyHost";
 import { composeTokens, useBranding, useUserThemeOverrides } from "@/hooks/useBranding";
 import { useResolvedTheme } from "@/hooks/useResolvedTheme";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { Login } from "@/pages/Login";
 import { useAuthStore } from "@/store/auth";
 import { isAppSubdomainHost } from "@/utils/domainRouting";
@@ -163,7 +166,7 @@ export default function App() {
       {isAuthed && <AuthedUserThemeOverridesSync onChange={setAuthedOverrides} />}
       <NotifyHost />
       <BrandingSync />
-      {loginPage ? <Login /> : needsLogin ? (
+      {loginPage ? <Login themeControl={<ThemeSwitcher compact />} expiredControls={<><LanguageSwitcher /><ThemeSwitcher /></>} /> : needsLogin ? (
         <Navigate to="/login" state={pathname === "/" ? null : { from: location }} replace />
       ) : (
         <Suspense fallback={<Skeleton active paragraph={{ rows: 8 }} />}>

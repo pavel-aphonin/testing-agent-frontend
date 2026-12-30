@@ -1,8 +1,4 @@
-import { rememberLanguage, resolveInitialLang } from "./preference";
-import i18n from "i18next";
-import LanguageDetector from "i18next-browser-languagedetector";
-import { initReactI18next } from "react-i18next";
-
+import i18n from "./initial";
 import enBase from "./locales/en.json";
 import ruBase from "./locales/ru.json";
 import { round2BTranslations } from "./tracks/round2_b";
@@ -66,37 +62,6 @@ const en = deepMerge(
   v017DevicesTranslations.en as DictObj,
 );
 
-const initialLang = resolveInitialLang();
-
-i18n
-  .use(LanguageDetector)
-  .use(initReactI18next)
-  .init({
-    resources: {
-      en: { translation: en },
-      ru: { translation: ru },
-    },
-    lng: initialLang,
-    fallbackLng: "ru",
-    supportedLngs: ["en", "ru"],
-    load: "languageOnly",
-    interpolation: { escapeValue: false },
-    detection: {
-      order: ["localStorage"],
-      caches: ["localStorage"],
-      lookupLocalStorage: "ta-language",
-    },
-  });
-
-if (typeof document !== "undefined") {
-  const syncHtmlLang = (lng?: string) => {
-    const clean = (lng || i18n.resolvedLanguage || i18n.language || "ru").split("-")[0];
-    const norm = clean === "en" ? "en" : "ru";
-    document.documentElement.lang = norm;
-    if (lng) rememberLanguage(norm);
-  };
-  syncHtmlLang();
-  i18n.on("languageChanged", syncHtmlLang);
-}
-
+i18n.addResourceBundle("ru", "translation", ru, true, true);
+i18n.addResourceBundle("en", "translation", en, true, true);
 export default i18n;

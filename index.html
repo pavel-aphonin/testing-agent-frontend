@@ -101,6 +101,12 @@
         height: 64px;
         display: block;
       }
+      .ta-entry-loading {
+        display: grid;
+        place-items: center;
+        min-height: 100dvh;
+      }
+      .ta-entry-loading .ring,
       #ta-boot-splash .ring {
         width: 28px;
         height: 28px;
@@ -134,6 +140,7 @@
         #ta-boot-splash {
           transition: none;
         }
+        .ta-entry-loading .ring,
         #ta-boot-splash .ring {
           animation: none;
         }
@@ -169,7 +176,21 @@
         }
         window.addEventListener("ta:boot-error", recover, { once: true });
         window.addEventListener("error", function (event) {
-          if (event.target instanceof HTMLScriptElement && event.target.type === "module") recover();
+          if (!(event.target instanceof HTMLScriptElement) || event.target.type !== "module") return;
+          // The dynamic-import guard cannot run if the entry module itself is missing.
+          // Retry only before mounting, and only once in this tab for the failed file.
+          if (!splash.isConnected || document.getElementById("root")?.childElementCount) return;
+          try {
+            var entry = new URL(event.target.src);
+            var key = "ta-entry-retry";
+            if (entry.origin === location.origin && /^\/assets\/index-[\w-]+\.js$/.test(entry.pathname) &&
+                sessionStorage.getItem(key) !== entry.pathname) {
+              sessionStorage.setItem(key, entry.pathname);
+              location.reload();
+              return;
+            }
+          } catch (_) { /* Storage may be disabled in embedded browsers. */ }
+          recover();
         }, true);
         setTimeout(function () {
           if (splash.isConnected && !splash.querySelector("button")) window.dispatchEvent(new Event("ta:boot-slow"));

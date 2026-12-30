@@ -3,6 +3,10 @@
   "buildCommand": "npm run build && npm run check:production",
   "headers": [
     {
+      "source": "/((?!markov-release\\.json|assets/|landing/|downloads/|markov\\.svg|favicon\\.ico|robots\\.txt).*)",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    },
+    {
       "source": "/markov-release.json",
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     },

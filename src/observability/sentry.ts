@@ -44,7 +44,16 @@ export function initSentry(): boolean {
   const dsn = import.meta.env.VITE_SENTRY_DSN?.trim();
   if (!dsn) return false;
   if (loading) return true;
-  loading = import("@sentry/react")
+  // Queue early events as before, without competing with the sign-in bundle.
+  const ready = new Promise<void>(resolve => {
+    const splash = document.getElementById("ta-boot-splash");
+    if (!splash?.parentElement || !/^\/login\/?$/i.test(location.pathname)) return resolve();
+    const finish = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
+    const observer = new MutationObserver(() => { if (!splash.isConnected) finish(); });
+    const timer = setTimeout(finish, 4000);
+    observer.observe(splash.parentElement, {childList:true});
+  });
+  loading = ready.then(() => import("@sentry/react"))
     .then((Sentry) => {
       Sentry.init({
         dsn,

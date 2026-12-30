@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { SunGlyph, MoonGlyph } from "./ThemeGlyph";
 import { DesktopOutlined, SettingOutlined } from "@ant-design/icons";
 import { Dropdown, theme as antdTheme } from "antd";
 import { useTranslation } from "react-i18next";
@@ -8,7 +10,8 @@ import { useThemeStore, type ThemeMode } from "@/store/theme";
 /**
  * Accessible keyboard-focusable theme switcher for the top bar and Login page with bilingual RU/EN labels.
  */
-export function ThemeSwitcher({ compact = false }: { compact?: boolean }) {
+export function ThemeSwitcher({ compact = false, initiallyOpen = false }: { compact?: boolean; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -41,11 +44,15 @@ export function ThemeSwitcher({ compact = false }: { compact?: boolean }) {
 
   return (
     <Dropdown
+      open={open}
+      onOpenChange={setOpen}
+      autoFocus={initiallyOpen}
       trigger={["click"]}
       placement="bottomRight"
       menu={{
         selectedKeys: [mode],
         onClick: ({ key }) => {
+          setOpen(false);
           if (key === "appearance") {
             navigate("/profile/look", { state: { from: location.pathname + location.search } });
           } else if (key === "system" || key === "light" || key === "dark") {
@@ -119,31 +126,5 @@ export function ThemeSwitcher({ compact = false }: { compact?: boolean }) {
         {!compact && <span>{triggerLabel}</span>}
       </button>
     </Dropdown>
-  );
-}
-
-function SunGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" width="1em" height="1em" fill="currentColor" aria-hidden="true">
-      <circle cx="8" cy="8" r="3.2" />
-      <g stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-        <line x1="8" y1="1.5" x2="8" y2="3.2" />
-        <line x1="8" y1="12.8" x2="8" y2="14.5" />
-        <line x1="1.5" y1="8" x2="3.2" y2="8" />
-        <line x1="12.8" y1="8" x2="14.5" y2="8" />
-        <line x1="3.3" y1="3.3" x2="4.6" y2="4.6" />
-        <line x1="11.4" y1="11.4" x2="12.7" y2="12.7" />
-        <line x1="12.7" y1="3.3" x2="11.4" y2="4.6" />
-        <line x1="4.6" y1="11.4" x2="3.3" y2="12.7" />
-      </g>
-    </svg>
-  );
-}
-
-function MoonGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" width="1em" height="1em" fill="currentColor" aria-hidden="true">
-      <path d="M11 13.5a7.5 7.5 0 0 1-7.4-8.9 6 6 0 1 0 7.83 7.83c-.14.04-.29.07-.43.07z" />
-    </svg>
   );
 }

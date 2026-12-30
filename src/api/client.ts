@@ -4,7 +4,7 @@ import { captureException } from "@/observability/sentry";
 import axios from "axios";
 
 import { decodeJwtExp, refreshAccessToken } from "@/api/auth";
-import i18n from "@/i18n";
+import i18n from "@/i18n/initial";
 import { useAuthStore } from "@/store/auth";
 import { resolveApiBaseUrl } from "./base";
 
