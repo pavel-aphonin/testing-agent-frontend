@@ -19,6 +19,7 @@ import { Link } from "react-router-dom";
 import { apiClient } from "@/api/client";
 import { useAuthStore } from "@/store/auth";
 import { canViewNavItem } from "@/constants/navigation";
+import { humanizeAppDisplayName } from "@/utils/humanize";
 import "./overview.css";
 
 interface Day {
@@ -124,6 +125,8 @@ export function WorkspaceOverview({
       {tr("Новый запуск", "New run")}
     </Link>
   );
+  const appName = (bundleId: string) =>
+    humanizeAppDisplayName({ bundleId, isEn: en }).title;
   const period = tr(days + " дней", days + " days");
   const filter = (
     <Dropdown
@@ -310,7 +313,7 @@ export function WorkspaceOverview({
           {o.apps.length ? (
             o.apps.map((a, i) => (
               <div className="mk-rank" key={a.bundle_id}>
-                <span>{a.bundle_id}</span>
+                <span title={a.bundle_id}>{appName(a.bundle_id)}</span>
                 <strong>{a.total}</strong>
                 <div
                   className="mk-app-track"
@@ -318,7 +321,7 @@ export function WorkspaceOverview({
                   aria-valuemin={0}
                   aria-valuemax={total}
                   aria-valuenow={a.total}
-                  aria-label={a.bundle_id}
+                  aria-label={appName(a.bundle_id)}
                 >
                   <div
                     style={{
@@ -371,9 +374,13 @@ export function WorkspaceOverview({
                   key={r.id}
                   to={"/runs/" + r.id + (progress ? "/progress" : "/results")}
                 >
-                  <strong>{r.title || r.bundle_id}</strong>
+                  <strong>
+                    {r.title?.trim() && r.title !== r.bundle_id
+                      ? r.title
+                      : appName(r.bundle_id)}
+                  </strong>
                   <span>
-                    {r.bundle_id} · {r.platform}
+                    {r.bundle_id} · {r.platform === "ios" ? "iOS" : r.platform === "android" ? "Android" : r.platform}
                   </span>
                   <span className={"mk-pill " + r.status}>
                     {statuses[r.status] || r.status}

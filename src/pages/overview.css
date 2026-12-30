@@ -290,6 +290,10 @@
   color: inherit;
   border-bottom: 1px solid var(--mk-border);
 }
+.mk-recent-row > :is(strong, span:nth-child(2)) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .mk-recent-row:hover {
   background: var(--mk-soft);
 }
@@ -573,5 +577,12 @@
   }
   .mk-overview .mk-recent-row {
     font-size: 13px;
+  }
+  .mk-overview .mk-recent-row > span:nth-child(2) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .mk-overview .mk-recent-row .mk-pill {
+    grid-row: 1;
   }
 }
