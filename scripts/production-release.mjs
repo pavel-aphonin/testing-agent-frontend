@@ -27,12 +27,6 @@ export function validateProduction(version, liveWeb, published) {
   }
 }
 
-export function liveVersion(text, candidate) {
-  // The last version before the manifest was introduced. Unknown HTML always fails.
-  if (candidate === "0.17.5" && text.includes('src="/assets/index-CEl2IMiC.js"')) return "0.17.4";
-  return JSON.parse(text).version;
-}
-
 async function get(url) {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -57,6 +51,6 @@ export async function checkProduction() {
     get("https://app.markovagent.app/markov-release.json"),
     get("https://api.markovagent.app/api/release-notes/current-metadata"),
   ]);
-  validateProduction(version, liveVersion(web, version), JSON.parse(api));
+  validateProduction(version, JSON.parse(web).version, JSON.parse(api));
   console.log("Release gate passed for web " + version + " (ru, en)");
 }

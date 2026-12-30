@@ -46,6 +46,34 @@ for (const name of fs.readdirSync(artDir)) {
 
 export default defineConfig({
   plugins: [react(), {
+    name: "console-preload",
+    transformIndexHtml(_html, { bundle }) {
+      if (!bundle) return;
+      // Start the console's static imports with the entry script, without making
+      // anonymous visitors to the landing page download the application.
+      const entry = Object.values(bundle).find(
+        chunk => chunk.type === "chunk" && chunk.name === "console",
+      );
+      if (!entry || entry.type !== "chunk") return;
+      const files = [entry.fileName, ...entry.imports].filter(file => file.endsWith(".js"));
+      return [{
+        tag: "script",
+        injectTo: "head",
+        children: `if (location.pathname !== "/welcome" && (location.pathname !== "/" ||
+          /^(app|console|cloud)\\./.test(location.hostname))) {
+          for (const file of ${JSON.stringify(files)}) {
+            const href = "/" + file;
+            if (document.querySelector('link[rel="modulepreload"][href="' + href + '"]')) continue;
+            const link = document.createElement("link");
+            link.rel = "modulepreload";
+            link.crossOrigin = "anonymous";
+            link.href = href;
+            document.head.appendChild(link);
+          }
+        }`,
+      }];
+    },
+  }, {
     name: "release-manifest",
     generateBundle() {
       this.emitFile({
@@ -138,6 +166,7 @@ export default defineConfig({
           if (
             norm.includes("/node_modules/react/") ||
             norm.includes("/node_modules/react-dom/") ||
+            norm.includes("/node_modules/use-sync-external-store/") ||
             norm.includes("/node_modules/scheduler/")
           ) {
             return "vendor-react";

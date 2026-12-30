@@ -208,9 +208,9 @@ export function NewRunModal({
     "fresh" | "auth_profile"
   >("fresh");
 
-  const modesDict = useSystemDict("exploration-modes", true);
-  const platformsDict = useSystemDict("platforms");
-  const tdCategoriesDict = useSystemDict("test-data-types");
+  const modesDict = useSystemDict("exploration-modes", true, open);
+  const platformsDict = useSystemDict("platforms", false, open);
+  const tdCategoriesDict = useSystemDict("test-data-types", false, open);
   const tagColorProps = useTagColorProps();
   const wasOpenRef = useRef(false);
   const appliedSettingsRef = useRef(false);

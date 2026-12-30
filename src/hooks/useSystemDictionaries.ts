@@ -686,6 +686,7 @@ export function applySystemDictOverlay(
 export function useSystemDict(
   kind: SystemDictKind,
   activeOnly = false,
+  enabled = true,
 ): {
   rows: RefRow[];
   byCode: Map<string, RefRow>;
@@ -699,6 +700,7 @@ export function useSystemDict(
   const q = useQuery({
     queryKey: ["ref", kind, activeOnly ? "active" : "all"],
     queryFn: () => listRef(kind, params),
+    enabled,
     staleTime: 60_000,
   });
 
