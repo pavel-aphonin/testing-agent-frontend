@@ -1,3 +1,4 @@
+import { track, useView } from "@/observability/product";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { useAuthStore } from "@/store/auth";
@@ -51,6 +52,8 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
   const mode = useThemeStore(s => s.mode);
   const login = withPreferences(resolveAppConsoleHref(authed ? "/dashboard" : "/login"), currentLang, mode);
   const [panel, setPanel] = useState<Panel | null>(() => location.hash === "#access" ? "access" : null);
+  useView("landing_viewed");
+  useView("access_opened", panel === "access");
   const dialog = useRef<HTMLDialogElement>(null);
   const animation = useRef(0);
   const toggleTheme = () => setMode(dark ? "light" : "dark");
@@ -179,7 +182,7 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
     <button onClick={toggleLanguage}>{en ? "Русский" : "English"}</button>
     <button onClick={toggleTheme}>{switchLabel}{icon("Switch")}</button>
   </>;
-  const signIn = <a className="pill sign-in" href={login}>{loginLabel}{icon("Diag", 17)}</a>;
+  const signIn = <a className="pill sign-in" href={login} onClick={() => { if (!authed) track("login_clicked"); }}>{loginLabel}{icon("Diag", 17)}</a>;
   return <main className={"landing " + theme} lang={currentLang}>
     <section id="top" tabIndex={-1} className="lp-hero">
       {dark && <Stars />}
@@ -268,7 +271,7 @@ export function LandingPage({ currentLang, toggleLanguage, branding }: LandingPr
         <dt>{ram}</dt><dd><strong>{mode}</strong>{description}</dd>
       </div>)}</dl>
       <div className="lp-download">
-        <a href={download} download className="pill">{t.download}{icon("Down")}</a>
+        <a href={download} download onClick={() => track("agent_download_clicked")} className="pill">{t.download}{icon("Down")}</a>
         <button onClick={() => setPanel("setup")}>{t.setup}{icon("Diag1")}</button>
         <small>Apple Silicon　·　ZIP　·　{en ? __MAC_DOWNLOAD__.sizeMB + " MB" : __MAC_DOWNLOAD__.sizeMB.replace(".", ",") + " МБ"}
           {__MAC_DOWNLOAD__.version && "　·　v" + __MAC_DOWNLOAD__.version}</small>

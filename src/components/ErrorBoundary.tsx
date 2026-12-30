@@ -55,10 +55,7 @@ class ErrorBoundaryInner extends React.Component<InnerProps, State> {
     if (tryReloadOnceOnStaleChunk(error)) {
       return;
     }
-    captureException(error, {
-      tags: { source: "react-error-boundary" },
-      contexts: { react: { componentStack: info.componentStack } },
-    });
+    captureException(error, "react");
     console.error("[ErrorBoundary]", error, info);
   }
 

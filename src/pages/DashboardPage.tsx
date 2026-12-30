@@ -1,3 +1,4 @@
+import { useView } from "@/observability/product";
 import { ConfirmRemoval } from "@/components/ConfirmRemoval";
 import "./dashboard-controls.css";
 import { useRunCopy } from "@/components/runs/RunDesign";
@@ -103,6 +104,7 @@ import type { DashboardWidgetRead, WidgetType } from "@/types";
 import { notify } from "@/utils/notify";
 
 export function DashboardPage() {
+  useView("dashboard_viewed");
   const { t } = useTranslation();
   const { id } = useParams<{ id?: string }>();
   const nav = useNavigate();

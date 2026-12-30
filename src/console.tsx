@@ -10,7 +10,6 @@ import { useAuthStore } from "@/store/auth";
 import { useWorkspaceStore } from "@/store/workspace";
 import { tryReloadOnceOnStaleChunk } from "@/utils/chunks";
 import "@/i18n";
-import { initSentry } from "@/observability/sentry";
 
 if (typeof window !== "undefined") {
   window.addEventListener("vite:preloadError", (event) => {
@@ -20,11 +19,6 @@ if (typeof window !== "undefined") {
     }
   });
 }
-
-// PER-183: install Sentry before React mounts so the first paint /
-// pre-render errors are captured too. No-op when VITE_SENTRY_DSN is
-// empty at build time — dev / on-prem builds ship without it.
-initSentry();
 
 const queryClient = new QueryClient({
   defaultOptions: {

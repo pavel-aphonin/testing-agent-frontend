@@ -1,3 +1,4 @@
+import { captureException } from "@/observability/sentry";
 import axios from "axios";
 
 import { decodeJwtExp, refreshAccessToken } from "@/api/auth";
@@ -108,6 +109,10 @@ apiClient.interceptors.request.use(async (config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (axios.isAxiosError(error) && !axios.isCancel(error)) {
+      if ((error.response?.status ?? 0) >= 500) captureException(new Error(), "server");
+      else if (!error.response && error.request) captureException(new Error(), "network");
+    }
     if (error?.response?.status === 401) {
       useAuthStore.getState().logout();
       if (window.location.pathname !== "/login") {

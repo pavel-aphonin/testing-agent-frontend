@@ -1,3 +1,5 @@
+import { initSentry, captureException } from "@/observability/sentry";
+import { track } from "@/observability/product";
 import { tryReloadOnceOnStaleChunk } from "@/utils/chunks";
 import { useAuthStore } from "@/store/auth";
 import { isAppSubdomainHost, isMarkovPrimaryDomain } from "@/utils/domainRouting";
@@ -10,7 +12,10 @@ const entry = landing && !useAuthStore.getState().token
   ? import("./publicSite")
   : import("./console");
 
+initSentry();
 entry.catch((error) => {
+  track("boot_failed");
+  captureException(error, "startup");
   if (tryReloadOnceOnStaleChunk(error)) return;
   console.error("Page startup failed", error);
   window.dispatchEvent(new Event("ta:boot-error"));

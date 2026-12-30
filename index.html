@@ -163,7 +163,7 @@
           var retry = document.createElement("button");
           retry.type = "button";
           retry.textContent = ru ? "Повторить" : "Try again";
-          retry.onclick = function () { location.reload(); };
+          retry.onclick = function () { window.dispatchEvent(new Event("ta:boot-retry")); location.reload(); };
           splash.removeAttribute("aria-hidden");
           splash.querySelector(".ring").replaceWith(note, retry);
         }
@@ -171,7 +171,10 @@
         window.addEventListener("error", function (event) {
           if (event.target instanceof HTMLScriptElement && event.target.type === "module") recover();
         }, true);
-        setTimeout(recover, 8000);
+        setTimeout(function () {
+          if (splash.isConnected && !splash.querySelector("button")) window.dispatchEvent(new Event("ta:boot-slow"));
+          recover();
+        }, 8000);
       })();
     </script>
     <div id="root"></div>

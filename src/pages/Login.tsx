@@ -1,3 +1,4 @@
+import { track, useView } from "@/observability/product";
 import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
@@ -97,6 +98,8 @@ export function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [visible, show] = useState(false);
   const access = location.hash === "#access";
+  useView("login_viewed", !access);
+  useView("access_opened", access);
   const branding = useBranding();
   const { currentLang, isEn, toggleLanguage } = useSwitchLanguage();
   const mode = useThemeStore((s) => s.mode);
@@ -155,6 +158,7 @@ export function Login() {
       password.current.focus();
       return;
     }
+    track("login_submitted");
     submittingRef.current = true;
     setNotice(null);
     setSubmitting(true);
@@ -168,6 +172,7 @@ export function Login() {
       useAuthStore.setState({ token: tokenResp.access_token });
       const me = await fetchMe(controller.signal);
       setSession(tokenResp.access_token, me);
+      track("login_succeeded");
       const from = (location.state as LocationState | null)?.from;
       navigate(
         from?.pathname?.startsWith("/") &&
@@ -178,7 +183,9 @@ export function Login() {
         { replace: true },
       );
     } catch (error) {
-      setNotice(controller.signal.aborted ? "offline" : loginError(error));
+      const reason = controller.signal.aborted ? "offline" : loginError(error);
+      track(reason === "offline" ? "login_offline" : "login_failed");
+      setNotice(reason);
       useAuthStore.getState().logout();
     } finally {
       window.clearTimeout(deadline);

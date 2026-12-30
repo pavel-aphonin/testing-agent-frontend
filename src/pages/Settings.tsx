@@ -1,5 +1,6 @@
 import {
   ApiOutlined,
+  BarChartOutlined,
   ApartmentOutlined,
   ArrowRightOutlined,
   CloudUploadOutlined,
@@ -68,6 +69,7 @@ import { useRunCopy } from "@/components/runs/RunDesign";
 import "./settings-feedback.css";
 import { notify } from "@/utils/notify";
 
+const ProductMetrics = lazy(() => import("@/components/ProductMetrics"));
 const LazyAdminSystemPrompts = lazy(() =>
   import("@/pages/AdminSystemPrompts").then((m) => ({
     default: m.AdminSystemPrompts,
@@ -763,6 +765,14 @@ export function Settings() {
         </span>
       ),
       children: <BrandTab onDirtyChange={setIsBrandDirty} />,
+    });
+  }
+
+  if (me?.is_superuser) {
+    tabs.push({
+      key: "metrics",
+      label: <span><BarChartOutlined /> {i18n.language.startsWith("en") ? "Product metrics" : "Метрики продукта"}</span>,
+      children: <Suspense fallback={<Skeleton active />}><ProductMetrics /></Suspense>,
     });
   }
 

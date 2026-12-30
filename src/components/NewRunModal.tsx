@@ -1,3 +1,4 @@
+import { track, useView } from "@/observability/product";
 import { DeviceStart } from "./runs/DeviceStart";
 import { RunConsent } from "@/pages/access/RunConsent";
 import { useRunCopy } from "@/components/runs/RunDesign";
@@ -112,6 +113,7 @@ export function NewRunModal({
   initialBundle,
   initialRunner,
 }: NewRunModalProps) {
+  useView("run_form_opened", open);
   const { t, i18n } = useTranslation();
   const tr = useRunCopy();
   const [source, setSource] = useState<"local" | "server">("local");
@@ -576,6 +578,7 @@ export function NewRunModal({
       }
       setBuildSourceMode("new");
       setComputer(undefined);
+      track("local_build_selected");
       setUploadResult(selection);
       setUploadStatus("success");
       if (
@@ -615,6 +618,7 @@ export function NewRunModal({
 
   const submitMutation = useMutation({
     mutationFn: createRunV2,
+    onMutate: () => track("run_submitted"),
     onSuccess: async (run) => {
       if (localBuild) {
         try {
@@ -624,6 +628,7 @@ export function NewRunModal({
           await wakeLocalAgent(run.id, localBuild.key);
           notify.success(t("newRunModal.started"));
         } catch {
+          track("agent_wake_failed");
           notify.error(t("newRunModal.wakeFailed"));
         }
       } else {
@@ -645,6 +650,7 @@ export function NewRunModal({
         (localBuild &&
           (err as { response?: { status?: number } })?.response?.status === 429)
       ) {
+        track("demo_limit_reached");
         void quota.refetch();
         notify.error(t("newRunModal.noDemos"));
       } else {

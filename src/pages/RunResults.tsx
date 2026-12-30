@@ -1,3 +1,4 @@
+import { track, useView } from "@/observability/product";
 import {
   DownloadOutlined,
   ArrowRightOutlined,
@@ -298,6 +299,8 @@ export function RunResults() {
     retry:(count,failure)=>count<1&&(!isAxiosError(failure)||!failure.response||failure.response.status>=500),
     enabled: !!runId,
   });
+
+  useView("results_viewed", !!data, runId);
 
   const defectsQuery = useQuery({
     queryKey: ["run-defects", runId],
@@ -635,6 +638,7 @@ export function RunResults() {
   const openExport = () => {
     setExportName((safeFilename(appDisplay.title) || "run-" + runId) + ".mmd");
     setExportFormat("mmd");
+    track("export_clicked");
     setPanel("export");
   };
   const downloadMermaid = (name?: string) => {

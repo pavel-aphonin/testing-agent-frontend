@@ -1,3 +1,4 @@
+import { initSentry } from "@/observability/sentry";
 import "antd/dist/reset.css";
 import "@/polish.css";
 import { useEffect, useLayoutEffect, useState } from "react";
@@ -7,6 +8,8 @@ import { useResolvedTheme } from "@/hooks/useResolvedTheme";
 import { rememberLanguage, resolveInitialLang } from "@/i18n/preference";
 import { LandingPage } from "@/pages/LandingPage";
 import type { BrandingRead } from "@/types";
+
+initSentry();
 
 function PublicSite() {
   const [lang, setLang] = useState(resolveInitialLang);
