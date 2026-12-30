@@ -61,7 +61,14 @@ export function useWorkspaceSelection() {
 
   // If current workspace was removed from the list, deselect and exit stale detail routes
   useEffect(() => {
-    if (current && workspaces && !workspaces.find((w) => w.id === current.id)) {
+    if (!current || !workspaces) return;
+    const fresh = workspaces.find((w) => w.id === current.id);
+    if (fresh) {
+      // A saved selection can outlive a workspace rename or logo change.
+      if (fresh.name !== current.name || fresh.code !== current.code || fresh.logo_path !== current.logo_path) {
+        setCurrent(fresh);
+      }
+    } else {
       setCurrent(workspaces.length > 0 ? workspaces[0] : null);
       const target = resolveWorkspaceSwitchRedirect(location.pathname);
       if (target) {

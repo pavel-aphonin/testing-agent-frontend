@@ -523,3 +523,29 @@ body[data-theme] .admin-editor.mk-admin-form .ant-modal-mask { background: rgb(1
   .mk-admin-form .ant-modal-footer { margin-top: 24px; padding-bottom: 18px; gap: 8px; }
   .mk-admin-form .ant-modal-footer .ant-btn { flex: auto; min-width: 0; min-height: 44px; padding-inline: 8px; }
 }
+
+.mk-feedback-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+}
+.mk-feedback-filters .mk-feedback-search {
+  width: min(280px, 100%);
+  min-height: 40px;
+  gap: 6px;
+}
+.mk-feedback-filters .ant-segmented-item-label {
+  line-height: 36px;
+}
+@media (max-width: 650px) {
+  .mk-feedback-filters,
+  .mk-feedback-filters .mk-feedback-search {
+    width: 100%;
+  }
+  .mk-feedback-filters .ant-segmented-group {
+    flex-wrap: wrap;
+  }
+}

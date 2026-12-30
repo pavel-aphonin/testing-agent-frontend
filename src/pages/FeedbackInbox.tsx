@@ -1,4 +1,4 @@
-import { InboxOutlined, LinkOutlined } from "@ant-design/icons";
+import { InboxOutlined, LinkOutlined, SearchOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -297,19 +297,17 @@ export function FeedbackInbox() {
         error={q.error}
         onRetry={() => q.refetch()}
         leftToolbar={
-          <Space wrap size={8}>
-            <Input.Search
+          <div className="mk-feedback-filters">
+            <Input
+              prefix={<SearchOutlined aria-hidden />}
               allowClear
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              onSearch={(v) => setSearch(v)}
-              placeholder={t("feedbackInbox.searchPlaceholder", {
-                defaultValue: "Поиск по теме, тексту, отправителю…",
-              })}
+              placeholder={isEn ? "Search tickets" : "Поиск обращений"}
               aria-label={t("feedbackInbox.searchPlaceholder", {
                 defaultValue: "Поиск по теме, тексту, отправителю…",
               })}
-              style={{ width: 260, maxWidth: "100%" }}
+              className="mk-feedback-search"
             />
             <Segmented
               value={filter}
@@ -324,7 +322,7 @@ export function FeedbackInbox() {
                 { value: "all", label: t("feedbackInbox.filters.all") },
               ]}
             />
-          </Space>
+          </div>
         }
         locale={{
           emptyText: (
