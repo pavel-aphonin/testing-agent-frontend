@@ -110,6 +110,18 @@ if (enabled) {
       if (splash.isConnected) return;
       observer.disconnect();
       measure("ready", performance.now());
+      // Only one slowest entry per startup. Never send resource names or query strings.
+      const assets = performance.getEntriesByType("resource").filter(entry =>
+        entry.name.startsWith(location.origin + "/assets/"));
+      const max = assets.reduce<PerformanceEntry | undefined>((a, b) =>
+        !a || a.duration < b.duration ? b : a, undefined);
+      if (max) {
+        const path = max.name.slice(location.origin.length + 8).split(/[?#]/)[0];
+        const kind = path.startsWith("console-") ? "console" : path.startsWith("vendor-react-") ? "react"
+          : path.startsWith("vendor-sentry-") ? "sentry" : path.endsWith(".css") ? "css"
+          : path.endsWith(".js") ? "js" : "other";
+        traceEvent("ui.vital", "slowest_asset_" + kind, max.duration);
+      }
     });
     observer.observe(splash.parentElement, {childList: true});
   }

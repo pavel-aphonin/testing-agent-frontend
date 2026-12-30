@@ -44,8 +44,29 @@ for (const name of fs.readdirSync(artDir)) {
   }
 }
 
+let bootEnv: Record<string, string> = {};
 export default defineConfig({
   plugins: [react(), {
+    name: "early-startup-diagnostics",
+    configResolved(config) { bootEnv = config.env; },
+    transformIndexHtml(_html, { bundle }) {
+      const env = bootEnv;
+      if (!bundle || env.VITE_PRODUCT_ANALYTICS_ENABLED !== "true" || !env.VITE_SENTRY_DSN?.trim()) return;
+      const dsn = new URL(env.VITE_SENTRY_DSN.trim());
+      if (dsn.protocol !== "https:" || !/^[a-f0-9]+$/i.test(dsn.username) ||
+          !/^\/\d+$/.test(dsn.pathname) || dsn.password) return;
+      const config = {
+        endpoint: dsn.origin + "/api" + dsn.pathname + "/envelope/?sentry_version=7&sentry_key=" + dsn.username,
+        environment: env.VITE_SENTRY_ENVIRONMENT || "production",
+        release: env.VITE_SENTRY_RELEASE || "markov-web@" + pkg.version,
+      };
+      const script = fs.readFileSync(path.resolve(__dirname, "src/observability/boot.js"), "utf8");
+      return [{
+        tag: "script", injectTo: "head",
+        children: script.replace("__BOOT_CONFIG__", () => JSON.stringify(config).replaceAll("<", "\\u003c")),
+      }];
+    },
+  }, {
     name: "console-preload",
     transformIndexHtml(_html, { bundle }) {
       if (!bundle) return;
