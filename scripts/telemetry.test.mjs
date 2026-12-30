@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { safeEvent } from "../src/observability/sentry.ts";
+import { afterClickFrame, safeEvent } from "../src/observability/sentry.ts";
 
 test("keep source position but no free text, credentials or path IDs", () => {
   globalThis.location = { pathname: "/runs/CANARY" };
@@ -34,4 +34,39 @@ test("Sentry screen labels discard user-defined segments", () => {
     assert(!JSON.stringify(result).includes("CANARY"));
   }
   delete globalThis.location;
+});
+
+test("clicks finish on the second frame or once without a frame sample on page hide", () => {
+  const frames = new Map();
+  let id = 0;
+  globalThis.document = new EventTarget();
+  globalThis.window = new EventTarget();
+  globalThis.requestAnimationFrame = callback => { frames.set(++id, callback); return id; };
+  globalThis.cancelAnimationFrame = key => frames.delete(key);
+  const tick = () => {
+    const callbacks = [...frames.values()];
+    frames.clear();
+    callbacks.forEach(callback => callback());
+  };
+  const samples = [];
+  try {
+    afterClickFrame(visible => samples.push(visible));
+    tick();
+    assert.deepEqual(samples, []);
+    tick();
+    assert.deepEqual(samples, [true]);
+    afterClickFrame(visible => samples.push(visible));
+    tick();
+    document.hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("pagehide"));
+    tick();
+    assert.deepEqual(samples, [true, false]);
+    assert.equal(frames.size, 0);
+  } finally {
+    delete globalThis.document;
+    delete globalThis.window;
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
 });

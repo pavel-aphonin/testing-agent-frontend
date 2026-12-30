@@ -1,4 +1,4 @@
-import { traceEvent } from "./sentry";
+import { traceEvent, traceInteraction } from "./sentry";
 import { useEffect, useRef } from "react";
 import { resolveApiBaseUrl } from "@/api/base";
 
@@ -84,7 +84,7 @@ if (enabled) {
     if (!(e.target instanceof Element)) return;
     const control=e.target.closest('button, a, [role="tab"], [role="menuitem"], [role="switch"]');
     if (!control) return;
-    traceEvent("ui.interaction",control.matches("a")?"link":control.matches('[role="tab"]')?"tab":
+    traceInteraction(control.matches("a")?"link":control.matches('[role="tab"]')?"tab":
       control.matches('[role="menuitem"]')?"menu":control.matches('[role="switch"]')?"switch":"button");
   },{capture:true,passive:true});
   if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {

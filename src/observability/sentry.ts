@@ -110,7 +110,7 @@ export function traceEvent(op: Operation, name: string, value?: number, context 
       status: status === 0 ? "unavailable" : status && status>=500 ? "internal_error" :
         status && status>=400 ? "invalid_argument" : "ok" } },
     tags: { service:"markov-web", screen:context.screen, ...(status != null ? {http_status:String(status)} : {}) },
-    ...(value == null ? {} : {measurements:{[name]:{value:name==="CLS"?value/1000:value,
+    ...(value == null ? {} : {measurements:{[op === "ui.interaction" ? "click_to_second_frame" : name]:{value:name==="CLS"?value/1000:value,
       unit:name==="CLS"?"none":"millisecond"}}}),
     spans:[],
   };
@@ -124,4 +124,34 @@ export function traceEvent(op: Operation, name: string, value?: number, context 
       if (owned.has(event_id)) setTimeout(()=>owned.delete(event_id), 5000);
     }
   }).catch(()=>{});
+}
+
+// A frame opportunity after the click handler. This is a responsiveness
+// proxy, separate from INP. Never count time spent in a background tab.
+export function afterClickFrame(complete: (visibleFrame: boolean) => void) {
+  if (document.hidden || typeof requestAnimationFrame !== "function") {
+    complete(false);
+    return;
+  }
+  const finish = (visibleFrame: boolean) => {
+    cancelAnimationFrame(frame);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", onHide);
+    complete(visibleFrame);
+  };
+  const onHide = () => finish(false);
+  const onVisibility = () => { if (document.hidden) onHide(); };
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => finish(!document.hidden));
+  });
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("pagehide", onHide);
+}
+
+export function traceInteraction(name: "link" | "tab" | "menu" | "switch" | "button") {
+  const context = beginTrace();
+  if (!context) return;
+  afterClickFrame(visible => {
+    traceEvent("ui.interaction", name, visible ? performance.now() - context.start : undefined, context);
+  });
 }

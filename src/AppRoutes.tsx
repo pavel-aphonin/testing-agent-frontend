@@ -1,3 +1,4 @@
+import { navigationModules } from "./navigationModules";
 import { lazy, Suspense, useEffect, type ComponentType } from "react";
 import { Skeleton } from "antd";
 import { useAuthStore } from "@/store/auth";
@@ -27,38 +28,38 @@ function lazyNamed<M extends Record<string, unknown>, K extends keyof M>(
   });
 }
 
-const Runs = lazyNamed(() => import("@/pages/Runs"), "Runs");
+const Runs = lazyNamed(navigationModules["/runs"], "Runs");
 const RunProgress = lazyNamed(() => import("@/pages/RunProgress"), "RunProgress");
 const RunResults = lazyNamed(() => import("@/pages/RunResults"), "RunResults");
-const loadDashboard = () => import("@/pages/DashboardPage");
+const loadDashboard = navigationModules["/dashboard"];
 const DashboardPage = lazyNamed(loadDashboard, "DashboardPage");
 const WidgetTemplatesPage = lazyNamed(() => import("@/pages/WidgetTemplatesPage"), "WidgetTemplatesPage");
 const WidgetPackagesPage = lazyNamed(() => import("@/pages/WidgetPackagesPage"), "WidgetPackagesPage");
-const Settings = lazyNamed(() => import("@/pages/Settings"), "Settings");
+const Settings = lazyNamed(navigationModules["/settings"], "Settings");
 const Profile = lazyNamed(() => import("@/pages/Profile"), "Profile");
-const HelpPage = lazyNamed(() => import("@/pages/Help"), "HelpPage");
+const HelpPage = lazyNamed(navigationModules["/help"], "HelpPage");
 const WhatsNewPage = lazyNamed(() => import("@/pages/WhatsNewPage"), "WhatsNewPage");
-const FeedbackInbox = lazyNamed(() => import("@/pages/FeedbackInbox"), "FeedbackInbox");
-const TestData = lazyNamed(() => import("@/pages/TestData"), "TestData");
-const AdminUsers = lazyNamed(() => import("@/pages/AdminUsers"), "AdminUsers");
-const AdminModels = lazyNamed(() => import("@/pages/AdminModels"), "AdminModels");
+const FeedbackInbox = lazyNamed(navigationModules["/admin/feedback"], "FeedbackInbox");
+const TestData = lazyNamed(navigationModules["/test-data"], "TestData");
+const AdminUsers = lazyNamed(navigationModules["/admin/users"], "AdminUsers");
+const AdminModels = lazyNamed(navigationModules["/admin/models"], "AdminModels");
 const AdminModuleAssignments = lazyNamed(
-  () => import("@/pages/AdminModuleAssignments"),
+  navigationModules["/admin/module-assignments"],
   "AdminModuleAssignments",
 );
 const AdminDevices = lazyNamed(() => import("@/pages/AdminDevices"), "AdminDevices");
-const AdminKnowledge = lazyNamed(() => import("@/pages/AdminKnowledge"), "AdminKnowledge");
-const AdminScenarios = lazyNamed(() => import("@/pages/AdminScenarios"), "AdminScenarios");
-const AdminScenarioEdit = lazyNamed(() => import("@/pages/AdminScenarios"), "AdminScenarioEdit");
+const AdminKnowledge = lazyNamed(navigationModules["/knowledge"], "AdminKnowledge");
+const AdminScenarios = lazyNamed(navigationModules["/scenarios"], "AdminScenarios");
+const AdminScenarioEdit = lazyNamed(navigationModules["/scenarios"], "AdminScenarioEdit");
 const AdminScenarioShapes = lazyNamed(() => import("@/pages/AdminScenarioShapes"), "AdminScenarioShapes");
-const AdminSystemPrompts = lazyNamed(() => import("@/pages/AdminSystemPrompts"), "AdminSystemPrompts");
-const Dictionaries = lazyNamed(() => import("@/pages/Dictionaries"), "Dictionaries");
-const WorkspaceApps = lazyNamed(() => import("@/pages/WorkspaceApps"), "WorkspaceApps");
-const WorkspaceMembers = lazyNamed(() => import("@/pages/WorkspaceMembers"), "WorkspaceMembers");
-const AppsStore = lazyNamed(() => import("@/pages/AppsStore"), "AppsStore");
+const AdminSystemPrompts = lazyNamed(navigationModules["/admin/system-prompts"], "AdminSystemPrompts");
+const Dictionaries = lazyNamed(navigationModules["/dictionaries"], "Dictionaries");
+const WorkspaceApps = lazyNamed(navigationModules["/workspace/apps"], "WorkspaceApps");
+const WorkspaceMembers = lazyNamed(navigationModules["/workspace/members"], "WorkspaceMembers");
+const AppsStore = lazyNamed(navigationModules["/apps/store"], "AppsStore");
 const AppDetail = lazyNamed(() => import("@/pages/AppDetail"), "AppDetail");
-const AdminApps = lazyNamed(() => import("@/pages/AdminApps"), "AdminApps");
-const Access = lazyNamed(() => import("@/pages/access/Access"), "Access");
+const AdminApps = lazyNamed(navigationModules["/admin/apps"], "AdminApps");
+const Access = lazyNamed(navigationModules["/admin/byok"], "Access");
 const RunnersPage = lazyNamed(() => import("@/pages/RunnersPage"), "RunnersPage");
 const LandingPage = lazyNamed(() => import("@/pages/ConsoleLanding"), "ConsoleLanding");
 

@@ -1,3 +1,4 @@
+import { warmNavigation } from "@/navigationModules";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 export { ThemeSwitcher };
 import "./workspace.css";
@@ -22,7 +23,7 @@ import {
   Tooltip,
 } from "antd";
 import type { MenuProps } from "antd";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, memo, useImperativeHandle, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Drawer, Modal, Button } from "antd";
 import { CloseOutlined, MenuFoldOutlined as NavigationIcon, UserOutlined, KeyOutlined, SearchOutlined, BellOutlined } from "@ant-design/icons";
@@ -84,6 +85,35 @@ type SidebarMenuEntry = {
   label: React.ReactNode;
   title: string;
 };
+
+// Opening search should not rerender the sidebar and every header control.
+const ShellSearch = memo(function ShellSearch({ trigger, onOpenAssistant }: {
+  trigger: React.Ref<() => void>;
+  onOpenAssistant?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  useImperativeHandle(trigger, () => () => setOpen(true), []);
+  return <CommandPalette open={open} onOpenChange={setOpen} onOpenAssistant={onOpenAssistant} />;
+});
+
+function MenuLink({ to, children }: { to: string; children: React.ReactNode }) {
+  const timer = useRef<number | undefined>(undefined);
+  const cancel = useCallback(() => window.clearTimeout(timer.current), []);
+  useEffect(() => cancel, [cancel]);
+  const start = () => { cancel(); warmNavigation(to); };
+  return <NavLink to={to} end
+    onPointerEnter={e => {
+      if (e.pointerType === "mouse") {
+        cancel();
+        timer.current = window.setTimeout(start, 140);
+      }
+    }}
+    onPointerLeave={cancel}
+    onPointerDown={e => { if (e.button === 0) start(); }}
+    onFocus={e => { if (e.currentTarget.matches(":focus-visible")) start(); }}
+    onBlur={cancel}
+  >{children}</NavLink>;
+}
 
 export function AppLayout() {
   useWorkspaceSelection();
@@ -164,6 +194,7 @@ export function AppLayout() {
     });
   }, []);
 
+  const [isDraggingSider, setIsDraggingSider] = useState(false);
   const [siderWidth, setSiderWidth] = useState<number>(() => {
     try {
       const v = Number(localStorage.getItem(SIDER_WIDTH_KEY));
@@ -187,11 +218,12 @@ export function AppLayout() {
 
   useEffect(() => {
     try {
+      if (isDraggingSider) return;
       localStorage.setItem(SIDER_WIDTH_KEY, String(siderWidth));
     } catch {
       // ignore storage quota errors
     }
-  }, [siderWidth]);
+  }, [siderWidth, isDraggingSider]);
 
   useEffect(() => {
     try {
@@ -201,7 +233,7 @@ export function AppLayout() {
     }
   }, [openGroups]);
 
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const openPalette = useRef<() => void>(null);
   const [confirmExit,setConfirmExit]=useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantMounted, setAssistantMounted] = useState(false);
@@ -237,8 +269,6 @@ export function AppLayout() {
 
   // ── Resize handle (24px WCAG 2.2 SC 2.5.8 hit-box + unmount cleanup) ─────
   const draggingRef = useRef(false);
-  const [resizeHoverOrFocus, setResizeHoverOrFocus] = useState(false);
-  const [isDraggingSider, setIsDraggingSider] = useState(false);
   const activeMoveListenerRef = useRef<((ev: MouseEvent) => void) | null>(null);
   const activeUpListenerRef = useRef<(() => void) | null>(null);
 
@@ -323,7 +353,7 @@ export function AppLayout() {
         key: item.key,
         icon: <IconComp />,
         title: translated,
-        label: <NavLink to={item.key} end>{translated}</NavLink>,
+        label: <MenuLink to={item.key}>{translated}</MenuLink>,
       };
       if (item.group === "ws") ws.push(entry);
       else if (item.group === "sys") sys.push(entry);
@@ -528,7 +558,6 @@ export function AppLayout() {
     data-selected={selectedKey === item.key} onClick={()=>setDrawerOpen(false)}>{item.icon}{item.label}</div>;
   const quickProfile = query.get("profile") === "1" && path.startsWith("/dashboard");
   const closeProfile = () => navigate("/dashboard", { replace:true });
-  const showResizeLine = resizeHoverOrFocus || isDraggingSider;
 
   return (
     <Layout hasSider={!mobile || (tablet && !personalHeader)} className="markov-console" style={{ minHeight: "100dvh", position: "relative" }}>
@@ -563,10 +592,8 @@ export function AppLayout() {
           tabIndex={0}
           onMouseDown={startResize}
           onKeyDown={handleResizeKeyDown}
-          onMouseEnter={() => setResizeHoverOrFocus(true)}
-          onMouseLeave={() => setResizeHoverOrFocus(false)}
-          onFocus={() => setResizeHoverOrFocus(true)}
-          onBlur={() => setResizeHoverOrFocus(false)}
+          className="mk-resize-handle"
+          data-dragging={isDraggingSider}
           style={{
             position: "fixed",
             top: 0,
@@ -586,8 +613,8 @@ export function AppLayout() {
             style={{
               width: 2,
               height: "100%",
-              background: showResizeLine ? `${token.colorPrimary}aa` : "transparent",
-              transition: "background 0.15s ease",
+              background: `${token.colorPrimary}aa`,
+              transition: "opacity 0.15s ease",
             }}
           />
         </div>
@@ -613,7 +640,7 @@ export function AppLayout() {
             <summary>{isEnLang?"More sections":"Другие разделы"}</summary>
             {visibleSysItems.filter(i=>i.key!=="/dictionaries").map(mobileLink)}
             {visibleRootItems.map(mobileLink)}
-            <button onClick={()=>{setDrawerOpen(false);setPaletteOpen(true)}}><SearchOutlined/>{isEnLang?"Search":"Поиск"}</button>
+            <button onClick={()=>{setDrawerOpen(false);openPalette.current?.()}}><SearchOutlined/>{isEnLang?"Search":"Поиск"}</button>
             {canUseAssistant && <button onClick={()=>{setDrawerOpen(false);openAssistantDrawer()}}><MessageOutlined/>{isEnLang?"AI assistant":"ИИ-помощник"}</button>}
             <Link to="/whats-new"><BellOutlined/>{isEnLang?"What's new":"Что нового?"}</Link>
             <div className="mk-menu-tools"><WorkspaceSwitcher/><NotificationsBell quiet={quiet}/><LanguageSwitcher compact={false}/><ThemeSwitcher compact={false}/></div>
@@ -623,6 +650,7 @@ export function AppLayout() {
       </Drawer>}
       {!mobile && <Sider
         collapsed={collapsed}
+        className={isDraggingSider ? "mk-sider-resizing" : undefined}
         collapsedWidth={COLLAPSED_WIDTH}
         width={siderWidth}
         style={{
@@ -828,7 +856,7 @@ export function AppLayout() {
           <Space size={isCompactHeader ? 6 : 12} align="center" style={{ flexShrink: 0 }}>
             <CommandPaletteTrigger
               compact={isCompactHeader}
-              onClick={() => setPaletteOpen(true)}
+              onClick={() => openPalette.current?.()}
             />
             <AppSlots slot="top_bar" />
             <WorkerStatusBadge quiet={quiet} />
@@ -909,14 +937,23 @@ export function AppLayout() {
           </>}
         </Header>
 
-        <CommandPalette
-          open={paletteOpen}
-          onOpenChange={setPaletteOpen}
+        <ShellSearch
+          trigger={openPalette}
           onOpenAssistant={canUseAssistant ? openAssistantDrawer : undefined}
         />
 
         {assistantMounted && canUseAssistant && (
-          <Suspense fallback={null}>
+          <Suspense fallback={assistantOpen && (
+            <Drawer
+              open
+              title={t("assistant.title", { defaultValue: isEnLang ? "AI assistant" : "ИИ-помощник" })}
+              rootClassName="mk-agent-panel"
+              size="min(496px, 100vw)"
+              onClose={() => setAssistantOpen(false)}
+            >
+              <Skeleton active />
+            </Drawer>
+          )}>
             <LazyAssistantDrawer
               key={user.id+":"+(currentWs?.id??"global")}
               open={assistantOpen}
@@ -930,7 +967,18 @@ export function AppLayout() {
 
         {/* Lazy-loaded sidebar app modal */}
         {appRunnerMounted && (
-          <Suspense fallback={null}>
+          <Suspense fallback={sidebarAppOpen && (
+            <Modal
+              open
+              title={sidebarAppOpen.inst.package?.name ?? (isEnLang ? "App" : "Приложение")}
+              width="min(1152px, calc(100vw - 32px))"
+              style={{ top: 40 }}
+              footer={null}
+              onCancel={() => setSidebarAppOpen(null)}
+            >
+              <Skeleton active />
+            </Modal>
+          )}>
             <LazyAppRunner
               installation={sidebarAppOpen?.inst ?? null}
               slotPath={sidebarAppOpen?.path ?? null}
@@ -947,9 +995,12 @@ export function AppLayout() {
         >
           <div className={access ? undefined : isWide ? "mk-view" : "mk-panel"} hidden={runProfileViews > 0}>
             <ErrorBoundary>
+              {/* A new section must acknowledge navigation immediately, even
+                  while React is waiting for the destination's JavaScript. */}
               <Suspense
+                key={selectedKey ?? path.split("/")[1]}
                 fallback={
-                  <div style={{ minHeight: "60vh", padding: "16px 0" }}>
+                  <div role="status" aria-label={isEnLang ? "Loading section" : "Загрузка раздела"} style={{ minHeight: "60vh", padding: "16px 0" }}>
                     <Skeleton active paragraph={{ rows: 8 }} />
                   </div>
                 }

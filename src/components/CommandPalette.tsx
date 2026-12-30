@@ -19,7 +19,7 @@ import {
   ApartmentOutlined,
 } from "@ant-design/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { Input, Modal, Tag, Tooltip, Typography, theme as antdTheme } from "antd";
+import { Input, Modal, Tag, Tooltip, theme as antdTheme } from "antd";
 import type { InputRef } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -246,8 +246,8 @@ export function CommandPalette({
 
     const allQueries = qc.getQueryCache().getAll();
     for (const q of allQueries) {
-      const keyParts = q.queryKey.map((k) => String(k ?? "").toLowerCase());
-      const firstKey = keyParts[0] ?? "";
+      if (runMap.size >= 5 && scenarioMap.size >= 5) break;
+      const firstKey = String(q.queryKey[0] ?? "").toLowerCase();
       const data = q.state.data;
       if (!data) continue;
 
@@ -261,7 +261,7 @@ export function CommandPalette({
         (firstKey === "scenarios" || firstKey === "admin-scenarios") &&
         !firstKey.includes("shape");
 
-      if (isRunsQuery || isDashboardQuery) {
+      if (runMap.size < 5 && (isRunsQuery || isDashboardQuery)) {
         const list = isDashboardQuery
           ? extractArrayCandidates(data, "recent_runs")
           : extractArrayCandidates(data, "runs");
@@ -271,10 +271,11 @@ export function CommandPalette({
           if (!r.id || typeof r.id !== "string") continue;
           if (wsId && r.workspace_id && r.workspace_id !== wsId) continue;
           if (!runMap.has(r.id)) runMap.set(r.id, r);
+          if (runMap.size >= 5) break;
         }
       }
 
-      if (isScenariosQuery) {
+      if (scenarioMap.size < 5 && isScenariosQuery) {
         const list = extractArrayCandidates(data, "scenarios");
         for (const rawItem of list) {
           if (!rawItem || typeof rawItem !== "object") continue;
@@ -282,6 +283,7 @@ export function CommandPalette({
           if (!s.id || typeof s.id !== "string") continue;
           if (wsId && s.workspace_id && s.workspace_id !== wsId) continue;
           if (!scenarioMap.has(s.id)) scenarioMap.set(s.id, s);
+          if (scenarioMap.size >= 5) break;
         }
       }
     }
@@ -829,9 +831,9 @@ export function CommandPalette({
                             flex: 1,
                           }}
                         >
-                          <Typography.Text
-                            strong={isSelected}
+                          <span
                             style={{
+                              fontWeight: isSelected ? token.fontWeightStrong : undefined,
                               color: "inherit",
                               fontSize: 13.5,
                               lineHeight: 1.3,
@@ -841,10 +843,10 @@ export function CommandPalette({
                             }}
                           >
                             {item.title}
-                          </Typography.Text>
+                          </span>
                           {item.subtitle && (
-                            <Typography.Text
-                              type="secondary"
+                            <span
+                              className="mk-command-subtitle"
                               style={{
                                 fontSize: 13,
                                 lineHeight: 1.25,
@@ -854,7 +856,7 @@ export function CommandPalette({
                               }}
                             >
                               {item.subtitle}
-                            </Typography.Text>
+                            </span>
                           )}
                         </span>
                       </span>
